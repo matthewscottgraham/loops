@@ -1,6 +1,7 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { Mixer } from "./components/Mixer";
+import { Shortcuts, toggleShortcuts } from "./components/Shortcuts";
 import { PianoRoll } from "./components/PianoRoll";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
@@ -8,6 +9,7 @@ import { onMenu } from "./engine/api";
 import { toggleLoop } from "./model/actions";
 import { clipEdits, selectedClips } from "./state/clipEdits";
 import { fileCommands, initDocument } from "./state/document";
+import { soundfontCommands } from "./state/soundfont";
 import { useProject } from "./state/project";
 import { initTransport, seek, stop, togglePlay, useTransport } from "./state/transport";
 import { closeRoll, gridTicksNow, noteEdits, openRoll, selectedNotes, selectNotes, toggleDrawMode, useRoll } from "./state/roll";
@@ -61,6 +63,14 @@ function runCommand(id: string) {
       return fileCommands.importTuxGuitar();
     case "export-midi":
       return fileCommands.exportMidi();
+    case "choose-soundfont":
+      return soundfontCommands.choose();
+    case "bundled-soundfont":
+      return soundfontCommands.useBundled();
+    case "shortcuts":
+      return toggleShortcuts();
+    case "open-pending":
+      return fileCommands.openPending();
     case "quit":
     case "close-requested":
       return fileCommands.quit();
@@ -132,11 +142,13 @@ const META_COMMANDS: Record<string, string> = {
   o: "open",
   s: "save",
   i: "import-midi",
+  "/": "shortcuts",
 };
 const SHIFT_META_COMMANDS: Record<string, string> = { z: "redo", s: "save-as", e: "export-midi", i: "import-tuxguitar" };
 
 export default function App() {
   const mixerOpen = useView((s) => s.mixerOpen);
+  const shortcutsOpen = useView((s) => s.shortcutsOpen);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
@@ -161,6 +173,11 @@ export default function App() {
         return;
       }
       if (e.altKey) return;
+      if (e.key === "?") {
+        toggleShortcuts();
+        return;
+      }
+      if (useView.getState().shortcutsOpen) return;
       if (rollFocused() && rollKey(e)) {
         e.preventDefault();
         return;
@@ -208,6 +225,7 @@ export default function App() {
       <Timeline />
       <PianoRoll />
       {mixerOpen && <Mixer />}
+      {shortcutsOpen && <Shortcuts />}
     </div>
   );
 }

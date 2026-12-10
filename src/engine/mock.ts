@@ -59,7 +59,9 @@ function stopAudition() {
 }
 
 export const mockEngine = {
-  status: async (): Promise<EngineStatus> => ({ state: "ready", sampleRate: 0, device: "Browser preview (no audio)" }),
+  status: async (): Promise<EngineStatus> => ({ state: "ready", sampleRate: 0, device: "Browser preview (no audio)", soundfont: "" }),
+  chooseSoundfont: async () => false,
+  useBundledSoundfont: async () => {},
   setPlaybackModel: async (m: PlaybackModel) => {
     model = m;
   },

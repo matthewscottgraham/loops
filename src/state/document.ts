@@ -7,8 +7,8 @@ import { exportMidi } from "../files/midiExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
-import type { FileKind } from "../files/io";
-import { askUnsaved, exitApp, openFile, saveFile, setDocument, showMessage } from "../files/io";
+import type { FileKind, OpenedFile } from "../files/io";
+import { askUnsaved, exitApp, openFile, saveFile, setDocument, showMessage, takeOpenedFile } from "../files/io";
 import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
 import { addTrack } from "../model/actions";
 import { extractLoop } from "../model/clips";
@@ -97,22 +97,48 @@ function newProjectContent(): Project {
   });
 }
 
+type Parser = (bytes: Uint8Array, name: string) => ImportResult;
+
+/** Load an imported song as a new, unsaved project. */
+async function loadImported(f: OpenedFile, what: string, parse: Parser) {
+  let result: ImportResult;
+  try {
+    result = parse(f.bytes, f.name);
+  } catch (e) {
+    await showMessage(`Couldn't import ${what}`, e instanceof Error ? e.message : String(e), true);
+    return;
+  }
+  await replaceProject(result.project, null);
+  useDocument.setState({ saved: emptyProject() });
+  if (result.warnings.length) await showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
+}
+
 /** Import a song file as a new, unsaved project. */
-const importSong = (kind: FileKind, what: string, parse: (bytes: Uint8Array, name: string) => ImportResult) =>
+const importSong = (kind: FileKind, what: string, parse: Parser) =>
   exclusive(async () => {
     if (!(await settleUnsaved(`import ${what}`))) return;
     const f = await openFile(kind);
-    if (!f) return;
-    let result: ImportResult;
-    try {
-      result = parse(f.bytes, f.name);
-    } catch (e) {
-      await showMessage(`Couldn't import ${what}`, e instanceof Error ? e.message : String(e), true);
-      return;
+    if (f) await loadImported(f, what, parse);
+  });
+
+async function loadProjectFile(f: OpenedFile) {
+  const project = parseProject(new TextDecoder().decode(f.bytes), f.name);
+  await replaceProject({ ...project, name: f.name }, f.path);
+}
+
+/** Files opened from Finder: projects open, MIDI and TuxGuitar files import. */
+const openPending = () =>
+  exclusive(async () => {
+    for (let f = await takeOpenedFile(); f; f = await takeOpenedFile()) {
+      const ext = (f.path ?? "").split(".").pop()?.toLowerCase();
+      if (ext === "mid" || ext === "midi") {
+        if (await settleUnsaved("import a MIDI file")) await loadImported(f, "a MIDI file", importMidi);
+      } else if (ext === "tg") {
+        if (await settleUnsaved("import a TuxGuitar file")) await loadImported(f, "a TuxGuitar file", importTuxGuitar);
+      } else if (await settleUnsaved("open another project")) {
+        await loadProjectFile(f);
+      }
     }
-    await replaceProject(result.project, null);
-    useDocument.setState({ saved: emptyProject() });
-    if (result.warnings.length) await showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
   });
 
 export const fileCommands = {
@@ -125,14 +151,13 @@ export const fileCommands = {
     exclusive(async () => {
       if (!(await settleUnsaved("open another project"))) return;
       const f = await openFile("project");
-      if (!f) return;
-      const project = parseProject(new TextDecoder().decode(f.bytes), f.name);
-      await replaceProject({ ...project, name: f.name }, f.path);
+      if (f) await loadProjectFile(f);
     }),
 
   save: () => exclusive(async () => void (await saveTo(useDocument.getState().path))),
   saveAs: () => exclusive(async () => void (await saveTo(null))),
 
+  openPending,
   importMidi: () => importSong("midi", "a MIDI file", importMidi),
   importTuxGuitar: () => importSong("tuxguitar", "a TuxGuitar file", importTuxGuitar),
 
@@ -195,4 +220,6 @@ export function initDocument() {
   update();
   useProject.subscribe(update);
   useDocument.subscribe(update);
+  // A file double-clicked in Finder may have launched the app.
+  openPending();
 }

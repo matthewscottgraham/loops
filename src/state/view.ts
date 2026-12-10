@@ -11,6 +11,7 @@ interface ViewState {
   selectedClipIds: string[];
   snap: SnapMode;
   mixerOpen: boolean;
+  shortcutsOpen: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
   focus: "timeline" | "roll";
 }
@@ -21,6 +22,7 @@ export const useView = create<ViewState>()(() => ({
   selectedClipIds: [],
   snap: "bar",
   mixerOpen: false,
+  shortcutsOpen: false,
   focus: "timeline",
 }));
 

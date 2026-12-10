@@ -273,3 +273,33 @@ input[type="range"] { width: 80px; accent-color: var(--accent); }
 .roll-scroll { position: relative; overflow: auto; min-height: 0; min-width: 0; }
 .roll-grid { position: sticky; top: 0; left: 0; display: block; }
 .roll-vel { display: block; border-top: 1px solid var(--line); cursor: ns-resize; }
+
+/* Keyboard shortcuts sheet */
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 12, 16, 0.55);
+}
+.shortcuts {
+  width: min(880px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  padding: 16px 22px 20px;
+}
+.shortcuts header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.shortcuts h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.shortcut-sections { columns: 2 340px; column-gap: 36px; }
+.shortcut-sections section { break-inside: avoid; padding-top: 10px; }
+.shortcut-sections h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 6px; }
+.shortcut-sections dl { margin: 0; }
+.shortcut-sections dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line-soft); }
+.shortcut-sections dt { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.shortcut-sections dd { margin: 0; }

@@ -89,7 +89,8 @@ export function Transport() {
 
       <span className={`status ${status.state}`} title={status.state === "error" ? status.message : undefined}>
         {status.state === "loading" && "Loading SoundFont…"}
-        {status.state === "ready" && (status.sampleRate ? `${status.device} · ${status.sampleRate / 1000} kHz` : status.device)}
+        {status.state === "ready" &&
+          [status.device, status.sampleRate && `${status.sampleRate / 1000} kHz`, status.soundfont].filter(Boolean).join(" · ")}
         {status.state === "error" && `Audio error: ${status.message}`}
       </span>
     </header>

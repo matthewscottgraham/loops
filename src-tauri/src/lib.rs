@@ -1,5 +1,6 @@
 mod engine;
 mod files;
+mod settings;
 
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use engine::model::{MixerModel, PlaybackModel};
 use engine::{Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 #[derive(Clone, Serialize)]
@@ -67,6 +68,32 @@ fn preview_note(engine: State<Engine>, channel: u8, key: u8, velocity: u8, on: b
     });
 }
 
+fn bundled_soundfont(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf> {
+    app.path().resolve("resources/GeneralUser-GS.sf2", BaseDirectory::Resource)
+}
+
+/// Pick a .sf2 file and switch to it (remembered for next time).
+/// Returns false if the dialog was cancelled.
+#[tauri::command]
+async fn choose_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(picked) = app.dialog().file().add_filter("SoundFont", &["sf2"]).blocking_pick_file() else {
+        return Ok(false);
+    };
+    let path = picked.into_path().map_err(|e| e.to_string())?;
+    engine.load_soundfont(&path)?;
+    settings::save(&app, &settings::Settings { soundfont: Some(path) })?;
+    Ok(true)
+}
+
+/// Go back to the bundled GeneralUser GS.
+#[tauri::command]
+async fn use_bundled_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>) -> Result<(), String> {
+    let path = bundled_soundfont(&app).map_err(|e| e.to_string())?;
+    engine.load_soundfont(&path)?;
+    settings::save(&app, &settings::Settings { soundfont: None })
+}
+
 #[tauri::command]
 fn play(engine: State<Engine>) {
     engine.send(Command::Play);
@@ -90,7 +117,20 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         "17t Looper",
         true,
         &[
-            &PredefinedMenuItem::about(app, None, None)?,
+            &PredefinedMenuItem::about(
+                app,
+                Some("About 17t Looper"),
+                Some(AboutMetadata {
+                    name: Some("17t Looper".into()),
+                    version: Some(app.package_info().version.to_string()),
+                    comments: Some("A sketchpad for loops and song ideas.".into()),
+                    credits: Some("Sounds: GeneralUser GS by S. Christian Collins.".into()),
+                    ..Default::default()
+                }),
+            )?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "choose-soundfont", "Choose SoundFont…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "bundled-soundfont", "Use Built-in SoundFont", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
@@ -151,7 +191,13 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::close_window(app, None)?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &clip_menu, &window_menu])
+    let help_menu = Submenu::with_items(
+        app,
+        "Help",
+        true,
+        &[&MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("CmdOrCtrl+/"))?],
+    )?;
+    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &clip_menu, &window_menu, &help_menu])
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -178,10 +224,11 @@ pub fn run() {
                 }
             });
 
-            let sf2 = app
-                .path()
-                .resolve("resources/GeneralUser-GS.sf2", BaseDirectory::Resource)?;
-            let engine = Engine::start(sf2);
+            let bundled = bundled_soundfont(app.handle())?;
+            // The user's chosen SoundFont if there is one, falling back to the bundled one.
+            let mut soundfonts: Vec<_> = settings::load(app.handle()).soundfont.into_iter().collect();
+            soundfonts.push(bundled);
+            let engine = Engine::start(soundfonts);
             let shared = engine.shared.clone();
             app.manage(engine);
 
@@ -224,6 +271,9 @@ pub fn run() {
             audition_update,
             audition_stop,
             preview_note,
+            choose_soundfont,
+            files::take_opened_file,
+            use_bundled_soundfont,
             files::open_file,
             files::save_file,
             files::ask_unsaved,
@@ -233,13 +283,20 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // Quitting from the Dock or at logout: same unsaved-changes check.
-            if let RunEvent::ExitRequested { api, code, .. } = event {
+            RunEvent::ExitRequested { api, code, .. } => {
                 if code.is_none() && files::is_dirty(app) {
                     api.prevent_exit();
                     let _ = app.emit("menu", "close-requested");
                 }
             }
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => {
+                for path in urls.iter().filter_map(|u| u.to_file_path().ok()) {
+                    files::file_opened(app, path);
+                }
+            }
+            _ => {}
         });
 }

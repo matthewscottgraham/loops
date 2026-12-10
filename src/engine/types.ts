@@ -54,7 +54,7 @@ export interface PlaybackModel {
 
 export type EngineStatus =
   | { state: "loading" }
-  | { state: "ready"; sampleRate: number; device: string }
+  | { state: "ready"; sampleRate: number; device: string; soundfont: string }
   | { state: "error"; message: string };
 
 export interface TransportEvent {

@@ -7,7 +7,7 @@ pub mod sequencer;
 
 use std::fs::File;
 use std::io::BufReader;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -38,13 +38,15 @@ pub enum Command {
     /// Play a note directly (piano-roll previews).
     NoteOn { channel: u8, key: u8, velocity: u8 },
     NoteOff { channel: u8, key: u8 },
+    /// Swap in a synth built from another SoundFont (built off the audio thread).
+    SetSynth(Box<Synthesizer>),
 }
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum EngineStatus {
     Loading,
-    Ready { sample_rate: u32, device: String },
+    Ready { sample_rate: u32, device: String, soundfont: String },
     Error { message: String },
 }
 
@@ -52,6 +54,7 @@ pub enum EngineStatus {
 enum Garbage {
     Song(#[allow(dead_code)] Arc<CompiledSong>),
     Mix(#[allow(dead_code)] Arc<ResolvedMix>),
+    Synth(#[allow(dead_code)] Box<Synthesizer>),
 }
 
 /// A preset in the loaded SoundFont (bank 128 = drum kits).
@@ -102,7 +105,8 @@ pub struct Engine {
 impl Engine {
     /// Starts the engine thread: loads the SoundFont, opens the default
     /// output device and keeps the stream alive for the app's lifetime.
-    pub fn start(soundfont_path: PathBuf) -> Engine {
+    /// Start with the first SoundFont in `soundfonts` that loads.
+    pub fn start(soundfonts: Vec<PathBuf>) -> Engine {
         let (tx, rx) = crossbeam_channel::unbounded::<Command>();
         let (garbage_tx, garbage_rx) = crossbeam_channel::unbounded();
         let shared = Arc::new(Shared {
@@ -121,9 +125,9 @@ impl Engine {
         std::thread::Builder::new()
             .name("audio-engine".into())
             .spawn(move || {
-                match open_stream(&soundfont_path, rx, garbage_tx, thread_shared, thread_presets) {
-                    Ok((stream, sample_rate, device)) => {
-                        *thread_status.lock().unwrap() = EngineStatus::Ready { sample_rate, device };
+                match open_stream(&soundfonts, rx, garbage_tx, thread_shared, thread_presets) {
+                    Ok((stream, sample_rate, device, soundfont)) => {
+                        *thread_status.lock().unwrap() = EngineStatus::Ready { sample_rate, device, soundfont };
                         // cpal streams are not Send: park this thread to keep it alive.
                         let _stream = stream;
                         loop {
@@ -167,6 +171,24 @@ impl Engine {
     }
 
     /// Fast path for fader/mute/solo changes: no recompilation.
+    /// Load another SoundFont and switch to it without stopping playback.
+    /// Blocks while the file loads; call off the main thread.
+    pub fn load_soundfont(&self, path: &Path) -> Result<(), String> {
+        let sample_rate = match &*self.status.lock().unwrap() {
+            EngineStatus::Ready { sample_rate, .. } => *sample_rate,
+            _ => return Err("The audio engine isn't running.".into()),
+        };
+        let (soundfont, list) = read_soundfont(path)?;
+        let synth = Synthesizer::new(&soundfont, &SynthesizerSettings::new(sample_rate as i32))
+            .map_err(|e| format!("This SoundFont can't be used: {e:?}"))?;
+        *self.presets.lock().unwrap() = list;
+        if let EngineStatus::Ready { soundfont, .. } = &mut *self.status.lock().unwrap() {
+            *soundfont = soundfont_name(path);
+        }
+        self.send(Command::SetSynth(Box::new(synth)));
+        Ok(())
+    }
+
     pub fn set_mixer(&self, mixer: &MixerModel) {
         let mix = self.current.lock().unwrap().resolve_mix(mixer);
         self.send(Command::SetMix(Arc::new(mix)));
@@ -190,13 +212,31 @@ impl MidiSink for SynthSink<'_> {
     }
 }
 
+/// Display name for a SoundFont file.
+fn soundfont_name(path: &Path) -> String {
+    path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Parse a SoundFont and list its presets, sorted by bank and program.
+fn read_soundfont(path: &Path) -> Result<(Arc<SoundFont>, Vec<PresetInfo>), String> {
+    let mut reader = BufReader::new(File::open(path).map_err(|e| format!("Can't open {}: {e}", path.display()))?);
+    let soundfont = Arc::new(SoundFont::new(&mut reader).map_err(|e| format!("{} isn't a usable SoundFont ({e:?}).", path.display()))?);
+    let mut list: Vec<PresetInfo> = soundfont
+        .get_presets()
+        .iter()
+        .map(|p| PresetInfo { bank: p.get_bank_number(), program: p.get_patch_number(), name: p.get_name().trim().to_string() })
+        .collect();
+    list.sort_by_key(|p| (p.bank, p.program));
+    Ok((soundfont, list))
+}
+
 fn open_stream(
-    soundfont_path: &PathBuf,
+    soundfonts: &[PathBuf],
     rx: Receiver<Command>,
     garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
     presets: Arc<Mutex<Vec<PresetInfo>>>,
-) -> Result<(cpal::Stream, u32, String), String> {
+) -> Result<(cpal::Stream, u32, String, String), String> {
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -212,20 +252,16 @@ fn open_stream(
     let config: StreamConfig = supported.into();
     let sample_rate = config.sample_rate;
 
-    let mut reader = BufReader::new(
-        File::open(soundfont_path)
-            .map_err(|e| format!("can't open SoundFont {}: {e}", soundfont_path.display()))?,
-    );
-    let soundfont = Arc::new(SoundFont::new(&mut reader).map_err(|e| format!("bad SoundFont: {e:?}"))?);
-    {
-        let mut list: Vec<PresetInfo> = soundfont
-            .get_presets()
-            .iter()
-            .map(|p| PresetInfo { bank: p.get_bank_number(), program: p.get_patch_number(), name: p.get_name().trim().to_string() })
-            .collect();
-        list.sort_by_key(|p| (p.bank, p.program));
-        *presets.lock().unwrap() = list;
+    let mut loaded = Err("no SoundFont given".to_string());
+    for path in soundfonts {
+        loaded = read_soundfont(path).map(|(sf, list)| (sf, list, soundfont_name(path)));
+        match &loaded {
+            Ok(_) => break,
+            Err(e) => eprintln!("{e}"),
+        }
     }
+    let (soundfont, list, soundfont_label) = loaded?;
+    *presets.lock().unwrap() = list;
     let settings = SynthesizerSettings::new(sample_rate as i32);
     let synth = Synthesizer::new(&soundfont, &settings).map_err(|e| format!("synth init failed: {e:?}"))?;
 
@@ -249,7 +285,7 @@ fn open_stream(
         other => return Err(format!("unsupported sample format {other}")),
     }?;
     stream.play().map_err(|e| format!("can't start stream: {e}"))?;
-    Ok((stream, sample_rate, device_name))
+    Ok((stream, sample_rate, device_name, soundfont_label))
 }
 
 struct Renderer {
@@ -308,6 +344,17 @@ impl Renderer {
                         // The audition may have changed programs/CCs the song relies on.
                         self.seq.resync(&mut sink);
                     }
+                }
+                Command::SetSynth(synth) => {
+                    let old = std::mem::replace(&mut self.synth, *synth);
+                    let _ = self.garbage_tx.try_send(Garbage::Synth(Box::new(old)));
+                    // The new synth starts blank: restore instruments and mixer settings.
+                    let mut sink = SynthSink(&mut self.synth);
+                    self.seq.resync(&mut sink);
+                    if self.audition.is_playing() {
+                        self.audition.resync(&mut sink);
+                    }
+                    continue;
                 }
                 Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
                 Command::NoteOff { channel, key } => sink.note_off(channel, key),
@@ -392,11 +439,21 @@ mod tests {
         assert!(peak > 0.01, "peak {peak}");
     }
 
+    /// A file that isn't a SoundFont gives a readable error.
+    #[test]
+    fn rejects_non_soundfonts() {
+        let bad = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let err = read_soundfont(&bad).err().expect("refused");
+        assert!(err.contains("isn't a usable SoundFont"), "{err}");
+        let (_, presets) = read_soundfont(&sf2()).unwrap();
+        assert!(presets.len() > 100);
+    }
+
     /// Needs an audio output device: `cargo test -- --ignored`.
     #[test]
     #[ignore]
     fn engine_plays_through_device() {
-        let engine = Engine::start(sf2());
+        let engine = Engine::start(vec![sf2()]);
         for _ in 0..100 {
             if !matches!(*engine.status.lock().unwrap(), EngineStatus::Loading) {
                 break;
@@ -455,6 +512,20 @@ mod tests {
         assert!(engine.shared.take_peak() > 0.001, "preview note is audible");
         engine.send(Command::NoteOff { channel: 0, key: 64 });
         println!("audition tick after 0.7s: {at}");
+
+        // Switching SoundFont mid-song keeps playing, with instruments restored.
+        engine.send(Command::Play);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        engine.load_soundfont(&sf2()).expect("reload");
+        let _ = engine.shared.take_peak();
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        assert!(engine.shared.playing.load(Ordering::Relaxed));
+        assert!(engine.shared.take_peak() > 0.001, "audible after the switch");
+        // A file that isn't a SoundFont is refused and changes nothing.
+        let bad = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(engine.load_soundfont(&bad).is_err());
+        assert!(!engine.presets.lock().unwrap().is_empty());
+        engine.send(Command::Stop);
     }
 }
 

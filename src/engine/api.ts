@@ -8,6 +8,9 @@ const tauriEngine = {
   setPlaybackModel: (model: PlaybackModel) => invoke<void>("set_playback_model", { model }),
   setMixer: (mixer: MixerModel) => invoke<void>("set_mixer", { mixer }),
   presets: () => invoke<PresetInfo[]>("soundfont_presets"),
+  /** Pick and load a .sf2; false if cancelled. Rejects with a message if it can't be used. */
+  chooseSoundfont: () => invoke<boolean>("choose_soundfont"),
+  useBundledSoundfont: () => invoke<void>("use_bundled_soundfont"),
   play: () => invoke<void>("play"),
   stop: () => invoke<void>("stop"),
   seek: (tick: number) => invoke<void>("seek", { tick }),

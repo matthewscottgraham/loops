@@ -125,7 +125,7 @@ Clip    { id, trackId, patternId, startTick: number,
 5. **Piano roll:** editing, snap/quantize, velocity lane, scale highlight, audition.
 6. **Files:** save/open `.17t`, MIDI import/export, extract-loop tool.
 7. **TuxGuitar import** (needs sample files).
-8. **Polish:** keyboard shortcuts, load custom `.sf2`, macOS app bundle.
+8. **Polish:** keyboard shortcuts (and a ⌘/ sheet listing them), load a custom `.sf2` (remembered in the app's settings file), app icon and About box, `.17t` file association, macOS app bundle and `.dmg` (unsigned).
 
 ## 8. Out of scope for v1
 

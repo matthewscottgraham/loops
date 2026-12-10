@@ -34,6 +34,13 @@ export async function openFile(kind: FileKind): Promise<OpenedFile | null> {
   });
 }
 
+/** The next file opened from Finder (Tauri only). */
+export async function takeOpenedFile(): Promise<OpenedFile | null> {
+  if (!isTauri()) return null;
+  const f = await invoke<{ path: string; name: string; bytes: number[] } | null>("take_opened_file");
+  return f && { path: f.path, name: f.name, bytes: Uint8Array.from(f.bytes) };
+}
+
 /** Save to `path` if known, otherwise ask where. Returns the path, or null if cancelled. */
 export async function saveFile(kind: FileKind, path: string | null, suggestedName: string, bytes: Uint8Array): Promise<string | null> {
   if (isTauri()) {

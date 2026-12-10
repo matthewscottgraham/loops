@@ -35,6 +35,11 @@ opt-level = 3
 panic = "abort"
 strip = true
 
+# Build scripts and proc macros run on this machine during the build; stripped
+# macro libraries fail to load ("mis-aligned LINKEDIT"), so leave them alone.
+[profile.release.build-override]
+strip = false
+
 # The synth runs on the audio thread; unoptimised it can't keep up in dev builds.
 [profile.dev.package.rustysynth]
 opt-level = 3

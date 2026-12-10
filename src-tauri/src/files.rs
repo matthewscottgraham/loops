@@ -16,6 +16,33 @@ pub struct Files {
     approved: Mutex<HashSet<PathBuf>>,
     /// Unsaved changes: closing the window or quitting asks first.
     pub dirty: AtomicBool,
+    /// Files opened from Finder, waiting for the UI to load them.
+    opened: Mutex<Vec<PathBuf>>,
+}
+
+/// A file was opened from Finder (double-click, Open With, or dropped on the
+/// Dock icon). Queue it and tell the UI, which may not be listening yet on a
+/// cold start; it also checks the queue when it starts.
+pub fn file_opened(app: &AppHandle, path: PathBuf) {
+    app.state::<Files>().opened.lock().unwrap().push(path);
+    let _ = tauri::Emitter::emit(app, "menu", "open-pending");
+}
+
+/// The next file opened from Finder, if any.
+#[tauri::command]
+pub fn take_opened_file(files: State<'_, Files>) -> Result<Option<OpenedFile>, String> {
+    let next = {
+        let mut queue = files.opened.lock().unwrap();
+        if queue.is_empty() { None } else { Some(queue.remove(0)) }
+    };
+    let Some(path) = next else { return Ok(None) };
+    let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+    files.approved.lock().unwrap().insert(path.clone());
+    Ok(Some(OpenedFile {
+        name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+        path: path.to_string_lossy().into_owned(),
+        bytes,
+    }))
 }
 
 #[derive(Serialize)]

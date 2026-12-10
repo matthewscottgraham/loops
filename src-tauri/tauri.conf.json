@@ -42,6 +42,42 @@
     ],
     "macOS": {
       "minimumSystemVersion": "12.0"
-    }
+    },
+    "category": "public.app-category.music",
+    "copyright": "Sounds: GeneralUser GS \u00a9 S. Christian Collins",
+    "shortDescription": "A sketchpad for MIDI loops and song ideas",
+    "fileAssociations": [
+      {
+        "ext": [
+          "17t"
+        ],
+        "name": "17t Looper Project",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.looper17t.project",
+          "conformsTo": [
+            "public.json"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "mid",
+          "midi"
+        ],
+        "name": "MIDI File",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "tg"
+        ],
+        "name": "TuxGuitar File",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }
