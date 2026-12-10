@@ -1,4 +1,4 @@
-// Track edits bound to the project store, shared by the track headers and the mixer.
+// Track edits bound to the project store, used by the track headers and their menus.
 
 import {
   addTrack,
@@ -47,10 +47,11 @@ export const trackEdits = {
     });
     if (id) selectTrack(id);
   },
-  add(isDrum: boolean) {
+  /** Adds a track after the selected one, playing `program` and named `name` (both optional). */
+  add(isDrum: boolean, program?: number, name?: string) {
     const id = newId("trk");
     const afterId = useView.getState().selectedTrackId ?? undefined;
-    edit(isDrum ? "Add drum track" : "Add instrument track", (d) => void addTrack(d, { isDrum, afterId, id }));
+    edit(isDrum ? "Add drum track" : "Add instrument track", (d) => void addTrack(d, { isDrum, afterId, id, program, name }));
     if (useProject.getState().project.tracks.some((t) => t.id === id)) selectTrack(id);
   },
 };

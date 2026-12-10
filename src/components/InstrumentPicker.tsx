@@ -25,13 +25,16 @@ export function instrumentName(track: Pick<Track, "isDrum" | "program">, lists: 
 }
 
 interface Props {
-  track: Track;
+  /** The track being changed; for a new track, its kind and program −1 (nothing current). */
+  track: Pick<Track, "isDrum" | "program">;
   onPick: (program: number) => void;
   onClose: () => void;
+  /** Heading above the search field. */
+  title?: string;
 }
 
 /** Searchable instrument list, grouped by GM family (or a kit list for drum tracks). */
-export function InstrumentPicker({ track, onPick, onClose }: Props) {
+export function InstrumentPicker({ track, onPick, onClose, title }: Props) {
   const lists = useInstrumentLists();
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
@@ -54,6 +57,7 @@ export function InstrumentPicker({ track, onPick, onClose }: Props) {
 
   return (
     <div className="instrument-picker">
+      {title && <div className="picker-title">{title}</div>}
       <input
         autoFocus
         type="text"

@@ -10,12 +10,12 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["Space", "Play / stop (stops an audition first)"],
       ["↩ or Home", "Back to the start"],
       ["L", "Loop region on / off"],
-      ["X", "Show / hide the mixer"],
     ],
   },
   {
     title: "Timeline",
     rows: [
+      ["Drag in bar numbers", "Move the playhead"],
       ["Double-click lane", "New loop"],
       ["Drag · ⌥ drag", "Move clips · linked copy"],
       ["Drag right edge", "Repeat the loop"],
@@ -40,7 +40,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["⌘ while dragging", "Ignore the grid"],
       ["Q · ⇧Q", "Quantize starts · starts and lengths"],
       ["⌘-scroll · ⌥-scroll", "Zoom time · row height"],
-      ["Esc", "Clear selection, then close"],
+      ["Esc", "Clear selection, close the tool card, then the editor"],
     ],
   },
   {

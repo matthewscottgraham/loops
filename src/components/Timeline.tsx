@@ -12,9 +12,10 @@ import { barLines, barToTick, beatTicks, bpmAt, meterAtBar, snapToBar, snapToBea
 import type { Project } from "../model/types";
 import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
-import { setSnap, useView, zoomBy, setFocus } from "../state/view";
+import { setSnap, setZoom, useView, zoomBy, setFocus } from "../state/view";
 import { TrackLanes } from "./Clips";
 import { InlineEdit, parseMeter } from "./InlineEdit";
+import { ZoomControls } from "./ZoomControls";
 
 export const HEADER_W = 240;
 const MIN_BARS = 32;
@@ -52,15 +53,23 @@ export function Timeline() {
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
 
+  // Fit the song (and loop region), at least four bars, into the visible lanes.
+  const fitSong = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const end = Math.max(songEndTick(project), project.loopRegion?.endTick ?? 0, barToTick(ppq, meterMap, 4));
+    setZoom((el.clientWidth - HEADER_W - 32) / (end / ppq));
+    el.scrollLeft = 0;
+  };
+
   return (
+    <div className="timeline-wrap">
     <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
       <div className="timeline-content" style={{ width: HEADER_W + width }}>
         <Grid bars={bars} k={k} ppq={ppq} />
 
         <div className="row ruler-row">
           <div className="row-header zoom">
-            <button className="ghost" onClick={() => zoomBy(1 / 1.25)} title="Zoom out (⌘ scroll)" aria-label="Zoom out">−</button>
-            <button className="ghost" onClick={() => zoomBy(1.25)} title="Zoom in (⌘ scroll)" aria-label="Zoom in">+</button>
             <label className="snap" title="Snap clips to the grid">
               Snap
               <select value={snap} onChange={(e) => setSnap(e.target.value as SnapMode)}>
@@ -86,6 +95,8 @@ export function Timeline() {
 
         <Playhead k={k} scrollRef={scrollRef} />
       </div>
+    </div>
+    <ZoomControls className="floating" fits="the song" onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
     </div>
   );
 }
@@ -147,6 +158,31 @@ function Ruler({ project, bars, k }: { project: Project; bars: ReturnType<typeof
     el.addEventListener("pointerup", up);
   };
 
+  // Click or drag in the bar numbers to place the playhead; it follows the pointer, snapped to beats.
+  const onScrubPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    let last = -1;
+    const place = (ev: { clientX: number; metaKey: boolean }) => {
+      const raw = Math.max(0, laneX(ev, el) / k);
+      const tick = ev.metaKey ? Math.round(raw) : snapToBeat(ppq, meterMap, raw);
+      if (tick !== last) seek((last = tick));
+    };
+    place(e);
+    el.classList.add("scrubbing");
+    const move = (ev: PointerEvent) => place(ev);
+    const up = () => {
+      el.classList.remove("scrubbing");
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
+
   const shown = drag ? { startTick: Math.min(drag.a, drag.b), endTick: Math.max(drag.a, drag.b), enabled: true } : lr;
 
   return (
@@ -159,11 +195,8 @@ function Ruler({ project, bars, k }: { project: Project; bars: ReturnType<typeof
           />
         )}
       </div>
-      <div
-        className="bar-numbers"
-        onPointerDown={(e) => seek(snapToBeat(ppq, meterMap, laneX(e, e.currentTarget) / k))}
-        title="Click to move the playhead"
-      >
+      <div className="bar-numbers" onPointerDown={onScrubPointerDown} title="Click or drag to move the playhead (⌘ ignores the beat grid)">
+        <PlayheadHandle k={k} />
         {bars.map((b) => {
           const x = b.tick * k;
           if (x - lastLabelX < minLabelGap) return null;
@@ -300,6 +333,12 @@ function MeterLane({ project, k }: { project: Project; k: number }) {
 }
 
 // ── Playhead ─────────────────────────────────────────────────────────────
+
+/** The playhead's grab handle in the ruler; dragging it is handled by the bar-number strip it sits in. */
+function PlayheadHandle({ k }: { k: number }) {
+  const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
+  return <div className="playhead-handle" style={{ left: tick * k }} />;
+}
 
 function Playhead({ k, scrollRef }: { k: number; scrollRef: RefObject<HTMLDivElement | null> }) {
   const playing = useTransport((s) => s.playing);

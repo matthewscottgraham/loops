@@ -44,8 +44,9 @@ interface RollState {
   /** Paste position, in pattern ticks (set by clicking the roll's ruler or grid). */
   insertTick: number;
   height: number;
-  /** The Chord panel under the toolbar, and its settings (kept between uses). */
-  chordOpen: boolean;
+  /** The tool card open beside the tool shelf, if any. */
+  card: RollCard | null;
+  /** Chord tool settings (kept between uses). */
   chord: ChordSettings;
 }
 
@@ -79,11 +80,14 @@ export const useRoll = create<RollState>()(() => ({
   velocity: 100,
   insertTick: 0,
   height: 340,
-  chordOpen: false,
+  card: null,
   chord: { mode: "chord", root: 0, typeId: "maj", octave: 4, inversion: 0, sevenths: false, length: "bar", pattern: "up", rate: "1/16", range: 1 },
 }));
 
-export const toggleChordTool = () => set((s) => ({ chordOpen: !s.chordOpen }));
+export type RollCard = "chord" | "quantize" | "key";
+/** Opens a tool card, or closes it if it's already open. */
+export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card ? null : card }));
+export const closeCard = () => set({ card: null });
 export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
 
 const set = useRoll.setState;
@@ -107,11 +111,15 @@ export function closeRoll() {
 export const selectNotes = (ids: string[]) => set({ selectedNoteIds: ids });
 export const setGrid = (grid: RollGrid) => set({ grid });
 export const toggleDrawMode = () => set((s) => ({ drawMode: !s.drawMode }));
+export const setDrawMode = (drawMode: boolean) => set({ drawMode });
 export const toggleScaleSnap = () => set((s) => ({ scaleSnap: !s.scaleSnap }));
 export const setRollHeight = (height: number) => set({ height: Math.max(160, Math.min(window.innerHeight - 160, height)) });
 
 export function zoomRollX(factor: number) {
   set((s) => ({ pxPerQuarter: Math.min(MAX_ROLL_PX_PER_QUARTER, Math.max(MIN_ROLL_PX_PER_QUARTER, s.pxPerQuarter * factor)) }));
+}
+export function setRollZoom(pxPerQuarter: number) {
+  set({ pxPerQuarter: Math.min(MAX_ROLL_PX_PER_QUARTER, Math.max(MIN_ROLL_PX_PER_QUARTER, pxPerQuarter)) });
 }
 export function zoomRollY(delta: number) {
   set((s) => ({ rowHeight: Math.min(MAX_ROW, Math.max(MIN_ROW, s.rowHeight + delta)) }));

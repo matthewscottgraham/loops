@@ -14,13 +14,11 @@ import {
   floorToGrid,
   moveNotes,
   resizeNotes,
-  ROLL_GRIDS,
   rollGridTicks,
   setVelocities,
   snapToGrid,
-  type RollGrid,
 } from "../model/notes";
-import { NOTE_NAMES, SCALES, inScale, isBlackKey, pitchName, snapToScale, type Key } from "../model/scales";
+import { inScale, isBlackKey, pitchName, snapToScale, type Key } from "../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import { newId, type Note, type Project } from "../model/types";
 import { clipEdits } from "../state/clipEdits";
@@ -30,11 +28,8 @@ import {
   noteEdits,
   rollTarget,
   selectNotes,
-  setGrid,
   setRollHeight,
-  toggleChordTool,
-  toggleDrawMode,
-  toggleScaleSnap,
+  setRollZoom,
   useRoll,
   zoomRollX,
   zoomRollY,
@@ -42,9 +37,10 @@ import {
 } from "../state/roll";
 import { auditionDisplayTick, toggleAudition, useTransport } from "../state/transport";
 import { setFocus } from "../state/view";
-import { ChordTool } from "./ChordTool";
-import { ChordIcon, CloseIcon, LinkIcon, LoopIcon, PencilIcon } from "./Icons";
+import { CloseIcon, LinkIcon, LoopIcon } from "./Icons";
+import { GridSelect, ToolCard, ToolShelf } from "./ToolShelf";
 import { InlineEdit } from "./InlineEdit";
+import { ZoomControls } from "./ZoomControls";
 
 const RULER_H = 22;
 const VEL_H = 72;
@@ -56,7 +52,6 @@ export function PianoRoll() {
   const height = useRoll((s) => s.height);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
-  const chordOpen = useRoll((s) => s.chordOpen);
 
   useEffect(() => {
     if (clipId && !target) closeRoll();
@@ -77,8 +72,10 @@ export function PianoRoll() {
     >
       <ResizeHandle />
       <RollToolbar target={target} />
-      {chordOpen && !target.track.isDrum && <ChordTool target={target} />}
-      <RollEditor target={target} />
+      <div className="roll-main">
+        <ToolShelf isDrum={target.track.isDrum} />
+        <RollEditor target={target} />
+      </div>
     </div>
   );
 }
@@ -104,10 +101,6 @@ function ResizeHandle() {
 
 function RollToolbar({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
-  const grid = useRoll((s) => s.grid);
-  const drawMode = useRoll((s) => s.drawMode);
-  const scaleSnap = useRoll((s) => s.scaleSnap);
-  const chordOpen = useRoll((s) => s.chordOpen);
   const auditioning = useTransport((s) => s.auditionClipId === clip.id);
   const ready = useTransport((s) => s.status.state === "ready");
   const [renaming, setRenaming] = useState(false);
@@ -119,7 +112,6 @@ function RollToolbar({ target }: { target: RollTarget }) {
   const beatT = beatTicks(project.ppq, meter.den);
   const bars = pattern.lengthTicks / barT;
   const barsLabel = Number.isInteger(bars) ? String(bars) : bars.toFixed(2).replace(/0$/, "");
-  const key = project.key;
 
   const setBars = (n: number) => {
     if (!Number.isFinite(n) || n <= 0) return;
@@ -161,29 +153,10 @@ function RollToolbar({ target }: { target: RollTarget }) {
         </span>
       )}
 
-      <span className="roll-group">
-        {!track.isDrum && (
-          <button className={chordOpen ? "on" : ""} onClick={toggleChordTool} title="Add a chord or an arpeggio at the dashed marker">
-            <ChordIcon size={12} /> Chord
-          </button>
-        )}
-        <button className={drawMode ? "on" : ""} onClick={toggleDrawMode} title="Draw mode (B): click empty space to add notes. Otherwise double-click adds and drag selects">
-          <PencilIcon size={12} /> Draw
-        </button>
-        <label title="Grid for drawing, moving and quantizing">
-          Grid
-          <select value={grid} onChange={(e) => setGrid(e.target.value as RollGrid)}>
-            {ROLL_GRIDS.map((g) => (
-              <option key={g} value={g}>
-                {g === "off" ? "Off" : g}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button onClick={(e) => noteEdits.quantize(e.shiftKey)} title="Quantize starts to the grid (Q); Shift-click or ⇧Q also quantizes lengths. Acts on all notes when none are selected">
-          Quantize
-        </button>
-      </span>
+      <label className="roll-group" title="Grid for drawing, moving and quantizing">
+        Grid
+        <GridSelect />
+      </label>
 
       <span className="roll-group" title="Loop length; drag the marker in the ruler for finer steps">
         Length
@@ -211,45 +184,10 @@ function RollToolbar({ target }: { target: RollTarget }) {
         </button>
       </span>
 
-      {!track.isDrum && (
-        <span className="roll-group">
-          Key
-          <select
-            value={key ? String(key.root) : ""}
-            onChange={(e) => noteEdits.setKey(e.target.value === "" ? null : { root: Number(e.target.value), scale: key?.scale ?? "major" })}
-          >
-            <option value="">None</option>
-            {NOTE_NAMES.map((n, i) => (
-              <option key={n} value={i}>
-                {n}
-              </option>
-            ))}
-          </select>
-          {key && (
-            <select value={key.scale} onChange={(e) => noteEdits.setKey({ root: key.root, scale: e.target.value })}>
-              {Object.entries(SCALES).map(([id, s]) => (
-                <option key={id} value={id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <label className={key ? "" : "disabled"} title="Keep drawn and moved notes in the key">
-            <input type="checkbox" checked={scaleSnap} disabled={!key} onChange={toggleScaleSnap} /> Snap to scale
-          </label>
-        </span>
-      )}
-
       </div>
       <div className="roll-toolbar-end">
         <button className={auditioning ? "on" : ""} onClick={() => toggleAudition(clip.id)} disabled={!ready} title="Loop just this clip from its start (Space stops it)">
           <LoopIcon size={12} /> Audition
-        </button>
-        <button className="small ghost" onClick={() => zoomRollX(1 / 1.25)} title="Zoom out (⌘-scroll)" aria-label="Zoom out">
-          −
-        </button>
-        <button className="small ghost" onClick={() => zoomRollX(1.25)} title="Zoom in (⌘-scroll)" aria-label="Zoom in">
-          +
         </button>
         <button className="small ghost" onClick={closeRoll} title="Close the editor (Esc with nothing selected)" aria-label="Close the editor">
           <CloseIcon size={12} />
@@ -744,6 +682,17 @@ function RollEditor({ target }: { target: RollTarget }) {
         <canvas ref={gridRef} className="roll-grid" style={{ width: px(size.w), height: px(size.h) }} />
         <div style={{ width: px(geo.contentW), height: px(Math.max(0, geo.contentH - size.h)) }} />
       </div>
+      <ZoomControls
+        className="floating"
+        fits="the loop"
+        onZoomOut={() => zoomRollX(1 / 1.25)}
+        onZoomIn={() => zoomRollX(1.25)}
+        onFit={() => {
+          setRollZoom((size.w - 24) / Math.max(pattern.lengthTicks / project.ppq, 1));
+          if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+        }}
+      />
+      <ToolCard target={target} left={geo.keysW + 8} />
       <div className="roll-vel-label">Velocity</div>
       <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(VEL_H) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />
     </div>

@@ -117,13 +117,13 @@ function uniqueName(p: Project, base: string): string {
 }
 
 /** Adds a track after `afterId` (or at the end). Returns its id, or null if no channel is free. */
-export function addTrack(p: Project, opts: { isDrum: boolean; afterId?: string; id?: string }): string | null {
+export function addTrack(p: Project, opts: { isDrum: boolean; afterId?: string; id?: string; program?: number; name?: string }): string | null {
   if (!opts.isDrum && !canAddMelodic(p)) return null;
   const track: Track = {
     id: opts.id ?? newId("trk"),
-    name: uniqueName(p, opts.isDrum ? "Drums" : `Track ${p.tracks.length + 1}`),
+    name: uniqueName(p, opts.name ?? (opts.isDrum ? "Drums" : `Track ${p.tracks.length + 1}`)),
     color: nextColor(p),
-    program: 0,
+    program: opts.program ?? 0,
     isDrum: opts.isDrum,
     volume: 0.8,
     pan: 0,

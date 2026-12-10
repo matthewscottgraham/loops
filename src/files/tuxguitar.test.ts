@@ -12,7 +12,7 @@ const sample = (f: string) => new Uint8Array(readFileSync(join(DIR, f)));
 const BAR = PPQ * 4;
 const STANDARD = [64, 59, 55, 50, 45, 40];
 
-describe("TuxGuitar 1.0 reader", () => {
+describe("TuxGuitar reader (0.9, 1.0, 1.1)", () => {
   it.each(readdirSync(DIR).filter((f) => f.endsWith(".tg")))("reads %s completely", (f) => {
     const song = readTg(sample(f));
     expect(song.trailingBytes).toBe(0);
@@ -43,6 +43,25 @@ describe("TuxGuitar 1.0 reader", () => {
     ]);
     expect(s.tracks[0].strings).toEqual(STANDARD);
     expect(s.tracks[2].strings).toEqual([43, 38, 33, 28, 23]);
+  });
+
+  it("reads a 0.9 file (one note per component)", () => {
+    const s = readTg(sample("Anthem.tg"));
+    expect(s.headers).toHaveLength(3);
+    expect(s.headers[0]).toMatchObject({ num: 4, den: 4, tempo: 100 });
+    expect(s.tracks.map((t) => [t.channel, t.program])).toEqual([[0, 40], [2, 30]]);
+    // Components that share a beat come back as one chord.
+    expect(s.tracks[1].measures[0].beats[0]).toMatchObject({ start: 0, duration: 240 });
+    expect(s.tracks[1].measures[0].beats[0].notes.map((n) => [n.string, n.value])).toEqual([[4, 8], [5, 8], [6, 6]]);
+  });
+
+  it("reads a 1.1 file (voices, track-level solo and mute)", () => {
+    const s = readTg(sample("New.tg"));
+    expect(s.headers).toHaveLength(24);
+    expect(s.tracks.map((t) => [t.channel, t.program])).toEqual([[0, 25], [2, 33], [9, 0]]);
+    expect(s.tracks[1].strings).toEqual([43, 38, 33, 28, 23]);
+    const bass = s.tracks[1].measures[0].beats;
+    expect(bass.slice(0, 2).map((b) => [b.start, b.duration, b.notes[0].tied])).toEqual([[0, 1920, false], [1920, 960, true]]);
   });
 
   it("explains files it can't read", () => {

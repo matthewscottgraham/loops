@@ -10,7 +10,6 @@ interface ViewState {
   selectedTrackId: string | null;
   selectedClipIds: string[];
   snap: SnapMode;
-  mixerOpen: boolean;
   shortcutsOpen: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
   focus: "timeline" | "roll";
@@ -21,7 +20,6 @@ export const useView = create<ViewState>()(() => ({
   selectedTrackId: null,
   selectedClipIds: [],
   snap: "bar",
-  mixerOpen: false,
   shortcutsOpen: false,
   focus: "timeline",
 }));
@@ -30,6 +28,9 @@ export const setFocus = (focus: ViewState["focus"]) => {
   if (useView.getState().focus !== focus) useView.setState({ focus });
 };
 
+export const setZoom = (pxPerQuarter: number) =>
+  useView.setState({ pxPerQuarter: Math.min(MAX_PX_PER_QUARTER, Math.max(MIN_PX_PER_QUARTER, pxPerQuarter)) });
+
 export function zoomBy(factor: number) {
   useView.setState((s) => ({
     pxPerQuarter: Math.min(MAX_PX_PER_QUARTER, Math.max(MIN_PX_PER_QUARTER, s.pxPerQuarter * factor)),
@@ -37,7 +38,6 @@ export function zoomBy(factor: number) {
 }
 
 export const selectTrack = (id: string | null) => useView.setState({ selectedTrackId: id });
-export const toggleMixer = () => useView.setState((s) => ({ mixerOpen: !s.mixerOpen }));
 export const setSnap = (snap: SnapMode) => useView.setState({ snap });
 export const selectClips = (ids: string[]) => useView.setState({ selectedClipIds: ids });
 export const toggleClipSelected = (id: string) =>

@@ -3,10 +3,8 @@ import { setMasterVolume, setMeterAt, setTempoAt, toggleLoop } from "../model/ac
 import { bpmAt, formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
 import { useProject } from "../state/project";
 import { togglePlay, stop, useTransport } from "../state/transport";
-import { toggleMixer, useView } from "../state/view";
 import { parseMeter } from "./InlineEdit";
-import { LoopIcon, MixerIcon, PlayIcon, RedoIcon, StopIcon, UndoIcon } from "./Icons";
-import { LevelMeter } from "./Mixer";
+import { LoopIcon, PlayIcon, RedoIcon, StopIcon, UndoIcon } from "./Icons";
 import { levelFill } from "./rangeFill";
 
 export function Transport() {
@@ -23,7 +21,6 @@ export function Transport() {
   const pos = tickToPosition(project.ppq, project.meterMap, cursorTick);
   const bpm = bpmAt(project.tempoMap, cursorTick);
   const looping = project.loopRegion?.enabled ?? false;
-  const mixerOpen = useView((s) => s.mixerOpen);
 
   return (
     <header className="transport">
@@ -74,9 +71,6 @@ export function Transport() {
         </button>
       </div>
 
-      <button className={`toggle ${mixerOpen ? "on" : ""}`} onClick={toggleMixer} title="Show mixer (X)">
-        <MixerIcon /> Mixer
-      </button>
 
       <label className="field master">
         Master
@@ -151,5 +145,17 @@ function NumberField<T>({ label, value, format, parse, onCommit, title }: Number
         }}
       />
     </label>
+  );
+}
+
+/** Output level, −60 dBFS to 0 dBFS; turns red when clipping. */
+function LevelMeter() {
+  const level = useTransport((s) => s.level);
+  const db = level > 0 ? 20 * Math.log10(level) : -Infinity;
+  const fill = Math.max(0, Math.min(1, (db + 60) / 60));
+  return (
+    <div className="meter" title={Number.isFinite(db) ? `${db.toFixed(1)} dBFS` : "silent"}>
+      <div className={`meter-fill ${level >= 1 ? "clip" : ""}`} style={{ width: `${fill * 100}%` }} />
+    </div>
   );
 }

@@ -53,12 +53,6 @@ export const RedoIcon = (p: P) => (
     <path d="M13.5 6h-7a4 4 0 0 0 0 8H9" />
   </Icon>
 );
-export const MixerIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M4 2.5v11M8 2.5v11M12 2.5v11" />
-    <path d="M2.5 10h3M6.5 5h3M10.5 8.5h3" />
-  </Icon>
-);
 export const MoreIcon = (p: P) => (
   <Icon {...p}>
     <circle cx="3.5" cy="8" r="0.6" fill="currentColor" />
@@ -91,5 +85,40 @@ export const LinkIcon = (p: P) => (
 export const CaretIcon = (p: P) => (
   <Icon size={10} {...p}>
     <path d="M4 6l4 4 4-4" strokeWidth={1.8} />
+  </Icon>
+);
+export const ZoomInIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="M10.5 10.5 14 14M5 7h4M7 5v4" />
+  </Icon>
+);
+export const ZoomOutIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="7" cy="7" r="4.5" />
+    <path d="M10.5 10.5 14 14M5 7h4" />
+  </Icon>
+);
+export const FitIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M2.5 4v8M13.5 4v8M5 8h6M6.5 6 5 8l1.5 2M9.5 6 11 8l-1.5 2" />
+  </Icon>
+);
+export const PointerIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M4 2.5v10l2.6-2.4 1.9 4 1.7-.8-1.9-3.9 3.5-.2z" strokeWidth={1.3} />
+  </Icon>
+);
+export const QuantizeIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M2.5 13.5h11M4 13.5v-2M8 13.5v-2M12 13.5v-2" />
+    <rect x="3.5" y="3" width="5" height="3" rx="0.5" />
+    <path d="M6 6v3.5M11 4.5v5" strokeDasharray="1.2 1.4" />
+  </Icon>
+);
+export const KeyIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
+    <path d="M6.2 2.5v6.5M9.8 2.5v6.5M6.2 9v4.5M9.8 9v4.5" />
   </Icon>
 );

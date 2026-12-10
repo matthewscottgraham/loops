@@ -31,8 +31,8 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 - `src/model/`: project types, tempo/time-signature maths, the compiler to the engine format, edit actions, and the undo store.
 - `src/state/`: the app's project store, transport/engine sync, and view state.
-- `src/files/`: MIDI reading/writing (`smf.ts`), MIDI import/export, TuxGuitar `.tg` reading (`tuxguitar.ts`) and import, the `.loops` project format and file dialogs.
-- `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), piano roll (`PianoRoll.tsx`), track headers, instrument picker and mixer.
+- `src/files/`: MIDI reading/writing (`smf.ts`), MIDI import/export, TuxGuitar `.tg` reading, formats 0.9–1.1 (`tuxguitar.ts`) and import, the `.loops` project format and file dialogs.
+- `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), piano roll (`PianoRoll.tsx`), track headers (volume, pan, mute, solo) and instrument picker.
 - `src/engine/`: typed bridge to the Rust engine, plus a silent mock used when the UI runs in a plain browser (`npm run dev`, then open http://localhost:1420).
 - `src-tauri/src/files.rs`, `settings.rs`: file dialogs and file I/O, Finder opens, and remembered settings (the chosen SoundFont).
 - `src-tauri/src/engine/`: audio engine. `model.rs` is the playback model and compiler, `sequencer.rs` the real-time sequencer, `mod.rs` the cpal stream and rustysynth.
@@ -41,7 +41,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 ## Status
 
-All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, clip editing on the timeline, a piano roll with audition, and files: `.loops` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
+All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with live volume, pan, mute and solo, clip editing on the timeline, a piano roll with audition, and files: `.loops` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
 
 Press ⌘/ (or ?) in the app for the full list of keyboard shortcuts.
 
@@ -49,6 +49,8 @@ Timeline editing:
 
 | Action | How |
 |---|---|
+| Add a track | + Instrument or + Drums under the tracks: choose the instrument (or kit) first; the track is named after it |
+| Move the playhead | Click or drag in the bar numbers (⌘ ignores the beat grid) |
 | New loop | Double-click an empty lane, or right-click → New loop here |
 | Select | Click; Shift-click to add; drag on empty space for a box; ⌘A for all |
 | Move / linked copy | Drag; hold Alt (⌥) while dragging to copy |
@@ -65,20 +67,21 @@ Piano roll (double-click a clip, or select it and press E):
 
 | Action | How |
 |---|---|
-| Add note | Double-click empty space, or turn on Draw (B) and click; drag to set the length |
+| Tools | The shelf on the left: Select and Draw (B) are modes; Chord, Quantize and Key & scale open a card beside it (Esc closes it) |
+| Add note | Double-click empty space, or choose Draw (B) and click; drag to set the length |
 | Select | Click; Shift-click to add; drag on empty space for a box; ⌘A for all |
 | Move / copy | Drag (⌘ while dragging ignores the grid); hold ⌥ to copy |
 | Resize | Drag either end of a note |
 | Delete | ⌫, double-click a note, or right-click (right-drag erases a run) |
 | Transpose / nudge | ↑ ↓ (⇧ for an octave), ← → by one grid step |
-| Quantize | Q (starts), ⇧Q (starts and lengths); all notes when none are selected |
+| Quantize | Q (starts), ⇧Q (starts and lengths), or the Quantize card; all notes when none are selected |
 | Velocity | Drag in the velocity lane (affects only selected notes, if any) |
 | Copy / paste | ⌘C / ⌘V; pastes at the dashed marker (click the ruler or grid to move it) |
 | Loop length | Length − / + or click to type bars; or drag the marker in the ruler |
-| Key and scale | Highlights the scale; "Snap to scale" keeps new and moved notes in key |
-| Chords and arpeggios | ♫ Chord opens a panel: pick a root and chord type (or one of the key's chords, I–VII, with an optional 7th), octave and inversion, and how long it lasts. Arpeggio adds a pattern (up, down, up and down…), a rate and a range in octaves. ▶ previews it; Add places it at the dashed marker, which then moves on (back to the start at the end of the loop), so you can add a progression chord by chord |
+| Key and scale | The Key & scale card: highlights the scale; "Snap new and moved notes to the scale" keeps them in key |
+| Chords and arpeggios | The Chord card: pick a root and chord type (or one of the key's chords, I–VII, with an optional 7th), octave and inversion, and how long it lasts. Arpeggio adds a pattern (up, down, up and down…), a rate and a range in octaves. ▶ previews it; Add places it at the dashed marker, which then moves on (back to the start at the end of the loop), so you can add a progression chord by chord |
 | Audition | Loops just this clip from its start at its tempo; Space stops it |
-| Zoom | ⌘-scroll (time), ⌥-scroll (row height) |
+| Zoom | ⌘-scroll (time), ⌥-scroll (row height), or the zoom buttons in the corner (out, fit the loop, in) |
 
 Editing a linked loop changes every clip that plays it; "Make unique" in the editor's toolbar splits it off.
 Notes past the loop's end are kept but don't play, so shortening and re-lengthening a loop is safe.
@@ -89,7 +92,7 @@ Files (File menu):
 |---|---|---|
 | New / Open… / Save / Save As… | ⌘N / ⌘O / ⌘S / ⇧⌘S | Projects are `.loops` files (JSON); older `.17t` projects still open. Closing or quitting with unsaved changes asks first |
 | Import MIDI… | ⌘I | Opens as a new project: one track and one long clip per source track (split by channel). Drums on channel 10 become drum tracks |
-| Import TuxGuitar… | ⇧⌘I | `.tg` files in TuxGuitar File Format 1.0. Notes, ties, tempo, time signatures, instruments, volume, pan, mute/solo. Effects (bends, slides…) are left out, and repeats appear once as written |
+| Import TuxGuitar… | ⇧⌘I | `.tg` files in TuxGuitar File Formats 0.9, 1.0 and 1.1. Notes, ties, tempo, time signatures, instruments, volume, pan, mute/solo. Effects (bends, slides…) are left out, and repeats appear once as written |
 | Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
 | Extract loop | ⌘E | Mark bars with the loop strip, select clips (or a track), then ⌘E: that stretch becomes a loop of its own. Drag its edge to repeat it |
 
