@@ -11,7 +11,17 @@ const SIDES = ["top", "right", "bottom", "left"] as const;
 
 async function update() {
   try {
-    const insets = await invoke<number[]>("safe_area_insets");
+    let insets = await invoke<number[]>("safe_area_insets");
+    // The app corrects portrait insets left over in landscape, but only when
+    // UIKit admits to being in landscape, and on a real iPhone it may not.
+    // The viewport's shape settles it: wider than tall with insets only on
+    // top and bottom means they're the portrait ones. Pad both sides (the
+    // Dynamic Island is on one, and the phone may turn over) and keep a
+    // home-bar margin at the bottom, as iOS does in landscape.
+    const [top, right, bottom, left] = insets;
+    if (window.innerWidth > window.innerHeight && !left && !right && top > 0) {
+      insets = [0, top, Math.min(bottom, 21), top];
+    }
     SIDES.forEach((side, i) => document.documentElement.style.setProperty(`--safe-${side}`, `${insets[i] ?? 0}px`));
   } catch {
     // Older app build without the command: env() alone.
