@@ -8,7 +8,7 @@ import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
-import { ask, askUnsaved, clearRecent, clearRecovery, exitApp, openFile, openRecent, saveFile, setDocument, showMessage, takeOpenedFile, takeRecovery, writeRecovery } from "../files/io";
+import { ask, askUnsaved, clearRecent, clearRecovery, exitApp, exportFile, openFile, openRecent, saveFile, setDocument, showMessage, takeOpenedFile, takeRecovery, writeRecovery } from "../files/io";
 import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
 import { addTrack } from "../model/actions";
 import { extractLoop } from "../model/clips";
@@ -232,6 +232,13 @@ export const fileCommands = {
   importMidi: () => importSong("midi", "a MIDI file", importMidi),
   importTuxGuitar: () => importSong("tuxguitar", "a TuxGuitar file", importTuxGuitar),
 
+  /** Send a copy of the project (a .loops file) through the share sheet, e.g. AirDrop it to the Mac. */
+  shareProject: () =>
+    exclusive(async () => {
+      const { name } = useDocument.getState();
+      await exportFile("project", `${safeName(name)}.loops`, new TextEncoder().encode(serializeProject(useProject.getState().project)));
+    }),
+
   exportMidi: () =>
     exclusive(async () => {
       const project = useProject.getState().project;
@@ -239,7 +246,7 @@ export const fileCommands = {
         await showMessage("Nothing to export", "The project has no clips yet.");
         return;
       }
-      await saveFile("midi", null, `${useDocument.getState().name}.mid`, exportMidi(project));
+      await exportFile("midi", `${safeName(useDocument.getState().name)}.mid`, exportMidi(project));
     }),
 
   /** One pass of a loop as its own MIDI file: the clip open in the piano roll, else the selected one. */
@@ -253,7 +260,7 @@ export const fileCommands = {
         return;
       }
       const clip = p.clips.find((c) => c.id === id)!;
-      await saveFile("midi", null, `${safeName(p.patterns[clip.patternId].name)}.mid`, bytes);
+      await exportFile("midi", `${safeName(p.patterns[clip.patternId].name)}.mid`, bytes);
     }),
 
   /** The bars inside the loop region, all audible tracks. */
@@ -268,7 +275,7 @@ export const fileCommands = {
       const first = tickToBar(p.ppq, p.meterMap, lr.startTick) + 1;
       const last = tickToBar(p.ppq, p.meterMap, lr.endTick - 1) + 1;
       const range = first === last ? `bar ${first}` : `bars ${first}-${last}`;
-      await saveFile("midi", null, `${safeName(useDocument.getState().name)} (${range}).mid`, exportMidi(p, lr));
+      await exportFile("midi", `${safeName(useDocument.getState().name)} (${range}).mid`, exportMidi(p, lr));
     }),
 
   /** Cut the loop region out of the selected clips (or the selected track's) as new loops. */

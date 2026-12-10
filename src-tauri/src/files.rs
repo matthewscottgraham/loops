@@ -37,6 +37,7 @@ impl Files {
 /// A file was opened from Finder (double-click, Open With, or dropped on the
 /// Dock icon). Queue it and tell the UI, which may not be listening yet on a
 /// cold start; it also checks the queue when it starts.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // only macOS sends Opened events
 pub fn file_opened(app: &AppHandle, path: PathBuf) {
     app.state::<Files>().opened.lock().unwrap().push(path);
     let _ = tauri::Emitter::emit(app, "menu", "open-pending");

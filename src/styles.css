@@ -27,6 +27,10 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-font-smoothing: antialiased;
+  /* iOS: no text inflation, grey tap flash or long-press callout. */
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
 }
 
 * { box-sizing: border-box; }
@@ -107,7 +111,21 @@ input[type="range"].pan::-webkit-slider-runnable-track {
     linear-gradient(to right, var(--line) 0 var(--lo), var(--fill) var(--lo) var(--hi), var(--line) var(--hi) 100%);
 }
 
-.app { display: flex; flex-direction: column; height: 100vh; }
+/* dvh: on iOS 100vh is taller than what's visible. The safe-area padding keeps
+   controls clear of the notch / Dynamic Island and the home bar (0 on the Mac).
+   --safe-*: set only in the iOS app, where env() can be stale (safeArea.ts). */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  padding:
+    var(--safe-top, env(safe-area-inset-top))
+    var(--safe-right, env(safe-area-inset-right))
+    var(--safe-bottom, env(safe-area-inset-bottom))
+    var(--safe-left, env(safe-area-inset-left));
+}
 
 /* ── Transport ── */
 .transport {
@@ -558,3 +576,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .step.now { outline: 1px solid rgba(255, 255, 255, 0.5); }
 .step-footer { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; }
 .step-hint { color: var(--faint); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ── Touch ──
+   One finger edits on these surfaces instead of scrolling the page; two
+   fingers pan and pinch (touch.ts). Headers and panels still scroll. */
+.lane, .roll-scroll, .roll-ruler, .roll-keys, .roll-vel, .roll-resize, .step { touch-action: none; }

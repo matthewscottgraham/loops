@@ -45,6 +45,7 @@ import { GridSelect, ToolCard, ToolShelf } from "./ToolShelf";
 import { InlineEdit } from "./InlineEdit";
 import { StepGrid } from "./StepGrid";
 import { ZoomControls } from "./ZoomControls";
+import { registerPinch } from "../touch";
 
 const RULER_H = 22;
 const VEL_H = 72;
@@ -419,7 +420,17 @@ function RollEditor({ target }: { target: RollTarget }) {
       }
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    // Pinch zooms time, about the pinch centre.
+    const unpinch = registerPinch(el, (factor, clientX, clientY) => {
+      const r = el.getBoundingClientRect();
+      const px = clientX - r.left;
+      zoomAnchor.current = { tick: (px + el.scrollLeft) / live.current.geo.ppt, px, py: clientY - r.top };
+      zoomRollX(factor);
+    });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      unpinch();
+    };
   }, []);
 
   // ── Geometry helpers ──

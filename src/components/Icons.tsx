@@ -53,6 +53,13 @@ export const RedoIcon = (p: P) => (
     <path d="M13.5 6h-7a4 4 0 0 0 0 8H9" />
   </Icon>
 );
+/** The iOS-style share glyph: a box with an arrow out of the top. */
+export const ShareIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M8 10V1.8M5.2 4.4 8 1.6l2.8 2.8" />
+    <path d="M5.5 6.5H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1.5" />
+  </Icon>
+);
 export const MoreIcon = (p: P) => (
   <Icon {...p}>
     <circle cx="3.5" cy="8" r="0.6" fill="currentColor" />

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import {
   addMeterChange,
   addTempoChange,
@@ -14,6 +14,7 @@ import type { Project } from "../model/types";
 import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
 import { selectClips, setSnap, setZoom, toggleLoopsPanel, useView, zoomBy, setFocus } from "../state/view";
+import { registerPinch } from "../touch";
 import { TrackLanes } from "./Clips";
 import { LoopsPanel } from "./LoopsPanel";
 import { Menu, Popover, type MenuItem } from "./Popover";
@@ -43,6 +44,13 @@ export function Timeline() {
   const bars = useMemo(() => barLines(ppq, meterMap, endTick), [ppq, meterMap, endTick]);
   const width = endTick * k;
 
+  const pinchScroll = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el && pinchScroll.current !== null) el.scrollLeft = pinchScroll.current;
+    pinchScroll.current = null;
+  }, [pxPerQuarter]);
+
   // Cmd/Ctrl + wheel zooms.
   useEffect(() => {
     const el = scrollRef.current;
@@ -53,7 +61,20 @@ export function Timeline() {
       zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
+    // Pinch: zoom about the pinch centre (the same time stays under the fingers).
+    // The scroll is applied once the new width has rendered (below); quick
+    // pinch steps build on the one still waiting.
+    const unpinch = registerPinch(el, (factor, clientX) => {
+      const x = clientX - el.getBoundingClientRect().left - HEADER_W;
+      const before = useView.getState().pxPerQuarter;
+      const quarter = ((pinchScroll.current ?? el.scrollLeft) + x) / before;
+      zoomBy(factor);
+      pinchScroll.current = Math.max(0, quarter * useView.getState().pxPerQuarter - x);
+    });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      unpinch();
+    };
   }, []);
 
   // Fit the song (and loop region), at least four bars, into the visible lanes.

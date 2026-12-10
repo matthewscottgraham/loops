@@ -1879,6 +1879,8 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "crossbeam-channel",
+ "objc2",
+ "objc2-avf-audio",
  "rustysynth",
  "serde",
  "serde_json",

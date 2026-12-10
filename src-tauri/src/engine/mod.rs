@@ -544,3 +544,24 @@ mod preset_dump {
         }
     }
 }
+
+/// iOS: use the Playback audio category, so the synth is heard with the
+/// ring/silent switch on (the default category is muted by it). Must run
+/// before the output stream is opened.
+#[cfg(target_os = "ios")]
+pub fn ios_audio_session() {
+    use objc2_avf_audio::{AVAudioSession, AVAudioSessionCategoryPlayback};
+    // SAFETY: the shared session is a process-wide singleton; the category
+    // constant is a static NSString provided by AVFAudio.
+    unsafe {
+        let session = AVAudioSession::sharedInstance();
+        if let Some(category) = AVAudioSessionCategoryPlayback {
+            if let Err(e) = session.setCategory_error(category) {
+                eprintln!("couldn't set the audio session category: {e}");
+            }
+        }
+        if let Err(e) = session.setActive_error(true) {
+            eprintln!("couldn't activate the audio session: {e}");
+        }
+    }
+}

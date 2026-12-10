@@ -4,7 +4,12 @@ import { bpmAt, formatPosition, formatSeconds, tickToPosition, tickToSeconds } f
 import { useProject } from "../state/project";
 import { togglePlay, stop, useTransport } from "../state/transport";
 import { parseMeter } from "./InlineEdit";
-import { LoopIcon, PlayIcon, RedoIcon, StopIcon, UndoIcon } from "./Icons";
+import { shareInsteadOfSave } from "../files/io";
+import { selectedClips } from "../state/clipEdits";
+import { fileCommands } from "../state/document";
+import { useRoll } from "../state/roll";
+import { LoopIcon, PlayIcon, RedoIcon, ShareIcon, StopIcon, UndoIcon } from "./Icons";
+import { Menu, Popover } from "./Popover";
 import { levelFill } from "./rangeFill";
 
 export function Transport() {
@@ -76,6 +81,7 @@ export function Transport() {
         <button className="icon ghost" disabled={!future.length} onClick={redo} title={future.length ? `Redo ${future[0].label} (⇧⌘Z)` : "Redo"}>
           <RedoIcon />
         </button>
+        {shareInsteadOfSave && <ShareButton />}
       </div>
 
 
@@ -100,6 +106,48 @@ export function Transport() {
         {status.state === "error" && `Audio error: ${status.message}`}
       </span>
     </header>
+  );
+}
+
+/**
+ * iPhone/iPad have no File menu: this sends the project or a MIDI export
+ * through the share sheet, e.g. AirDrop to the Mac.
+ */
+function ShareButton() {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const hasClips = useProject((s) => s.project.clips.length > 0);
+  const hasRegion = useProject((s) => !!s.project.loopRegion && s.project.loopRegion.endTick > s.project.loopRegion.startTick);
+  // Read when the menu opens (that re-renders): the clip open in the piano roll, else the selection.
+  const hasLoop = !!useRoll.getState().clipId || selectedClips().length > 0;
+  const close = () => setAt(null);
+  return (
+    <>
+      <button
+        className="icon ghost"
+        aria-label="Share"
+        title="Send the project or a MIDI file to another device"
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setAt(at ? null : { x: r.left, y: r.bottom + 4 });
+        }}
+      >
+        <ShareIcon />
+      </button>
+      {at && (
+        <Popover at={at} onClose={close}>
+          <Menu
+            onClose={close}
+            items={[
+              { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Loops on the Mac" },
+              "separator",
+              { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
+              { label: "Selected loop as MIDI", onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },
+              { label: "Loop region as MIDI", onSelect: fileCommands.exportRegion, disabled: !hasRegion || !hasClips },
+            ]}
+          />
+        </Popover>
+      )}
+    </>
   );
 }
 

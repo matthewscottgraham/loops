@@ -8,6 +8,7 @@ use engine::model::{MixerModel, PlaybackModel};
 use engine::{Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
+#[cfg(desktop)]
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
@@ -110,6 +111,12 @@ fn seek(engine: State<Engine>, tick: f64) {
 }
 
 /// Rebuild the menu bar (after the recent-projects list changes).
+/// iOS has no menu bar: there the UI offers these commands itself.
+#[cfg(mobile)]
+pub(crate) fn refresh_menu(_app: &tauri::AppHandle) {}
+
+/// Rebuild the menu bar (after the recent-projects list changes).
+#[cfg(desktop)]
 pub(crate) fn refresh_menu(app: &tauri::AppHandle) {
     match build_menu(app) {
         Ok(menu) => {
@@ -120,6 +127,7 @@ pub(crate) fn refresh_menu(app: &tauri::AppHandle) {
 }
 
 /// File → Open Recent: the projects from the settings, then Clear Menu.
+#[cfg(desktop)]
 fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
     let recent = settings::load(app).recent;
     let menu = Submenu::new(app, "Open Recent", true)?;
@@ -136,6 +144,7 @@ fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
 
 /// App menu. Undo/Redo are custom items that act on the project history
 /// (emitted to the UI as `menu` events), not the webview's text undo.
+#[cfg(desktop)]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let app_menu = Submenu::with_items(
         app,
@@ -228,6 +237,92 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &clip_menu, &window_menu, &help_menu])
 }
 
+/// iPhone: landscape only, no status bar. Tauri's window layer allows portrait
+/// too, whatever Info.plist says; its view controller has setters for both.
+#[cfg(target_os = "ios")]
+fn ios_landscape(app: &tauri::AppHandle) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Bool};
+    // UIInterfaceOrientationMaskLandscape (left | right).
+    const LANDSCAPE: usize = (1 << 3) | (1 << 4);
+    let Some(window) = app.get_webview_window("main") else { return };
+    let _ = window.with_webview(|webview| {
+        let vc = webview.view_controller() as *mut AnyObject;
+        if vc.is_null() {
+            return;
+        }
+        // SAFETY: `vc` is tao's live root view controller (TaoUIViewController),
+        // which declares both setters; with_webview runs on the main thread.
+        unsafe {
+            let vc = &*vc;
+            let () = msg_send![vc, setSupportedInterfaceOrientations: LANDSCAPE];
+            let () = msg_send![vc, setPrefersStatusBarHidden: Bool::YES];
+            let () = msg_send![vc, setNeedsUpdateOfSupportedInterfaceOrientations];
+        }
+    });
+}
+
+/// The safe-area insets (top, right, bottom, left, in CSS px) for the page.
+///
+/// iOS: Tauri's window keeps its portrait insets after turning to landscape
+/// (62 top / 34 bottom on an iPhone with a Dynamic Island, where landscape
+/// should be 62 at each side / 21 bottom), so WebKit's env(safe-area-inset-*)
+/// is wrong too. Read the window's insets and orientation and turn portrait
+/// ones round. The page uses these in place of env().
+#[tauri::command]
+fn safe_area_insets(window: tauri::WebviewWindow) -> [f64; 4] {
+    #[cfg(target_os = "ios")]
+    {
+        use objc2::encode::{Encode, Encoding};
+        use objc2::msg_send;
+        use objc2::runtime::AnyObject;
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct UIEdgeInsets {
+            top: f64,
+            left: f64,
+            bottom: f64,
+            right: f64,
+        }
+        // SAFETY: matches UIKit's UIEdgeInsets (four CGFloats).
+        unsafe impl Encode for UIEdgeInsets {
+            const ENCODING: Encoding = Encoding::Struct("UIEdgeInsets", &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING]);
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _ = window.with_webview(move |webview| {
+            let view = webview.inner() as *mut AnyObject;
+            let vc = webview.view_controller() as *mut AnyObject;
+            if view.is_null() || vc.is_null() {
+                let _ = tx.send([0.0; 4]);
+                return;
+            }
+            // SAFETY: live WKWebView and its view controller, on the main thread.
+            let (i, orientation) = unsafe {
+                let window: *mut AnyObject = msg_send![&*view, window];
+                let i: UIEdgeInsets = if window.is_null() { UIEdgeInsets::default() } else { msg_send![&*window, safeAreaInsets] };
+                let o: isize = msg_send![&*vc, interfaceOrientation];
+                (i, o)
+            };
+            // UIInterfaceOrientationLandscapeRight = 3, LandscapeLeft = 4.
+            let landscape = orientation == 3 || orientation == 4;
+            let stale = landscape && i.left == 0.0 && i.right == 0.0 && i.top > 0.0;
+            let _ = tx.send(if stale {
+                // The sensor housing is on one side and the home bar at the bottom;
+                // pad both sides, as iOS does, so turning the phone over looks the same.
+                [0.0, i.top, i.bottom.min(21.0), i.top]
+            } else {
+                [i.top, i.right, i.bottom, i.left]
+            });
+        });
+        return rx.recv_timeout(Duration::from_secs(1)).unwrap_or([0.0; 4]);
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = window;
+        [0.0; 4]
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -244,14 +339,22 @@ pub fn run() {
         })
         .setup(|app| {
             app.state::<files::Files>().set_app(app.handle().clone());
-            app.set_menu(build_menu(app.handle())?)?;
-            app.on_menu_event(|app, event| {
-                let id = event.id().as_ref();
-                // Everything custom goes to the UI; predefined items (copy, hide…) handle themselves.
-                if !id.is_empty() {
-                    let _ = app.emit("menu", id);
-                }
-            });
+            #[cfg(desktop)]
+            {
+                app.set_menu(build_menu(app.handle())?)?;
+                app.on_menu_event(|app, event| {
+                    let id = event.id().as_ref();
+                    // Everything custom goes to the UI; predefined items (copy, hide…) handle themselves.
+                    if !id.is_empty() {
+                        let _ = app.emit("menu", id);
+                    }
+                });
+            }
+            #[cfg(target_os = "ios")]
+            {
+                engine::ios_audio_session();
+                ios_landscape(app.handle());
+            }
 
             let bundled = bundled_soundfont(app.handle())?;
             // The user's chosen SoundFont if there is one, falling back to the bundled one.
@@ -289,6 +392,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            safe_area_insets,
             engine_status,
             set_playback_model,
             set_mixer,
