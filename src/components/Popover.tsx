@@ -1,0 +1,87 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+
+interface Props {
+  /** Screen point (e.g. from a click or an element's rect) to open at. */
+  at: { x: number; y: number };
+  onClose: () => void;
+  children: ReactNode;
+  className?: string;
+}
+
+/** Floating panel that closes on outside click or Escape and stays on screen. */
+export function Popover({ at, onClose, children, className = "" }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState(at);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPos({
+      x: Math.max(4, Math.min(at.x, window.innerWidth - r.width - 4)),
+      y: Math.max(4, Math.min(at.y, window.innerHeight - r.height - 4)),
+    });
+  }, [at.x, at.y]);
+
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    // Defer so the click that opened us doesn't close us.
+    const t = setTimeout(() => window.addEventListener("pointerdown", onDown, true));
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div ref={ref} className={`popover ${className}`} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+export interface MenuItem {
+  label: string;
+  onSelect: () => void;
+  disabled?: boolean;
+  title?: string;
+  danger?: boolean;
+}
+
+export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: () => void }) {
+  return (
+    <div className="menu" role="menu">
+      {items.map((item, i) =>
+        item === "separator" ? (
+          <div key={i} className="menu-separator" />
+        ) : (
+          <button
+            key={i}
+            role="menuitem"
+            className={`menu-item ${item.danger ? "danger" : ""}`}
+            disabled={item.disabled}
+            title={item.title}
+            onClick={() => {
+              onClose();
+              item.onSelect();
+            }}
+          >
+            {item.label}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}

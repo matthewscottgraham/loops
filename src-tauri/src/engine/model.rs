@@ -1,7 +1,11 @@
-//! Playback model: what the UI sends to the engine, and the compiled,
-//! flattened event list the sequencer actually plays.
+//! Playback model: what the UI sends to the engine, the compiled event list
+//! the sequencer plays, and the mixer state that can change live without
+//! recompiling the song.
 
 use serde::Deserialize;
+
+/// The synth has 16 MIDI channels; channel 10 (index 9) is percussion.
+pub const NUM_CHANNELS: usize = 16;
 
 /// A tempo change at an absolute tick.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
@@ -28,18 +32,26 @@ pub struct NoteIn {
     pub velocity: u8,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// Per-track mixer values; may change live.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-pub struct TrackIn {
-    /// MIDI channel 0-15 (9 = drums).
-    pub channel: u8,
-    pub program: u8,
+pub struct TrackMix {
     /// 0.0 - 1.0
     pub volume: f32,
     /// -1.0 (left) - 1.0 (right)
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackIn {
+    /// MIDI channel 0-15 (9 = drums).
+    pub channel: u8,
+    pub program: u8,
+    #[serde(flatten)]
+    pub mix: TrackMix,
     pub notes: Vec<NoteIn>,
 }
 
@@ -56,6 +68,14 @@ pub struct PlaybackModel {
     pub tracks: Vec<TrackIn>,
 }
 
+/// Mixer-only update (`set_mixer`), index-aligned with the last model's tracks.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MixerModel {
+    pub master_volume: f32,
+    pub tracks: Vec<TrackMix>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
     NoteOff,
@@ -65,17 +85,10 @@ pub enum EventKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Event {
     pub tick: u64,
+    pub track: u16,
     pub channel: u8,
     pub key: u8,
     pub kind: EventKind,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ChannelSetup {
-    pub channel: u8,
-    pub program: u8,
-    pub volume_cc: u8,
-    pub pan_cc: u8,
 }
 
 /// Engine-side, ready-to-play form of a [`PlaybackModel`].
@@ -86,10 +99,77 @@ pub struct CompiledSong {
     pub tempo_map: Vec<TempoPoint>,
     /// Sorted by tick; note-offs come before note-ons at the same tick.
     pub events: Vec<Event>,
-    pub channels: Vec<ChannelSetup>,
+    /// (channel, program) per track.
+    pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
     pub end_tick: u64,
-    pub master_volume: f32,
+}
+
+/// Mixer values resolved to what the synth needs. Built off the audio thread.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResolvedMix {
+    pub master: f32,
+    /// Per track: whether its notes should sound.
+    pub audible: Vec<bool>,
+    /// Per track: velocity multiplier, used to balance tracks that share a
+    /// channel (several drum tracks on channel 10).
+    pub velocity_scale: Vec<f32>,
+    /// Per channel CC7 / CC10 values; `None` for unused channels.
+    pub channel_volume: [Option<u8>; NUM_CHANNELS],
+    pub channel_pan: [Option<u8>; NUM_CHANNELS],
+}
+
+impl ResolvedMix {
+    pub fn empty() -> Self {
+        ResolvedMix {
+            master: 0.8,
+            audible: Vec::new(),
+            velocity_scale: Vec::new(),
+            channel_volume: [None; NUM_CHANNELS],
+            channel_pan: [None; NUM_CHANNELS],
+        }
+    }
+
+    /// `tracks` is (channel, mix) per track.
+    pub fn resolve(master: f32, tracks: &[(u8, TrackMix)]) -> Self {
+        let any_solo = tracks.iter().any(|(_, m)| m.solo);
+        let audible: Vec<bool> = tracks.iter().map(|(_, m)| !m.mute && (!any_solo || m.solo)).collect();
+
+        let mut channel_volume = [None; NUM_CHANNELS];
+        let mut channel_pan = [None; NUM_CHANNELS];
+        let mut velocity_scale = vec![1.0; tracks.len()];
+
+        for ch in 0..NUM_CHANNELS as u8 {
+            let members: Vec<usize> = (0..tracks.len()).filter(|&i| tracks[i].0 == ch).collect();
+            if members.is_empty() {
+                continue;
+            }
+            // Loudest member sets the channel volume; quieter members on the
+            // same channel are scaled down by velocity.
+            let max_vol = members
+                .iter()
+                .map(|&i| tracks[i].1.volume.clamp(0.0, 1.0))
+                .fold(0.0f32, f32::max);
+            for &i in &members {
+                let v = tracks[i].1.volume.clamp(0.0, 1.0);
+                velocity_scale[i] = if max_vol > 0.0 { v / max_vol } else { 0.0 };
+            }
+            let pan = members.iter().map(|&i| tracks[i].1.pan.clamp(-1.0, 1.0)).sum::<f32>() / members.len() as f32;
+            channel_volume[ch as usize] = Some((max_vol * 127.0).round() as u8);
+            channel_pan[ch as usize] = Some((((pan + 1.0) / 2.0) * 127.0).round() as u8);
+        }
+
+        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, channel_volume, channel_pan }
+    }
+
+    pub fn scaled_velocity(&self, track: u16, velocity: u8) -> u8 {
+        let s = self.velocity_scale.get(track as usize).copied().unwrap_or(1.0);
+        ((velocity as f32 * s).round() as u8).clamp(1, 127)
+    }
+
+    pub fn is_audible(&self, track: u16) -> bool {
+        self.audible.get(track as usize).copied().unwrap_or(false)
+    }
 }
 
 impl CompiledSong {
@@ -98,47 +178,26 @@ impl CompiledSong {
             ppq: 960.0,
             tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
             events: Vec::new(),
-            channels: Vec::new(),
+            tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
-            master_volume: 0.8,
         }
     }
 
-    pub fn compile(model: &PlaybackModel) -> Self {
-        let any_solo = model.tracks.iter().any(|t| t.solo);
+    pub fn compile(model: &PlaybackModel) -> (Self, ResolvedMix) {
         let mut events = Vec::new();
-        let mut channels = Vec::new();
+        let mut tracks = Vec::new();
 
-        for track in &model.tracks {
+        for (ti, track) in model.tracks.iter().enumerate() {
             let channel = track.channel.min(15);
-            channels.push(ChannelSetup {
-                channel,
-                program: track.program.min(127),
-                volume_cc: (track.volume.clamp(0.0, 1.0) * 127.0).round() as u8,
-                pan_cc: (((track.pan.clamp(-1.0, 1.0) + 1.0) / 2.0) * 127.0).round() as u8,
-            });
-
-            let audible = !track.mute && (!any_solo || track.solo);
-            if !audible {
-                continue;
-            }
+            tracks.push((channel, track.program.min(127)));
             for n in &track.notes {
                 if n.duration == 0 || n.velocity == 0 || n.pitch > 127 {
                     continue;
                 }
-                events.push(Event {
-                    tick: n.tick,
-                    channel,
-                    key: n.pitch,
-                    kind: EventKind::NoteOn { velocity: n.velocity.min(127) },
-                });
-                events.push(Event {
-                    tick: n.tick + n.duration,
-                    channel,
-                    key: n.pitch,
-                    kind: EventKind::NoteOff,
-                });
+                let base = Event { tick: n.tick, track: ti as u16, channel, key: n.pitch, kind: EventKind::NoteOff };
+                events.push(Event { kind: EventKind::NoteOn { velocity: n.velocity.min(127) }, ..base });
+                events.push(Event { tick: n.tick + n.duration, ..base });
             }
         }
 
@@ -157,19 +216,33 @@ impl CompiledSong {
             tempo_map.insert(0, TempoPoint { tick: 0, bpm });
         }
 
-        let loop_region = model
-            .loop_region
-            .filter(|r| r.end_tick > r.start_tick);
-
-        CompiledSong {
+        let song = CompiledSong {
             ppq: model.ppq.max(1) as f64,
             tempo_map,
             events,
-            channels,
-            loop_region,
+            loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
-            master_volume: model.master_volume.clamp(0.0, 1.0),
-        }
+            tracks,
+        };
+        let mix = song.resolve_mix(&MixerModel {
+            master_volume: model.master_volume,
+            tracks: model.tracks.iter().map(|t| t.mix).collect(),
+        });
+        (song, mix)
+    }
+
+    /// Resolve a mixer update against this song's track/channel layout.
+    pub fn resolve_mix(&self, mixer: &MixerModel) -> ResolvedMix {
+        let pairs: Vec<(u8, TrackMix)> = self
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(i, &(ch, _))| {
+                let mix = mixer.tracks.get(i).copied().unwrap_or(TrackMix { volume: 0.0, pan: 0.0, mute: true, solo: false });
+                (ch, mix)
+            })
+            .collect();
+        ResolvedMix::resolve(mixer.master_volume, &pairs)
     }
 
     /// Tempo in effect at `tick`.
@@ -184,5 +257,17 @@ impl CompiledSong {
     /// Index of the first event at or after `tick`.
     pub fn event_index_at(&self, tick: f64) -> usize {
         self.events.partition_point(|e| (e.tick as f64) < tick)
+    }
+
+    /// Program for each used channel (first track on a channel wins).
+    pub fn channel_programs(&self) -> [Option<u8>; NUM_CHANNELS] {
+        let mut out = [None; NUM_CHANNELS];
+        for &(ch, prog) in &self.tracks {
+            let slot = &mut out[ch as usize];
+            if slot.is_none() {
+                *slot = Some(prog);
+            }
+        }
+        out
     }
 }

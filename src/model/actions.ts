@@ -2,7 +2,7 @@
 // Use via `store.edit(label, draft => action(draft, ...))`.
 
 import { barToTick, normalizeMeterMap, normalizeTempoMap } from "./time";
-import type { Project, Track } from "./types";
+import { newId, type Project, type Track } from "./types";
 
 export const MIN_BPM = 20;
 export const MAX_BPM = 400;
@@ -93,4 +93,108 @@ export function updateTrack(p: Project, trackId: string, patch: TrackMixPatch) {
 
 export function setMasterVolume(p: Project, volume: number) {
   p.master.volume = Math.min(1, Math.max(0, volume));
+}
+
+// ── Tracks ───────────────────────────────────────────────────────────────
+
+/** Melodic tracks each need their own MIDI channel (16 minus the drum channel). */
+export const MAX_MELODIC_TRACKS = 15;
+
+export const TRACK_COLORS = ["#e5c07b", "#61afef", "#98c379", "#c678dd", "#e06c75", "#56b6c2", "#d19a66", "#be5046", "#7f9cf5", "#f48fb1"];
+
+export const melodicCount = (p: Project) => p.tracks.filter((t) => !t.isDrum).length;
+export const canAddMelodic = (p: Project) => melodicCount(p) < MAX_MELODIC_TRACKS;
+
+function nextColor(p: Project): string {
+  const used = new Set(p.tracks.map((t) => t.color));
+  return TRACK_COLORS.find((c) => !used.has(c)) ?? TRACK_COLORS[p.tracks.length % TRACK_COLORS.length];
+}
+
+function uniqueName(p: Project, base: string): string {
+  const names = new Set(p.tracks.map((t) => t.name));
+  if (!names.has(base)) return base;
+  for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+/** Adds a track after `afterId` (or at the end). Returns its id, or null if no channel is free. */
+export function addTrack(p: Project, opts: { isDrum: boolean; afterId?: string; id?: string }): string | null {
+  if (!opts.isDrum && !canAddMelodic(p)) return null;
+  const track: Track = {
+    id: opts.id ?? newId("trk"),
+    name: uniqueName(p, opts.isDrum ? "Drums" : `Track ${p.tracks.length + 1}`),
+    color: nextColor(p),
+    program: 0,
+    isDrum: opts.isDrum,
+    volume: 0.8,
+    pan: 0,
+    mute: false,
+    solo: false,
+  };
+  const idx = opts.afterId ? p.tracks.findIndex((t) => t.id === opts.afterId) : -1;
+  p.tracks.splice(idx >= 0 ? idx + 1 : p.tracks.length, 0, track);
+  return track.id;
+}
+
+/** Removes a track, its clips, and patterns nothing else uses. */
+export function removeTrack(p: Project, trackId: string) {
+  p.tracks = p.tracks.filter((t) => t.id !== trackId);
+  p.clips = p.clips.filter((c) => c.trackId !== trackId);
+  const used = new Set(p.clips.map((c) => c.patternId));
+  for (const id of Object.keys(p.patterns)) if (!used.has(id)) delete p.patterns[id];
+}
+
+/** Copies a track and its clips. Clip contents become independent copies. */
+export function duplicateTrack(p: Project, trackId: string): string | null {
+  const src = p.tracks.find((t) => t.id === trackId);
+  if (!src || (!src.isDrum && !canAddMelodic(p))) return null;
+  const id = newId("trk");
+  const idx = p.tracks.findIndex((t) => t.id === trackId);
+  p.tracks.splice(idx + 1, 0, { ...src, id, name: uniqueName(p, `${src.name} copy`), color: nextColor(p), solo: false });
+  const copies = new Map<string, string>();
+  for (const c of p.clips.filter((c) => c.trackId === trackId)) {
+    let patId = copies.get(c.patternId);
+    if (!patId) {
+      const pat = p.patterns[c.patternId];
+      patId = newId("pat");
+      p.patterns[patId] = { ...pat, id: patId, notes: pat.notes.map((n) => ({ ...n, id: newId("n") })) };
+      copies.set(c.patternId, patId);
+    }
+    p.clips.push({ ...c, id: newId("clip"), trackId: id, patternId: patId });
+  }
+  return id;
+}
+
+export function renameTrack(p: Project, trackId: string, name: string) {
+  const t = p.tracks.find((t) => t.id === trackId);
+  const trimmed = name.trim();
+  if (t && trimmed) t.name = trimmed.slice(0, 40);
+}
+
+export function setTrackProgram(p: Project, trackId: string, program: number) {
+  const t = p.tracks.find((t) => t.id === trackId);
+  if (t && Number.isInteger(program) && program >= 0 && program <= 127) t.program = program;
+}
+
+/** Switch a track between drum kit and melodic instrument. */
+export function setTrackDrum(p: Project, trackId: string, isDrum: boolean) {
+  const t = p.tracks.find((t) => t.id === trackId);
+  if (!t || t.isDrum === isDrum) return;
+  if (!isDrum && !canAddMelodic(p)) return;
+  t.isDrum = isDrum;
+  t.program = 0;
+}
+
+export function setTrackColor(p: Project, trackId: string, color: string) {
+  const t = p.tracks.find((t) => t.id === trackId);
+  if (t) t.color = color;
+}
+
+/** Move a track by `delta` places (clamped). */
+export function moveTrack(p: Project, trackId: string, delta: number) {
+  const i = p.tracks.findIndex((t) => t.id === trackId);
+  if (i < 0) return;
+  const j = Math.max(0, Math.min(p.tracks.length - 1, i + delta));
+  if (i === j) return;
+  const [t] = p.tracks.splice(i, 1);
+  p.tracks.splice(j, 0, t);
 }

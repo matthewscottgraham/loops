@@ -1,11 +1,13 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockEngine } from "./mock";
-import type { EngineStatus, PlaybackModel, TransportEvent } from "./types";
+import type { EngineStatus, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 const tauriEngine = {
   status: () => invoke<EngineStatus>("engine_status"),
   setPlaybackModel: (model: PlaybackModel) => invoke<void>("set_playback_model", { model }),
+  setMixer: (mixer: MixerModel) => invoke<void>("set_mixer", { mixer }),
+  presets: () => invoke<PresetInfo[]>("soundfont_presets"),
   play: () => invoke<void>("play"),
   stop: () => invoke<void>("stop"),
   seek: (tick: number) => invoke<void>("seek", { tick }),

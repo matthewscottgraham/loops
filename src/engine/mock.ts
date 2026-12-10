@@ -1,7 +1,8 @@
 // Silent stand-in for the Rust engine, used when the UI runs in a plain
 // browser (vite dev server) for layout work. Simulates the transport only.
 
-import type { EngineStatus, PlaybackModel, TransportEvent } from "./types";
+import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
+import type { EngineStatus, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 let model: PlaybackModel | null = null;
 let playing = false;
@@ -29,7 +30,7 @@ function step() {
     tick = 0;
     clearInterval(timer);
   }
-  listeners.forEach((l) => l({ playing, tick }));
+  listeners.forEach((l) => l({ playing, tick, peak: playing ? 0.3 + Math.random() * 0.3 : 0 }));
 }
 
 export const mockEngine = {
@@ -37,6 +38,11 @@ export const mockEngine = {
   setPlaybackModel: async (m: PlaybackModel) => {
     model = m;
   },
+  setMixer: async (_m: MixerModel) => {},
+  presets: async (): Promise<PresetInfo[]> => [
+    ...GM_PROGRAMS.map((name, program) => ({ bank: 0, program, name })),
+    ...GM_DRUM_KITS.map(({ program, name }) => ({ bank: 128, program, name })),
+  ],
   play: async () => {
     if (playing) return;
     playing = true;
@@ -46,7 +52,7 @@ export const mockEngine = {
   stop: async () => {
     playing = false;
     clearInterval(timer);
-    listeners.forEach((l) => l({ playing, tick }));
+    listeners.forEach((l) => l({ playing, tick, peak: 0 }));
   },
   seek: async (t: number) => {
     tick = t;

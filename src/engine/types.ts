@@ -17,14 +17,30 @@ export interface PlaybackNote {
   velocity: number;
 }
 
-export interface PlaybackTrack {
-  channel: number;
-  program: number;
+export interface TrackMix {
   volume: number;
   pan: number;
   mute: boolean;
   solo: boolean;
+}
+
+export interface PlaybackTrack extends TrackMix {
+  channel: number;
+  program: number;
   notes: PlaybackNote[];
+}
+
+/** Mixer-only update, index-aligned with the last PlaybackModel's tracks. */
+export interface MixerModel {
+  masterVolume: number;
+  tracks: TrackMix[];
+}
+
+/** A SoundFont preset; bank 128 holds drum kits. */
+export interface PresetInfo {
+  bank: number;
+  program: number;
+  name: string;
 }
 
 export interface PlaybackModel {
@@ -44,4 +60,6 @@ export type EngineStatus =
 export interface TransportEvent {
   playing: boolean;
   tick: number;
+  /** Peak output level (linear) since the previous event. */
+  peak: number;
 }

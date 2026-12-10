@@ -1,10 +1,9 @@
 mod engine;
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use engine::model::{CompiledSong, PlaybackModel};
-use engine::{Command, Engine, EngineStatus};
+use engine::model::{MixerModel, PlaybackModel};
+use engine::{Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
@@ -15,6 +14,8 @@ use tauri::{Emitter, Manager, State};
 struct TransportEvent {
     playing: bool,
     tick: f64,
+    /// Peak output level (linear, 0-1+) since the previous event.
+    peak: f32,
 }
 
 #[tauri::command]
@@ -24,7 +25,17 @@ fn engine_status(engine: State<Engine>) -> EngineStatus {
 
 #[tauri::command]
 fn set_playback_model(engine: State<Engine>, model: PlaybackModel) {
-    engine.send(Command::SetSong(Arc::new(CompiledSong::compile(&model))));
+    engine.set_playback_model(&model);
+}
+
+#[tauri::command]
+fn set_mixer(engine: State<Engine>, mixer: MixerModel) {
+    engine.set_mixer(&mixer);
+}
+
+#[tauri::command]
+fn soundfont_presets(engine: State<Engine>) -> Vec<PresetInfo> {
+    engine.presets.lock().unwrap().clone()
 }
 
 #[tauri::command]
@@ -104,8 +115,8 @@ pub fn run() {
             let shared = engine.shared.clone();
             app.manage(engine);
 
-            // Publish the playhead ~30x/second while playing (plus one final
-            // update when playback stops).
+            // Publish the playhead and output level ~30x/second while playing
+            // (plus one final update when playback stops).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let mut was_playing = false;
@@ -113,14 +124,14 @@ pub fn run() {
                     std::thread::sleep(Duration::from_millis(33));
                     let playing = shared.playing.load(std::sync::atomic::Ordering::Relaxed);
                     if playing || was_playing {
-                        let _ = handle.emit("transport", TransportEvent { playing, tick: shared.tick() });
+                        let _ = handle.emit("transport", TransportEvent { playing, tick: shared.tick(), peak: shared.take_peak() });
                     }
                     was_playing = playing;
                 }
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_status, set_playback_model, play, stop, seek])
+        .invoke_handler(tauri::generate_handler![engine_status, set_playback_model, set_mixer, soundfont_presets, play, stop, seek])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

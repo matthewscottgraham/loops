@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::model::{CompiledSong, EventKind};
+use super::model::{CompiledSong, EventKind, ResolvedMix, NUM_CHANNELS};
 
 pub trait MidiSink {
     fn note_on(&mut self, channel: u8, key: u8, velocity: u8);
@@ -14,28 +14,41 @@ pub trait MidiSink {
 
 const MAX_ACTIVE: usize = 2048;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Active {
+    track: u16,
+    channel: u8,
+    key: u8,
+}
+
 pub struct Sequencer {
     song: Arc<CompiledSong>,
+    mix: Arc<ResolvedMix>,
     playing: bool,
     tick: f64,
     cursor: usize,
-    /// (channel, key) pairs currently sounding; fixed capacity, never reallocated.
-    active: Vec<(u8, u8)>,
+    /// Notes currently sounding; fixed capacity, never reallocated.
+    active: Vec<Active>,
+    sent_volume: [Option<u8>; NUM_CHANNELS],
+    sent_pan: [Option<u8>; NUM_CHANNELS],
 }
 
 impl Sequencer {
     pub fn new() -> Self {
         Sequencer {
             song: Arc::new(CompiledSong::empty()),
+            mix: Arc::new(ResolvedMix::empty()),
             playing: false,
             tick: 0.0,
             cursor: 0,
             active: Vec::with_capacity(MAX_ACTIVE),
+            sent_volume: [None; NUM_CHANNELS],
+            sent_pan: [None; NUM_CHANNELS],
         }
     }
 
-    pub fn song(&self) -> &CompiledSong {
-        &self.song
+    pub fn master(&self) -> f32 {
+        self.mix.master
     }
 
     pub fn is_playing(&self) -> bool {
@@ -46,18 +59,54 @@ impl Sequencer {
         self.tick
     }
 
-    /// Swap in a new song. Returns the old one so the caller can drop it
-    /// off the audio thread.
-    pub fn set_song(&mut self, song: Arc<CompiledSong>, sink: &mut impl MidiSink) -> Arc<CompiledSong> {
+    /// Swap in a new song and its mix. Returns the old ones so the caller can
+    /// drop them off the audio thread.
+    pub fn set_song(
+        &mut self,
+        song: Arc<CompiledSong>,
+        mix: Arc<ResolvedMix>,
+        sink: &mut impl MidiSink,
+    ) -> (Arc<CompiledSong>, Arc<ResolvedMix>) {
         self.release_all(sink);
-        for ch in &song.channels {
-            sink.program_change(ch.channel, ch.program);
-            sink.control_change(ch.channel, 7, ch.volume_cc);
-            sink.control_change(ch.channel, 10, ch.pan_cc);
+        for (ch, prog) in song.channel_programs().iter().enumerate() {
+            if let Some(p) = prog {
+                sink.program_change(ch as u8, *p);
+            }
         }
-        let old = std::mem::replace(&mut self.song, song);
+        let old_song = std::mem::replace(&mut self.song, song);
         self.cursor = self.song.event_index_at(self.tick);
-        old
+        let old_mix = self.set_mix(mix, sink);
+        (old_song, old_mix)
+    }
+
+    /// Apply a mixer change live: sends only changed CCs and silences notes
+    /// on tracks that became inaudible. Returns the old mix.
+    pub fn set_mix(&mut self, mix: Arc<ResolvedMix>, sink: &mut impl MidiSink) -> Arc<ResolvedMix> {
+        for ch in 0..NUM_CHANNELS {
+            if let Some(v) = mix.channel_volume[ch] {
+                if self.sent_volume[ch] != Some(v) {
+                    sink.control_change(ch as u8, 7, v);
+                    self.sent_volume[ch] = Some(v);
+                }
+            }
+            if let Some(p) = mix.channel_pan[ch] {
+                if self.sent_pan[ch] != Some(p) {
+                    sink.control_change(ch as u8, 10, p);
+                    self.sent_pan[ch] = Some(p);
+                }
+            }
+        }
+        let mut i = 0;
+        while i < self.active.len() {
+            let a = self.active[i];
+            if mix.is_audible(a.track) {
+                i += 1;
+            } else {
+                sink.note_off(a.channel, a.key);
+                self.active.swap_remove(i);
+            }
+        }
+        std::mem::replace(&mut self.mix, mix)
     }
 
     pub fn play(&mut self) {
@@ -89,10 +138,7 @@ impl Sequencer {
         for _ in 0..64 {
             let target = self.tick + remaining;
 
-            let loop_end = self
-                .song
-                .loop_region
-                .filter(|r| self.tick < r.end_tick as f64);
+            let loop_end = self.song.loop_region.filter(|r| self.tick < r.end_tick as f64);
 
             if let Some(region) = loop_end {
                 let end = region.end_tick as f64;
@@ -124,16 +170,19 @@ impl Sequencer {
             if ev.tick as f64 >= end {
                 break;
             }
+            let a = Active { track: ev.track, channel: ev.channel, key: ev.key };
             match ev.kind {
                 EventKind::NoteOn { velocity } => {
-                    sink.note_on(ev.channel, ev.key, velocity);
-                    if self.active.len() < MAX_ACTIVE {
-                        self.active.push((ev.channel, ev.key));
+                    if self.mix.is_audible(ev.track) {
+                        sink.note_on(ev.channel, ev.key, self.mix.scaled_velocity(ev.track, velocity));
+                        if self.active.len() < MAX_ACTIVE {
+                            self.active.push(a);
+                        }
                     }
                 }
                 EventKind::NoteOff => {
-                    sink.note_off(ev.channel, ev.key);
-                    if let Some(i) = self.active.iter().position(|&a| a == (ev.channel, ev.key)) {
+                    if let Some(i) = self.active.iter().position(|&x| x == a) {
+                        sink.note_off(ev.channel, ev.key);
                         self.active.swap_remove(i);
                     }
                 }
@@ -143,8 +192,8 @@ impl Sequencer {
     }
 
     fn release_all(&mut self, sink: &mut impl MidiSink) {
-        for &(ch, key) in &self.active {
-            sink.note_off(ch, key);
+        for a in &self.active {
+            sink.note_off(a.channel, a.key);
         }
         self.active.clear();
     }
@@ -164,27 +213,34 @@ mod tests {
         fn note_off(&mut self, c: u8, k: u8) {
             self.0.push(format!("off {c} {k}"));
         }
-        fn control_change(&mut self, _: u8, _: u8, _: u8) {}
-        fn program_change(&mut self, _: u8, _: u8) {}
+        fn control_change(&mut self, c: u8, cc: u8, v: u8) {
+            self.0.push(format!("cc {c} {cc} {v}"));
+        }
+        fn program_change(&mut self, c: u8, p: u8) {
+            self.0.push(format!("pc {c} {p}"));
+        }
+    }
+    impl Log {
+        fn notes(&self) -> Vec<&str> {
+            self.0.iter().map(|s| s.as_str()).filter(|s| s.starts_with("on") || s.starts_with("off")).collect()
+        }
     }
 
-    fn song(notes: Vec<NoteIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> Arc<CompiledSong> {
-        Arc::new(CompiledSong::compile(&PlaybackModel {
-            ppq: 960,
-            tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
-            loop_region,
-            end_tick,
-            master_volume: 1.0,
-            tracks: vec![TrackIn {
-                channel: 0,
-                program: 0,
-                volume: 1.0,
-                pan: 0.0,
-                mute: false,
-                solo: false,
-                notes,
-            }],
-        }))
+    const MIX: TrackMix = TrackMix { volume: 1.0, pan: 0.0, mute: false, solo: false };
+
+    fn track(channel: u8, notes: Vec<NoteIn>) -> TrackIn {
+        TrackIn { channel, program: 0, mix: MIX, notes }
+    }
+
+    fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], loop_region, end_tick, master_volume: 1.0, tracks }
+    }
+
+    fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
+        let (song, mix) = CompiledSong::compile(m);
+        let song = Arc::new(song);
+        seq.set_song(song.clone(), Arc::new(mix), log);
+        song
     }
 
     fn note(tick: u64, duration: u64, pitch: u8) -> NoteIn {
@@ -198,26 +254,25 @@ mod tests {
     fn fires_events_in_order_at_the_right_time() {
         let mut seq = Sequencer::new();
         let mut log = Log::default();
-        seq.set_song(song(vec![note(0, 480, 60), note(480, 480, 62)], None, 0), &mut log);
+        load(&mut seq, &model(vec![track(0, vec![note(0, 480, 60), note(480, 480, 62)])], None, 0), &mut log);
         seq.play();
         seq.advance(1, SR, &mut log);
-        assert_eq!(log.0, vec!["on 0 60 100"]);
+        assert_eq!(log.notes(), vec!["on 0 60 100"]);
         seq.advance(479, SR, &mut log);
-        assert_eq!(log.0.len(), 1, "nothing due before tick 480");
+        assert_eq!(log.notes().len(), 1, "nothing due before tick 480");
         seq.advance(1, SR, &mut log);
-        assert_eq!(log.0, vec!["on 0 60 100", "off 0 60", "on 0 62 100"]);
+        assert_eq!(log.notes(), vec!["on 0 60 100", "off 0 60", "on 0 62 100"]);
     }
 
     #[test]
     fn loop_region_wraps_and_releases_notes() {
         let mut seq = Sequencer::new();
         let mut log = Log::default();
-        // Note sustains past the loop end; must be released on wrap.
         let region = LoopRegion { start_tick: 0, end_tick: 960 };
-        seq.set_song(song(vec![note(0, 2000, 60)], Some(region), 0), &mut log);
+        load(&mut seq, &model(vec![track(0, vec![note(0, 2000, 60)])], Some(region), 0), &mut log);
         seq.play();
         seq.advance(1000, SR, &mut log);
-        assert_eq!(log.0, vec!["on 0 60 100", "off 0 60", "on 0 60 100"]);
+        assert_eq!(log.notes(), vec!["on 0 60 100", "off 0 60", "on 0 60 100"]);
         assert!((seq.tick() - 40.0).abs() < 1e-9);
     }
 
@@ -225,56 +280,63 @@ mod tests {
     fn stops_at_end_without_loop() {
         let mut seq = Sequencer::new();
         let mut log = Log::default();
-        seq.set_song(song(vec![note(0, 100, 60)], None, 500), &mut log);
+        load(&mut seq, &model(vec![track(0, vec![note(0, 100, 60)])], None, 500), &mut log);
         seq.play();
         seq.advance(600, SR, &mut log);
         assert!(!seq.is_playing());
         assert_eq!(seq.tick(), 0.0);
-        assert_eq!(log.0, vec!["on 0 60 100", "off 0 60"]);
+        assert_eq!(log.notes(), vec!["on 0 60 100", "off 0 60"]);
     }
 
     #[test]
-    fn muted_and_unsoloed_tracks_are_silent() {
-        let base = TrackIn {
-            channel: 0,
-            program: 0,
-            volume: 1.0,
-            pan: 0.0,
-            mute: false,
-            solo: false,
-            notes: vec![note(0, 10, 60)],
-        };
-        let model = PlaybackModel {
-            ppq: 960,
-            tempo_map: vec![],
-            loop_region: None,
-            end_tick: 0,
-            master_volume: 1.0,
-            tracks: vec![
-                TrackIn { channel: 0, solo: true, ..base.clone() },
-                TrackIn { channel: 1, ..base.clone() },
-                TrackIn { channel: 2, mute: true, solo: true, ..base },
-            ],
-        };
-        let c = CompiledSong::compile(&model);
-        let chans: Vec<u8> = c.events.iter().map(|e| e.channel).collect();
-        assert_eq!(chans, vec![0, 0]);
-        assert_eq!(c.tempo_map[0].tick, 0, "default tempo inserted");
+    fn mute_and_solo_are_applied_live() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let m = model(vec![track(0, vec![note(0, 960, 60)]), track(1, vec![note(0, 960, 64), note(480, 10, 65)])], None, 0);
+        let song = load(&mut seq, &m, &mut log);
+        seq.play();
+        seq.advance(10, SR, &mut log);
+        assert_eq!(log.notes(), vec!["on 0 60 100", "on 1 64 100"]);
+
+        // Solo track 0 mid-note: track 1's sounding note is cut, its later note skipped.
+        log.0.clear();
+        let mixer = MixerModel { master_volume: 0.5, tracks: vec![TrackMix { solo: true, ..MIX }, MIX] };
+        seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
+        assert_eq!(log.notes(), vec!["off 1 64"]);
+        assert_eq!(seq.master(), 0.5);
+        seq.advance(1000, SR, &mut log);
+        assert_eq!(log.notes(), vec!["off 1 64", "off 0 60"]);
+    }
+
+    #[test]
+    fn mixer_sends_only_changed_ccs() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let song = load(&mut seq, &model(vec![track(0, vec![]), track(1, vec![])], None, 0), &mut log);
+        assert_eq!(log.0, vec!["pc 0 0", "pc 1 0", "cc 0 7 127", "cc 0 10 64", "cc 1 7 127", "cc 1 10 64"]);
+        log.0.clear();
+        let mixer = MixerModel { master_volume: 1.0, tracks: vec![MIX, TrackMix { volume: 0.5, ..MIX }] };
+        seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
+        assert_eq!(log.0, vec!["cc 1 7 64"]);
+    }
+
+    #[test]
+    fn shared_drum_channel_balances_by_velocity() {
+        let tracks = [(9, MIX), (9, TrackMix { volume: 0.5, pan: 1.0, ..MIX })];
+        let mix = ResolvedMix::resolve(1.0, &tracks);
+        assert_eq!(mix.channel_volume[9], Some(127));
+        assert_eq!(mix.channel_pan[9], Some(95), "average of centre and right");
+        assert_eq!(mix.scaled_velocity(0, 100), 100);
+        assert_eq!(mix.scaled_velocity(1, 100), 50);
     }
 
     #[test]
     fn tempo_map_changes_speed() {
-        let model = PlaybackModel {
-            ppq: 960,
-            tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }, TempoPoint { tick: 960, bpm: 60.0 }],
-            loop_region: None,
-            end_tick: 0,
-            master_volume: 1.0,
-            tracks: vec![],
-        };
+        let mut m = model(vec![], None, 0);
+        m.tempo_map = vec![TempoPoint { tick: 0, bpm: 120.0 }, TempoPoint { tick: 960, bpm: 60.0 }];
         let mut seq = Sequencer::new();
         let mut log = Log::default();
-        seq.set_song(Arc::new(CompiledSong::compile(&model)), &mut log);
+        load(&mut seq, &m, &mut log);
         seq.play();
         for _ in 0..960 {
             seq.advance(1, SR, &mut log);

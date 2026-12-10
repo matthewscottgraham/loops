@@ -3,7 +3,9 @@ import { setMasterVolume, setMeterAt, setTempoAt, toggleLoop } from "../model/ac
 import { bpmAt, formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
 import { useProject } from "../state/project";
 import { togglePlay, stop, useTransport } from "../state/transport";
+import { toggleMixer, useView } from "../state/view";
 import { parseMeter } from "./InlineEdit";
+import { LevelMeter } from "./Mixer";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -19,6 +21,7 @@ export function Transport() {
   const pos = tickToPosition(project.ppq, project.meterMap, cursorTick);
   const bpm = bpmAt(project.tempoMap, cursorTick);
   const looping = project.loopRegion?.enabled ?? false;
+  const mixerOpen = useView((s) => s.mixerOpen);
 
   return (
     <header className="transport">
@@ -67,6 +70,10 @@ export function Transport() {
         </button>
       </div>
 
+      <button className={`toggle ${mixerOpen ? "on" : ""}`} onClick={toggleMixer} title="Show mixer (X)">
+        Mixer
+      </button>
+
       <label className="field master">
         Master
         <input
@@ -77,6 +84,7 @@ export function Transport() {
           value={project.master.volume}
           onChange={(e) => edit("Master volume", (d) => setMasterVolume(d, Number(e.target.value)), { coalesceKey: "master" })}
         />
+        <LevelMeter />
       </label>
 
       <span className={`status ${status.state}`} title={status.state === "error" ? status.message : undefined}>

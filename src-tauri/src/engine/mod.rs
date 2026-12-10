@@ -8,7 +8,7 @@ pub mod sequencer;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -17,7 +17,7 @@ use crossbeam_channel::{Receiver, Sender};
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use serde::Serialize;
 
-use model::CompiledSong;
+use model::{CompiledSong, MixerModel, PlaybackModel, ResolvedMix};
 use sequencer::{MidiSink, Sequencer};
 
 /// Frames rendered per sequencer step; bounds event timing jitter
@@ -25,7 +25,8 @@ use sequencer::{MidiSink, Sequencer};
 const SUB_BLOCK: usize = 64;
 
 pub enum Command {
-    SetSong(Arc<CompiledSong>),
+    SetSong(Arc<CompiledSong>, Arc<ResolvedMix>),
+    SetMix(Arc<ResolvedMix>),
     Play,
     Stop,
     Seek(f64),
@@ -39,24 +40,49 @@ pub enum EngineStatus {
     Error { message: String },
 }
 
+/// Old values handed back by the audio thread so they're freed elsewhere.
+enum Garbage {
+    Song(#[allow(dead_code)] Arc<CompiledSong>),
+    Mix(#[allow(dead_code)] Arc<ResolvedMix>),
+}
+
+/// A preset in the loaded SoundFont (bank 128 = drum kits).
+#[derive(Debug, Clone, Serialize)]
+pub struct PresetInfo {
+    pub bank: i32,
+    pub program: i32,
+    pub name: String,
+}
+
 /// Values the audio thread publishes for the UI.
 pub struct Shared {
     pub playing: AtomicBool,
     tick_bits: AtomicU64,
+    /// Max absolute output sample since last read (f32 bits; positive
+    /// floats order like their bit patterns, so `fetch_max` works).
+    peak_bits: AtomicU32,
 }
 
 impl Shared {
     pub fn tick(&self) -> f64 {
         f64::from_bits(self.tick_bits.load(Ordering::Relaxed))
     }
+
+    /// Peak output level since the last call, then reset.
+    pub fn take_peak(&self) -> f32 {
+        f32::from_bits(self.peak_bits.swap(0, Ordering::Relaxed))
+    }
 }
 
 /// Handle held in Tauri state. Cheap to use from any thread.
 pub struct Engine {
     tx: Sender<Command>,
-    garbage_rx: Receiver<Arc<CompiledSong>>,
+    garbage_rx: Receiver<Garbage>,
     pub shared: Arc<Shared>,
     pub status: Arc<Mutex<EngineStatus>>,
+    pub presets: Arc<Mutex<Vec<PresetInfo>>>,
+    /// The song the engine is playing, to resolve mixer updates against.
+    current: Mutex<Arc<CompiledSong>>,
 }
 
 impl Engine {
@@ -68,15 +94,18 @@ impl Engine {
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
             tick_bits: AtomicU64::new(0f64.to_bits()),
+            peak_bits: AtomicU32::new(0),
         });
         let status = Arc::new(Mutex::new(EngineStatus::Loading));
+        let presets = Arc::new(Mutex::new(Vec::new()));
 
         let thread_shared = shared.clone();
         let thread_status = status.clone();
+        let thread_presets = presets.clone();
         std::thread::Builder::new()
             .name("audio-engine".into())
             .spawn(move || {
-                match open_stream(&soundfont_path, rx, garbage_tx, thread_shared) {
+                match open_stream(&soundfont_path, rx, garbage_tx, thread_shared, thread_presets) {
                     Ok((stream, sample_rate, device)) => {
                         *thread_status.lock().unwrap() = EngineStatus::Ready { sample_rate, device };
                         // cpal streams are not Send: park this thread to keep it alive.
@@ -93,13 +122,27 @@ impl Engine {
             })
             .expect("spawn audio thread");
 
-        Engine { tx, garbage_rx, shared, status }
+        Engine { tx, garbage_rx, shared, status, presets, current: Mutex::new(Arc::new(CompiledSong::empty())) }
     }
 
     pub fn send(&self, cmd: Command) {
-        // Old songs come back from the audio thread to be freed here.
+        // Old songs/mixes come back from the audio thread to be freed here.
         while self.garbage_rx.try_recv().is_ok() {}
         let _ = self.tx.send(cmd);
+    }
+
+    /// Compile and swap in a whole new song (notes, tempo, loop, mix).
+    pub fn set_playback_model(&self, model: &PlaybackModel) {
+        let (song, mix) = CompiledSong::compile(model);
+        let song = Arc::new(song);
+        *self.current.lock().unwrap() = song.clone();
+        self.send(Command::SetSong(song, Arc::new(mix)));
+    }
+
+    /// Fast path for fader/mute/solo changes: no recompilation.
+    pub fn set_mixer(&self, mixer: &MixerModel) {
+        let mix = self.current.lock().unwrap().resolve_mix(mixer);
+        self.send(Command::SetMix(Arc::new(mix)));
     }
 }
 
@@ -123,8 +166,9 @@ impl MidiSink for SynthSink<'_> {
 fn open_stream(
     soundfont_path: &PathBuf,
     rx: Receiver<Command>,
-    garbage_tx: Sender<Arc<CompiledSong>>,
+    garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
+    presets: Arc<Mutex<Vec<PresetInfo>>>,
 ) -> Result<(cpal::Stream, u32, String), String> {
     let host = cpal::default_host();
     let device = host
@@ -146,6 +190,15 @@ fn open_stream(
             .map_err(|e| format!("can't open SoundFont {}: {e}", soundfont_path.display()))?,
     );
     let soundfont = Arc::new(SoundFont::new(&mut reader).map_err(|e| format!("bad SoundFont: {e:?}"))?);
+    {
+        let mut list: Vec<PresetInfo> = soundfont
+            .get_presets()
+            .iter()
+            .map(|p| PresetInfo { bank: p.get_bank_number(), program: p.get_patch_number(), name: p.get_name().trim().to_string() })
+            .collect();
+        list.sort_by_key(|p| (p.bank, p.program));
+        *presets.lock().unwrap() = list;
+    }
     let settings = SynthesizerSettings::new(sample_rate as i32);
     let synth = Synthesizer::new(&soundfont, &settings).map_err(|e| format!("synth init failed: {e:?}"))?;
 
@@ -175,7 +228,7 @@ struct Renderer {
     synth: Synthesizer,
     seq: Sequencer,
     rx: Receiver<Command>,
-    garbage_tx: Sender<Arc<CompiledSong>>,
+    garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
     sample_rate: f64,
     left: Vec<f32>,
@@ -187,9 +240,14 @@ impl Renderer {
         while let Ok(cmd) = self.rx.try_recv() {
             let mut sink = SynthSink(&mut self.synth);
             match cmd {
-                Command::SetSong(song) => {
-                    let old = self.seq.set_song(song, &mut sink);
-                    let _ = self.garbage_tx.try_send(old);
+                Command::SetSong(song, mix) => {
+                    let (old_song, old_mix) = self.seq.set_song(song, mix, &mut sink);
+                    let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
+                    let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
+                }
+                Command::SetMix(mix) => {
+                    let old = self.seq.set_mix(mix, &mut sink);
+                    let _ = self.garbage_tx.try_send(Garbage::Mix(old));
                 }
                 Command::Play => self.seq.play(),
                 Command::Stop => self.seq.stop(&mut sink),
@@ -200,7 +258,8 @@ impl Renderer {
 
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, out: &mut [T], channels: usize) {
         self.handle_commands();
-        let gain = self.seq.song().master_volume;
+        let gain = self.seq.master();
+        let mut peak = 0f32;
         for chunk in out.chunks_mut(SUB_BLOCK * channels) {
             let frames = chunk.len() / channels;
             self.seq
@@ -209,6 +268,7 @@ impl Renderer {
             self.synth.render(l, r);
             for (i, frame) in chunk.chunks_mut(channels).enumerate() {
                 let (ls, rs) = (l[i] * gain, r[i] * gain);
+                peak = peak.max(ls.abs()).max(rs.abs());
                 for (c, s) in frame.iter_mut().enumerate() {
                     let v = match c {
                         0 => ls,
@@ -219,6 +279,7 @@ impl Renderer {
                 }
             }
         }
+        self.shared.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
         self.shared.playing.store(self.seq.is_playing(), Ordering::Relaxed);
         self.shared
             .tick_bits
@@ -286,11 +347,11 @@ mod tests {
             end_tick: 3840,
             master_volume: 0.3,
             tracks: vec![TrackIn {
-                channel: 0, program: 0, volume: 0.8, pan: 0.0, mute: false, solo: false,
+                channel: 0, program: 0, mix: TrackMix { volume: 0.8, pan: 0.0, mute: false, solo: false },
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 90 }).collect(),
             }],
         };
-        engine.send(Command::SetSong(Arc::new(CompiledSong::compile(&model))));
+        engine.set_playback_model(&model);
         engine.send(Command::Play);
         std::thread::sleep(std::time::Duration::from_millis(1000));
         let tick = engine.shared.tick();
@@ -298,6 +359,26 @@ mod tests {
         assert!(engine.shared.playing.load(Ordering::Relaxed));
         // 120 bpm => 1920 ticks/s; allow for device start-up latency.
         assert!((1500.0..2100.0).contains(&tick), "tick {tick}");
+        assert!(engine.shared.take_peak() > 0.001, "audible output");
+        let presets = engine.presets.lock().unwrap();
+        assert!(presets.iter().any(|p| p.bank == 0 && p.program == 0), "has a piano");
+        assert!(presets.iter().any(|p| p.bank == 128), "has drum kits");
         engine.send(Command::Stop);
+    }
+}
+
+#[cfg(test)]
+mod preset_dump {
+    /// `cargo test dump_presets -- --ignored --nocapture` lists the bundled presets.
+    #[test]
+    #[ignore]
+    fn dump_presets() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/GeneralUser-GS.sf2");
+        let sf = rustysynth::SoundFont::new(&mut std::io::BufReader::new(std::fs::File::open(path).unwrap())).unwrap();
+        for p in sf.get_presets() {
+            if p.get_bank_number() == 0 || p.get_bank_number() == 128 {
+                println!("{} {} {}", p.get_bank_number(), p.get_patch_number(), p.get_name());
+            }
+        }
     }
 }

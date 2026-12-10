@@ -1,6 +1,6 @@
 // Flattens a Project (patterns + clips) into the engine's PlaybackModel.
 
-import type { PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
+import type { MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
 import { barToTick, normalizeTempoMap, tickToBar } from "./time";
 import type { Clip, Pattern, Project, Track } from "./types";
 
@@ -75,4 +75,34 @@ export function compileProject(project: Project): PlaybackModel {
     masterVolume: project.master.volume,
     tracks,
   };
+}
+
+export function compileMixer(project: Project): MixerModel {
+  return {
+    masterVolume: project.master.volume,
+    tracks: project.tracks.map(({ volume, pan, mute, solo }) => ({ volume, pan, mute, solo })),
+  };
+}
+
+/**
+ * True when `next` differs from `prev` only in mixer values (track volume,
+ * pan, mute, solo, master) or in things the engine ignores (names, colours),
+ * so a cheap `set_mixer` is enough.
+ */
+export function isMixerOnlyChange(prev: Project, next: Project): boolean {
+  if (
+    prev.ppq !== next.ppq ||
+    prev.clips !== next.clips ||
+    prev.patterns !== next.patterns ||
+    prev.tempoMap !== next.tempoMap ||
+    prev.meterMap !== next.meterMap ||
+    prev.loopRegion !== next.loopRegion ||
+    prev.tracks.length !== next.tracks.length
+  ) {
+    return false;
+  }
+  return prev.tracks.every((a, i) => {
+    const b = next.tracks[i];
+    return a.id === b.id && a.program === b.program && a.isDrum === b.isDrum;
+  });
 }

@@ -5,16 +5,18 @@ import {
   removeMeterChange,
   removeTempoChange,
   setLoopRegion,
+  canAddMelodic,
   toggleLoop,
-  updateTrack,
 } from "../model/actions";
 import { clipNotes, songEndTick } from "../model/compile";
 import { barLines, barToTick, beatTicks, bpmAt, meterAtBar, snapToBar, snapToBeat, tickToBar } from "../model/time";
 import type { Clip, Pattern, Project, Track } from "../model/types";
 import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
-import { useView, zoomBy } from "../state/view";
+import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
+import { selectTrack, useView, zoomBy } from "../state/view";
 import { InlineEdit, parseMeter } from "./InlineEdit";
+import { TrackHeader } from "./TrackHeader";
 
 export const HEADER_W = 240;
 const MIN_BARS = 32;
@@ -72,9 +74,10 @@ export function Timeline() {
           <MeterLane project={project} k={k} />
         </div>
 
-        {project.tracks.map((t) => (
-          <TrackRow key={t.id} track={t} project={project} k={k} />
+        {project.tracks.map((t, i) => (
+          <TrackRow key={t.id} track={t} project={project} k={k} index={i} />
         ))}
+        <AddTrackRow />
 
         <Playhead k={k} scrollRef={scrollRef} />
       </div>
@@ -292,36 +295,12 @@ function MeterLane({ project, k }: { project: Project; k: number }) {
 
 // ── Tracks & clips ───────────────────────────────────────────────────────
 
-function TrackRow({ track, project, k }: { track: Track; project: Project; k: number }) {
-  const edit = useProject((s) => s.edit);
+function TrackRow({ track, project, k, index }: { track: Track; project: Project; k: number; index: number }) {
   const clips = project.clips.filter((c) => c.trackId === track.id);
-  const mix = (label: string, patch: Parameters<typeof updateTrack>[2], key?: string) =>
-    edit(label, (d) => updateTrack(d, track.id, patch), key ? { coalesceKey: `${key}:${track.id}` } : undefined);
-
   return (
     <div className="row track-row">
-      <div className="row-header track-header" style={{ borderLeftColor: track.color }}>
-        <div className="name">{track.name}</div>
-        <div className="instrument">{track.isDrum ? "Drum kit" : `GM program ${track.program + 1}`}</div>
-        <div className="controls">
-          <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => mix(track.mute ? "Unmute" : "Mute", { mute: !track.mute })}>
-            M
-          </button>
-          <button className={`ms solo ${track.solo ? "on" : ""}`} onClick={() => mix(track.solo ? "Unsolo" : "Solo", { solo: !track.solo })}>
-            S
-          </button>
-          <input
-            type="range" min={0} max={1} step={0.01} value={track.volume} title="Volume"
-            onChange={(e) => mix("Track volume", { volume: Number(e.target.value) }, "vol")}
-          />
-          <input
-            type="range" min={-1} max={1} step={0.01} value={track.pan} title="Pan" className="pan"
-            onChange={(e) => mix("Track pan", { pan: Number(e.target.value) }, "pan")}
-            onDoubleClick={() => mix("Track pan", { pan: 0 })}
-          />
-        </div>
-      </div>
-      <div className="lane clip-lane">
+      <TrackHeader track={track} index={index} count={project.tracks.length} />
+      <div className="lane clip-lane" onPointerDown={() => selectTrack(track.id)}>
         {clips.map((c) => {
           const pattern = project.patterns[c.patternId];
           if (!pattern) return null;
@@ -329,6 +308,24 @@ function TrackRow({ track, project, k }: { track: Track; project: Project; k: nu
           return <ClipView key={c.id} clip={c} pattern={pattern} k={k} color={track.color} linked={linked} dim={track.mute} />;
         })}
       </div>
+    </div>
+  );
+}
+
+function AddTrackRow() {
+  const project = useProject((s) => s.project);
+  const canInstrument = canAddMelodic(project);
+  return (
+    <div className="row add-track-row">
+      <div className="row-header add-track">
+        <button onClick={() => trackEdits.add(false)} disabled={!canInstrument} title={canInstrument ? "Add an instrument track" : INSTRUMENT_LIMIT_HINT}>
+          + Instrument
+        </button>
+        <button onClick={() => trackEdits.add(true)} title="Add a drum track">
+          + Drums
+        </button>
+      </div>
+      <div className="lane" />
     </div>
   );
 }

@@ -5,8 +5,9 @@
 
 import { create } from "zustand";
 import { engine, onMenu } from "../engine/api";
-import type { EngineStatus } from "../engine/types";
-import { compileProject } from "../model/compile";
+import type { EngineStatus, PresetInfo } from "../engine/types";
+import { compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
+import type { Project } from "../model/types";
 import { bpmAt } from "../model/time";
 import { useProject } from "./project";
 
@@ -17,6 +18,10 @@ interface TransportState {
   cursorTick: number;
   /** Interpolated playhead position, updated every animation frame while playing. */
   displayTick: number;
+  /** Master output level (linear peak, with decay) for meters. */
+  level: number;
+  /** Presets in the loaded SoundFont (empty until the engine is ready). */
+  presets: PresetInfo[];
 }
 
 export const useTransport = create<TransportState>()(() => ({
@@ -24,6 +29,8 @@ export const useTransport = create<TransportState>()(() => ({
   playing: false,
   cursorTick: 0,
   displayTick: 0,
+  level: 0,
+  presets: [],
 }));
 
 const set = useTransport.setState;
@@ -36,6 +43,8 @@ let lastLocalCommandAt = 0;
 const STALE_MS = 300;
 /** Never extrapolate further than this past the last engine report. */
 const MAX_EXTRAPOLATE_MS = 120;
+/** Per-event (~33 ms) meter fall-off. */
+const LEVEL_DECAY = 0.8;
 
 export async function play() {
   if (get().playing || get().status.state !== "ready") return;
@@ -94,10 +103,17 @@ export function initTransport() {
   initialised = true;
 
   // Send the compiled project whenever it changes (at most once per frame).
+  // Mixer-only changes (faders, mute, solo) take a cheap path that doesn't
+  // rebuild the song in the engine.
   let pending = false;
+  let lastSent: Project | null = null;
   const push = () => {
     pending = false;
-    engine.setPlaybackModel(compileProject(useProject.getState().project));
+    const project = useProject.getState().project;
+    if (project === lastSent) return;
+    if (lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project));
+    else engine.setPlaybackModel(compileProject(project));
+    lastSent = project;
   };
   push();
   useProject.subscribe((s, prev) => {
@@ -111,12 +127,14 @@ export function initTransport() {
     const status = await engine.status();
     set({ status });
     if (status.state === "loading") setTimeout(poll, 250);
+    else if (status.state === "ready") set({ presets: await engine.presets() });
   };
   poll();
 
   engine.onTransport((e) => {
     lastEngineTick = e.tick;
     lastEngineAt = performance.now();
+    set((s) => ({ level: e.playing ? Math.max(e.peak, s.level * LEVEL_DECAY) : 0 }));
     const recentLocal = performance.now() - lastLocalCommandAt < STALE_MS;
     if (recentLocal) return;
     if (!e.playing && get().playing) {
