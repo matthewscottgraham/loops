@@ -1,0 +1,132 @@
+# 17t Looper: Design
+
+A macOS desktop app for sketching music ideas: build looping MIDI patterns, arrange them on a timeline, play them back with a General MIDI SoundFont, and move material in and out via MIDI and TuxGuitar files.
+
+## 1. Decisions (from the interview)
+
+| Area | Decision |
+|---|---|
+| Platform | macOS only, desktop app |
+| Shell | Tauri (Rust backend + webview UI) |
+| Frontend | React + TypeScript; timeline and piano roll drawn on canvas |
+| Audio engine | Rust: sequencer + SoundFont synth (`rustysynth`), output via `cpal` |
+| Sound | Bundled small free GM SoundFont, user can load their own `.sf2` |
+| Loop model | Timeline arrangement; loops are **patterns**, placed as **linked clips** ("make unique" breaks the link) |
+| Tempo / meter | Tempo map and time-signature map that can change at any bar |
+| Tracks | Volume, pan, mute, solo, GM instrument (drums on ch. 10); master volume |
+| Piano roll | Draw/move/resize/delete, multi-select, copy/paste, snap and quantize (incl. triplets), velocity lane, scale/key highlight with optional snap-to-scale |
+| Transport | Play/stop, timeline loop region, loop-audition of the clip in the editor |
+| Editing | Full undo/redo |
+| MIDI input | None in v1 (mouse only) |
+| Import | `.mid` (type 0/1) and TuxGuitar `.tg`. Each source track → one long clip, plus a split / "extract loop" tool |
+| `.tg` fidelity | Notes only: pitch, timing, velocity, ties, tempo/time-sig, instrument. Bends, slides, vibrato and tab positions are ignored |
+| Export | Whole arrangement as a type-1 `.mid` with tempo and time-signature maps |
+| Saving | Own project file (JSON, `.17t`) |
+
+## 2. Architecture
+
+```
+┌──────────── React UI (webview) ────────────┐
+│ Project store (source of truth + undo)     │
+│ Timeline · Piano roll · Mixer · Transport  │
+│ Import/export parsers (TS)                 │
+└───────────────┬────────────▲───────────────┘
+   Tauri commands│            │events (playhead ~30 Hz,
+   (snapshot/diff)            │ engine status)
+┌───────────────▼────────────┴───────────────┐
+│ Rust engine                                 │
+│ Scheduler: flattens clips → event list      │
+│ rustysynth SoundFont synth → cpal output    │
+│ File I/O (open/save dialogs, sf2 loading)   │
+└─────────────────────────────────────────────┘
+```
+
+- **The UI owns the project state.** Each edit produces a new immutable state (undo = stack of states or patches). After each change the UI sends the engine a compiled, flattened **playback model**: per-track note events in absolute ticks, plus the tempo map and mixer values.
+- **The engine owns time.** The audio callback renders the synth in blocks; the scheduler turns ticks into sample positions using the tempo map and fires note on/off with sample accuracy. Playhead position is sent back to the UI as events.
+- **Live updates while playing:** the engine swaps in a new playback model between audio blocks (lock-free handoff, e.g. `arc-swap` or a ring buffer). Notes sounding at the time of the swap are released cleanly.
+- **Mixer changes** (volume/pan/mute/solo/master) go through a lightweight command, not a full model rebuild, so faders respond instantly. They map to CC7/CC10 per channel plus engine-side gain.
+- **Parsers live in TypeScript.** MIDI and `.tg` import/export are pure functions over bytes. That keeps them testable in isolation and close to the data model. Rust only reads and writes the files.
+
+## 3. Data model
+
+Time is stored in **ticks, PPQ 960**. Bars and beats are always derived through the time-signature map.
+
+```ts
+Project {
+  version: number
+  ppq: 960
+  tempoMap:   { tick: number; bpm: number }[]                 // first at tick 0
+  meterMap:   { bar: number; num: number; den: number }[]     // first at bar 0
+  master:     { volume: number }
+  tracks:     Track[]
+  patterns:   Record<PatternId, Pattern>
+  clips:      Clip[]
+  loopRegion: { startTick: number; endTick: number; enabled: boolean } | null
+  key:        { root: PitchClass; scale: ScaleName } | null   // for highlighting
+}
+
+Track   { id, name, color, program: 0-127, isDrum: boolean,
+          volume: 0-1, pan: -1..1, mute: boolean, solo: boolean }
+
+Pattern { id, name, lengthTicks: number, notes: Note[] }      // the "loop"
+Note    { id, pitch: 0-127, startTick, durationTicks, velocity: 1-127 }  // relative to pattern
+
+Clip    { id, trackId, patternId, startTick: number,
+          lengthTicks: number,     // may exceed the pattern length; the pattern repeats to fill it
+          offsetTicks: number }    // where inside the pattern playback starts
+```
+
+- **Linked instances:** clips that share a `patternId` share notes. "Make unique" clones the pattern and repoints that clip.
+- **Arbitrary loop lengths:** `Pattern.lengthTicks` is set in bars (any whole number, optionally beats) and converted using the meter at the clip's position. Dragging a clip's right edge past the pattern length repeats the loop.
+- **Channels:** tracks get MIDI channels in order, skipping 10. Drum tracks use 10.
+
+## 4. UI layout
+
+```
+┌ Transport: ▶ ■ ⟲loop │ BPM 120 │ 4/4 │ bar:beat │ key/scale │ master vol ┐
+├ Track headers ──────┬ Timeline (bars ruler + tempo/meter lanes) ─────────┤
+│ name  M S  vol pan  │ [clip A ][clip A' ]      [clip B        ]          │
+│ instrument ▾        │      [clip C          ]                            │
+├─────────────────────┴──────────────────────────────────────────────────────┤
+│ Piano roll for selected clip (keys │ notes grid │ velocity lane)          │
+│ snap ▾  quantize  length: [4] bars  audition ⟲  make unique               │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Timeline:** drag to move clips, edge-drag to resize/repeat, Alt-drag to place a linked copy, split at playhead, "extract loop" from a selection. The tempo and meter lanes edit change points.
+- **Piano roll:** opens the selected clip's pattern. Linked clips show a link badge. Audition mode cycles the pattern from its start at the current tempo, independent of the song position.
+- **Keyboard:** Space play/stop, Cmd-Z / Shift-Cmd-Z undo/redo, Cmd-C/V/D, Delete, Q quantize, L toggle loop region.
+
+## 5. File formats
+
+**MIDI import:** type 0 and type 1 files. Type 0 is split by channel into tracks. Ticks are rescaled to PPQ 960. Tempo and meter meta events go into the maps. Program change sets `Track.program`. Channel 10 sets `isDrum`. Each track becomes one pattern plus one clip covering its full length.
+
+**MIDI export:** type 1 file. Track 0 holds the conductor (tempo, time signatures, track names). Then one track per project track, with program, CC7/CC10 from the mixer and the flattened notes. Muted tracks are excluded, and solo is respected (matches what you hear).
+
+**TuxGuitar `.tg` import:** parse the binary format, then walk measures → beats → voices → notes. A note's pitch is the string's tuning plus the fret. Tied notes merge into the previous note. Measure headers supply tempo and time-signature changes. Each TG track becomes a project track with its program, and the percussion flag maps to `isDrum`. Effects are ignored.
+> Sample files are in `sampleTGs/` (from 2008–09). All five have the header string `TuxGuitar File Format - 1.0`, the legacy binary format. The parser targets that version first, using TuxGuitar's Java source (`TGInputStream`) as the spec. Newer `.tg` versions can be added later if needed.
+
+**Project file (`.17t`):** the `Project` JSON above, versioned so later versions can migrate older files.
+
+## 6. Tech stack
+
+- Tauri 2, Rust stable, `rustysynth`, `cpal`, `arc-swap`, `serde`
+- React 18 + TS, Vite, Zustand (store) + Immer patches (undo), canvas rendering for timeline and roll
+- MIDI parsing/writing: `midi-file` (npm) or a small in-house reader/writer
+- Bundled SoundFont: **GeneralUser GS** (permissive licence, ~30 MB). TimGM6mb (~6 MB, GPL) is the fallback if size matters
+- Tests: Vitest for parsers and model ops (round-trip MIDI fixtures), `cargo test` for scheduler timing math
+
+## 7. Milestones
+
+1. **Skeleton:** Tauri + React app, Rust engine plays a hard-coded pattern through the SoundFont.
+2. **Model + transport:** project store, undo/redo, tempo/meter maps, play/stop/loop region, playhead sync.
+3. **Tracks + mixer:** add/remove tracks, instrument, volume/pan/mute/solo, master.
+4. **Timeline:** clips, linked instances, resize/repeat, split, make unique.
+5. **Piano roll:** editing, snap/quantize, velocity lane, scale highlight, audition.
+6. **Files:** save/open `.17t`, MIDI import/export, extract-loop tool.
+7. **TuxGuitar import** (needs sample files).
+8. **Polish:** keyboard shortcuts, load custom `.sf2`, macOS app bundle.
+
+## 8. Out of scope for v1
+
+MIDI keyboard input/recording, a metronome, external MIDI out, exporting a single clip or region, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux.

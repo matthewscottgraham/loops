@@ -1,0 +1,141 @@
+import { useState } from "react";
+import { setMasterVolume, setMeterAt, setTempoAt, toggleLoop } from "../model/actions";
+import { bpmAt, formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
+import { useProject } from "../state/project";
+import { togglePlay, stop, useTransport } from "../state/transport";
+import { parseMeter } from "./InlineEdit";
+
+export function Transport() {
+  const project = useProject((s) => s.project);
+  const edit = useProject((s) => s.edit);
+  const past = useProject((s) => s.past);
+  const future = useProject((s) => s.future);
+  const undo = useProject((s) => s.undo);
+  const redo = useProject((s) => s.redo);
+  const { status, playing, cursorTick } = useTransport();
+  const ready = status.state === "ready";
+
+  // Tempo/meter fields edit the values in effect at the cursor.
+  const pos = tickToPosition(project.ppq, project.meterMap, cursorTick);
+  const bpm = bpmAt(project.tempoMap, cursorTick);
+  const looping = project.loopRegion?.enabled ?? false;
+
+  return (
+    <header className="transport">
+      <div className="group">
+        <button className="icon" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)">
+          ■
+        </button>
+        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlay} disabled={!ready} title="Play / Stop (Space)">
+          ▶
+        </button>
+        <button className={`toggle ${looping ? "on" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)">
+          ⟲ Loop
+        </button>
+      </div>
+
+      <div className="group">
+        <NumberField
+          label="BPM"
+          value={bpm}
+          format={(v) => String(Math.round(v * 100) / 100)}
+          parse={(s) => {
+            const v = Number(s);
+            return Number.isFinite(v) && v > 0 ? v : null;
+          }}
+          onCommit={(v) => edit("Change tempo", (d) => setTempoAt(d, cursorTick, v))}
+          title="Tempo at the cursor"
+        />
+        <NumberField
+          label="Sig"
+          value={pos.meter}
+          format={(m) => `${m.num}/${m.den}`}
+          parse={parseMeter}
+          onCommit={(m) => edit("Change time signature", (d) => setMeterAt(d, pos.bar, m.num, m.den))}
+          title="Time signature at the cursor"
+        />
+      </div>
+
+      <Position />
+
+      <div className="group">
+        <button className="icon" disabled={!past.length} onClick={undo} title={past.length ? `Undo ${past[past.length - 1].label} (⌘Z)` : "Undo"}>
+          ↶
+        </button>
+        <button className="icon" disabled={!future.length} onClick={redo} title={future.length ? `Redo ${future[0].label} (⇧⌘Z)` : "Redo"}>
+          ↷
+        </button>
+      </div>
+
+      <label className="field master">
+        Master
+        <input
+          type="range"
+          min={0}
+          max={1}
+          step={0.01}
+          value={project.master.volume}
+          onChange={(e) => edit("Master volume", (d) => setMasterVolume(d, Number(e.target.value)), { coalesceKey: "master" })}
+        />
+      </label>
+
+      <span className={`status ${status.state}`} title={status.state === "error" ? status.message : undefined}>
+        {status.state === "loading" && "Loading SoundFont…"}
+        {status.state === "ready" && (status.sampleRate ? `${status.device} · ${status.sampleRate / 1000} kHz` : status.device)}
+        {status.state === "error" && `Audio error: ${status.message}`}
+      </span>
+    </header>
+  );
+}
+
+function Position() {
+  const project = useProject((s) => s.project);
+  const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
+  const pos = tickToPosition(project.ppq, project.meterMap, tick);
+  return (
+    <div className="position">
+      <span className="bars">{formatPosition(pos, project.ppq)}</span>
+      <span className="secs">{formatSeconds(tickToSeconds(project.ppq, project.tempoMap, tick))}</span>
+    </div>
+  );
+}
+
+interface NumberFieldProps<T> {
+  label: string;
+  value: T;
+  format: (v: T) => string;
+  parse: (s: string) => T | null;
+  onCommit: (v: T) => void;
+  title?: string;
+}
+
+/** Text field that shows `value` and commits a parsed value on Enter/blur. */
+function NumberField<T>({ label, value, format, parse, onCommit, title }: NumberFieldProps<T>) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    const v = parse(draft);
+    if (v !== null) onCommit(v);
+    setDraft(null);
+  };
+  return (
+    <label className="field" title={title}>
+      {label}
+      <input
+        type="text"
+        value={draft ?? format(value)}
+        onChange={(e) => setDraft(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Escape") {
+            setDraft(null);
+            requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
+          }
+        }}
+      />
+    </label>
+  );
+}

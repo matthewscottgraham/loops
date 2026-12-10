@@ -1,0 +1,78 @@
+// Flattens a Project (patterns + clips) into the engine's PlaybackModel.
+
+import type { PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
+import { barToTick, normalizeTempoMap, tickToBar } from "./time";
+import type { Clip, Pattern, Project, Track } from "./types";
+
+export const DRUM_CHANNEL = 9;
+
+/** MIDI channel per track: drums share channel 10 (index 9), others fill 0-15 skipping 9. */
+export function assignChannels(tracks: Track[]): Map<string, number> {
+  const out = new Map<string, number>();
+  let next = 0;
+  for (const t of tracks) {
+    if (t.isDrum) {
+      out.set(t.id, DRUM_CHANNEL);
+      continue;
+    }
+    if (next === DRUM_CHANNEL) next++;
+    out.set(t.id, next % 16);
+    next++;
+  }
+  return out;
+}
+
+/** Notes a clip plays, in absolute song ticks. */
+export function clipNotes(clip: Clip, pattern: Pattern): PlaybackNote[] {
+  const out: PlaybackNote[] = [];
+  const L = pattern.lengthTicks;
+  if (L <= 0 || clip.lengthTicks <= 0) return out;
+  const clipEnd = clip.startTick + clip.lengthTicks;
+  const offset = ((clip.offsetTicks % L) + L) % L;
+  for (let repStart = clip.startTick - offset; repStart < clipEnd; repStart += L) {
+    for (const n of pattern.notes) {
+      if (n.startTick < 0 || n.startTick >= L) continue;
+      const tick = repStart + n.startTick;
+      if (tick < clip.startTick || tick >= clipEnd) continue;
+      const duration = Math.min(n.durationTicks, clipEnd - tick);
+      if (duration <= 0) continue;
+      out.push({ tick, duration, pitch: n.pitch, velocity: n.velocity });
+    }
+  }
+  return out;
+}
+
+/** End of the last clip, rounded up to a whole bar. */
+export function songEndTick(project: Project): number {
+  const last = project.clips.reduce((m, c) => Math.max(m, c.startTick + c.lengthTicks), 0);
+  if (last === 0) return 0;
+  const bar = tickToBar(project.ppq, project.meterMap, last - 1);
+  return barToTick(project.ppq, project.meterMap, bar + 1);
+}
+
+export function compileProject(project: Project): PlaybackModel {
+  const channels = assignChannels(project.tracks);
+  const tracks: PlaybackTrack[] = project.tracks.map((t) => {
+    const notes = project.clips
+      .filter((c) => c.trackId === t.id && project.patterns[c.patternId])
+      .flatMap((c) => clipNotes(c, project.patterns[c.patternId]));
+    return {
+      channel: channels.get(t.id)!,
+      program: t.program,
+      volume: t.volume,
+      pan: t.pan,
+      mute: t.mute,
+      solo: t.solo,
+      notes,
+    };
+  });
+  const lr = project.loopRegion;
+  return {
+    ppq: project.ppq,
+    tempoMap: normalizeTempoMap(project.tempoMap),
+    loopRegion: lr && lr.enabled && lr.endTick > lr.startTick ? { startTick: lr.startTick, endTick: lr.endTick } : null,
+    endTick: songEndTick(project),
+    masterVolume: project.master.volume,
+    tracks,
+  };
+}
