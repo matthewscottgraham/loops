@@ -32,7 +32,7 @@ function lengthTicks(length: ChordLength, beat: number, bar: number) {
 }
 
 /** Notes for the current settings, starting at 0. */
-export function chordNotes(c: ChordSettings, length: number, ppq: number, velocity: number): ChordNote[] {
+function chordNotes(c: ChordSettings, length: number, ppq: number, velocity: number): ChordNote[] {
   const pitches = chordPitches(c.root, c.typeId, c.octave, c.inversion);
   if (c.mode === "chord") return blockChord(pitches, length, velocity);
   return arpeggio(arpSequence(pitches, c.pattern, c.range), rollGridTicks(ppq, c.rate), length, velocity);

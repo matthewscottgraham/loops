@@ -1,4 +1,6 @@
-# 17t Looper: Design
+# Loops: Design
+
+(Originally called 17t Looper. Projects are now `.loops` files; older `.17t` files still open.)
 
 A macOS desktop app for sketching music ideas: build looping MIDI patterns, arrange them on a timeline, play them back with a General MIDI SoundFont, and move material in and out via MIDI and TuxGuitar files.
 
@@ -21,7 +23,7 @@ A macOS desktop app for sketching music ideas: build looping MIDI patterns, arra
 | Import | `.mid` (type 0/1) and TuxGuitar `.tg`. Each source track → one long clip, plus a split / "extract loop" tool |
 | `.tg` fidelity | Notes only: pitch, timing, velocity, ties, tempo/time-sig, instrument. Bends, slides, vibrato and tab positions are ignored |
 | Export | Whole arrangement as a type-1 `.mid` with tempo and time-signature maps |
-| Saving | Own project file (JSON, `.17t`) |
+| Saving | Own project file (JSON, `.loops`) |
 
 ## 2. Architecture
 
@@ -106,7 +108,7 @@ Clip    { id, trackId, patternId, startTick: number,
 **TuxGuitar `.tg` import:** parse the binary format, then walk measures → beats → voices → notes. A note's pitch is the string's tuning plus the fret. Tied notes merge into the previous note. Measure headers supply tempo and time-signature changes. Each TG track becomes a project track with its program, and the percussion flag maps to `isDrum`. Effects are ignored.
 > Sample files are in `sampleTGs/` (from 2008–09). All five have the header string `TuxGuitar File Format - 1.0`, the legacy binary format. The parser targets that version, using TuxGuitar's own 1.0 reader as the spec (`TuxGuitar-compat/.../io/tg/v10/TGSongReaderImpl.java`, still shipped in TuxGuitar 1.6.x). Newer `.tg` versions can be added later if needed.
 
-**Project file (`.17t`):** the `Project` JSON above, versioned so later versions can migrate older files.
+**Project file (`.loops`, formerly `.17t`):** the `Project` JSON above, versioned so later versions can migrate older files.
 
 ## 6. Tech stack
 
@@ -123,9 +125,9 @@ Clip    { id, trackId, patternId, startTick: number,
 3. **Tracks + mixer:** add/remove tracks, instrument, volume/pan/mute/solo, master.
 4. **Timeline:** clips, linked instances, resize/repeat, split, make unique.
 5. **Piano roll:** editing, snap/quantize, velocity lane, scale highlight, audition.
-6. **Files:** save/open `.17t`, MIDI import/export, extract-loop tool.
+6. **Files:** save/open `.loops`, MIDI import/export, extract-loop tool.
 7. **TuxGuitar import** (needs sample files).
-8. **Polish:** keyboard shortcuts (and a ⌘/ sheet listing them), load a custom `.sf2` (remembered in the app's settings file), app icon and About box, `.17t` file association, macOS app bundle and `.dmg` (unsigned).
+8. **Polish:** keyboard shortcuts (and a ⌘/ sheet listing them), load a custom `.sf2` (remembered in the app's settings file), app icon and About box, `.loops` file association, macOS app bundle and `.dmg` (unsigned).
 
 ## 8. Out of scope for v1
 

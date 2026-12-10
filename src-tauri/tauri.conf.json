@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "17t Looper",
+  "productName": "Loops",
   "version": "0.1.0",
-  "identifier": "com.looper17t.app",
+  "identifier": "com.matthewscottgraham.loops",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "17t Looper",
+        "title": "Loops",
         "width": 1280,
         "height": 800,
         "minWidth": 900,
@@ -49,17 +49,25 @@
     "fileAssociations": [
       {
         "ext": [
-          "17t"
+          "loops"
         ],
-        "name": "17t Looper Project",
+        "name": "Loops Project",
         "role": "Editor",
         "rank": "Owner",
         "exportedType": {
-          "identifier": "com.looper17t.project",
+          "identifier": "com.matthewscottgraham.loops.project",
           "conformsTo": [
             "public.json"
           ]
         }
+      },
+      {
+        "ext": [
+          "17t"
+        ],
+        "name": "Loops Project (old)",
+        "role": "Editor",
+        "rank": "Owner"
       },
       {
         "ext": [

@@ -77,13 +77,13 @@ async function replaceProject(project: Project, path: string | null) {
 async function saveTo(path: string | null): Promise<boolean> {
   const { name } = useDocument.getState();
   const project = useProject.getState().project;
-  const written = await saveFile("project", path, `${name}.17t`, new TextEncoder().encode(serializeProject(project)));
+  const written = await saveFile("project", path, `${name}.loops`, new TextEncoder().encode(serializeProject(project)));
   if (!written) {
     // The browser preview downloads a copy; count that as saved.
     if (!path && !isTauri()) useDocument.setState({ saved: project });
     return false;
   }
-  const fileName = written.split("/").pop()!.replace(/\.17t$/i, "");
+  const fileName = written.split("/").pop()!.replace(/\.(loops|17t)$/i, "");
   // The name follows the file; it isn't an undoable edit.
   const named = project.name === fileName ? project : { ...project, name: fileName };
   if (named !== project) useProject.setState({ project: named });

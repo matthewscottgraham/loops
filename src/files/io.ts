@@ -13,7 +13,7 @@ export interface OpenedFile {
   bytes: Uint8Array;
 }
 
-const ACCEPT: Record<FileKind, string> = { project: ".17t", midi: ".mid,.midi", tuxguitar: ".tg" };
+const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", midi: ".mid,.midi", tuxguitar: ".tg" };
 
 export async function openFile(kind: FileKind): Promise<OpenedFile | null> {
   if (isTauri()) {

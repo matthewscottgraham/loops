@@ -114,14 +114,14 @@ fn seek(engine: State<Engine>, tick: f64) {
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let app_menu = Submenu::with_items(
         app,
-        "17t Looper",
+        "Loops",
         true,
         &[
             &PredefinedMenuItem::about(
                 app,
-                Some("About 17t Looper"),
+                Some("About Loops"),
                 Some(AboutMetadata {
-                    name: Some("17t Looper".into()),
+                    name: Some("Loops".into()),
                     version: Some(app.package_info().version.to_string()),
                     comments: Some("A sketchpad for loops and song ideas.".into()),
                     credits: Some("Sounds: GeneralUser GS by S. Christian Collins.".into()),
@@ -136,7 +136,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
             // Custom so unsaved changes can be dealt with first.
-            &MenuItem::with_id(app, "quit", "Quit 17t Looper", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "quit", "Quit Loops", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let file_menu = Submenu::with_items(

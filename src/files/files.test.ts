@@ -68,8 +68,10 @@ describe("project file", () => {
 
   it("explains bad files and drops broken parts", () => {
     expect(() => parseProject("{")).toThrow(ProjectFileError);
-    expect(() => parseProject(JSON.stringify({ app: "Other", project: {} }))).toThrow(/isn't a 17t Looper project/);
-    expect(() => parseProject(JSON.stringify({ app: "17t Looper", format: 99, project: {} }))).toThrow(/newer version/);
+    expect(() => parseProject(JSON.stringify({ app: "Other", project: {} }))).toThrow(/isn't a Loops project/);
+    expect(() => parseProject(JSON.stringify({ app: "Loops", format: 99, project: {} }))).toThrow(/newer version/);
+    // Projects saved under the app's old name still open.
+    expect(parseProject(JSON.stringify({ app: "17t Looper", format: 1, project: { name: "Old" } })).name).toBe("Old");
     const p = createDemoProject();
     const raw = JSON.parse(serializeProject(p));
     raw.project.clips.push({ id: "orphan", trackId: "nope", patternId: "nope" });

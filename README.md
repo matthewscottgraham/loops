@@ -1,4 +1,4 @@
-# 17t Looper
+# Loops
 
 A macOS app for sketching MIDI loop ideas. See [DESIGN.md](DESIGN.md) for the full design and milestones.
 
@@ -31,7 +31,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 - `src/model/`: project types, tempo/time-signature maths, the compiler to the engine format, edit actions, and the undo store.
 - `src/state/`: the app's project store, transport/engine sync, and view state.
-- `src/files/`: MIDI reading/writing (`smf.ts`), MIDI import/export, TuxGuitar `.tg` reading (`tuxguitar.ts`) and import, the `.17t` project format and file dialogs.
+- `src/files/`: MIDI reading/writing (`smf.ts`), MIDI import/export, TuxGuitar `.tg` reading (`tuxguitar.ts`) and import, the `.loops` project format and file dialogs.
 - `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), piano roll (`PianoRoll.tsx`), track headers, instrument picker and mixer.
 - `src/engine/`: typed bridge to the Rust engine, plus a silent mock used when the UI runs in a plain browser (`npm run dev`, then open http://localhost:1420).
 - `src-tauri/src/files.rs`, `settings.rs`: file dialogs and file I/O, Finder opens, and remembered settings (the chosen SoundFont).
@@ -41,7 +41,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 ## Status
 
-All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, clip editing on the timeline, a piano roll with audition, and files: `.17t` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
+All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, clip editing on the timeline, a piano roll with audition, and files: `.loops` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
 
 Press ⌘/ (or ?) in the app for the full list of keyboard shortcuts.
 
@@ -87,14 +87,14 @@ Files (File menu):
 
 | Command | Shortcut | Notes |
 |---|---|---|
-| New / Open… / Save / Save As… | ⌘N / ⌘O / ⌘S / ⇧⌘S | Projects are `.17t` files (JSON). Closing or quitting with unsaved changes asks first |
+| New / Open… / Save / Save As… | ⌘N / ⌘O / ⌘S / ⇧⌘S | Projects are `.loops` files (JSON); older `.17t` projects still open. Closing or quitting with unsaved changes asks first |
 | Import MIDI… | ⌘I | Opens as a new project: one track and one long clip per source track (split by channel). Drums on channel 10 become drum tracks |
 | Import TuxGuitar… | ⇧⌘I | `.tg` files in TuxGuitar File Format 1.0. Notes, ties, tempo, time signatures, instruments, volume, pan, mute/solo. Effects (bends, slides…) are left out, and repeats appear once as written |
 | Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
 | Extract loop | ⌘E | Mark bars with the loop strip, select clips (or a track), then ⌘E: that stretch becomes a loop of its own. Drag its edge to repeat it |
 
-Opening from Finder: `.17t` projects open in the app when double-clicked. MIDI and `.tg` files can be opened with it (Open With, or drop them on the Dock icon) and are imported.
+Opening from Finder: `.loops` (and older `.17t`) projects open in the app when double-clicked. MIDI and `.tg` files can be opened with it (Open With, or drop them on the Dock icon) and are imported.
 
-SoundFont: 17t Looper → Choose SoundFont… loads any `.sf2` file and is remembered next time; Use Built-in SoundFont goes back to GeneralUser GS. The switch happens while playing. The status at the top right shows which one is loaded. Instruments are chosen by General MIDI program number, so a SoundFont without a GM layout will play different sounds.
+SoundFont: Loops → Choose SoundFont… loads any `.sf2` file and is remembered next time; Use Built-in SoundFont goes back to GeneralUser GS. The switch happens while playing. The status at the top right shows which one is loaded. Instruments are chosen by General MIDI program number, so a SoundFont without a GM layout will play different sounds.
 
 Track limits: each instrument track needs its own MIDI channel, so there can be up to 15. Drum tracks all share channel 10 and aren't limited. When several drum tracks are used, the loudest sets the channel volume and the others are balanced by scaling note velocity; their pan is averaged.

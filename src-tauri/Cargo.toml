@@ -1,7 +1,7 @@
 [package]
 name = "looper"
 version = "0.1.0"
-description = "17t Looper: MIDI loop sketchpad"
+description = "Loops: MIDI loop sketchpad"
 authors = ["you"]
 edition = "2024"
 

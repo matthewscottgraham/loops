@@ -1,11 +1,13 @@
-// The .17t project file: the Project as JSON in a small envelope, checked
+// The .loops project file (.17t before the app was renamed): the Project as JSON in a small envelope, checked
 // on load so a damaged or foreign file gives a clear message.
 
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { PPQ, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
 
 export const FILE_FORMAT = 1;
-const APP = "17t Looper";
+const APP = "Loops";
+/** Projects saved before the app was renamed. */
+const OLD_APP_NAMES = ["17t Looper"];
 
 export class ProjectFileError extends Error {}
 
@@ -25,14 +27,14 @@ export function parseProject(text: string, fallbackName = "Untitled"): Project {
   try {
     data = JSON.parse(text);
   } catch {
-    throw new ProjectFileError("This file isn't a 17t Looper project (it isn't valid JSON).");
+    throw new ProjectFileError("This file isn't a Loops project (it isn't valid JSON).");
   }
-  if (!isObj(data) || data.app !== APP || !isObj(data.project)) {
-    throw new ProjectFileError("This file isn't a 17t Looper project.");
+  if (!isObj(data) || (data.app !== APP && !OLD_APP_NAMES.includes(data.app as string)) || !isObj(data.project)) {
+    throw new ProjectFileError("This file isn't a Loops project.");
   }
   const format = num(data.format, 0);
   if (format > FILE_FORMAT) {
-    throw new ProjectFileError("This project was saved by a newer version of 17t Looper.");
+    throw new ProjectFileError("This project was saved by a newer version of Loops.");
   }
   return migrate(data.project, fallbackName);
 }
