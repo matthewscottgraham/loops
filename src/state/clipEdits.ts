@@ -1,0 +1,119 @@
+// Clip commands bound to the project store and selection, shared by the
+// timeline, keyboard shortcuts and the native menu.
+
+import {
+  copyToClipboard,
+  createClip,
+  deleteClips,
+  duplicateClips,
+  makeUnique,
+  pasteClipboard,
+  renamePattern,
+  splitClips,
+  type ClipboardData,
+} from "../model/clips";
+import { snapTick } from "../model/time";
+import { newId } from "../model/types";
+import { useProject } from "./project";
+import { useTransport } from "./transport";
+import { selectClips, selectTrack, useView } from "./view";
+
+let clipboard: ClipboardData | null = null;
+
+const project = () => useProject.getState().project;
+const edit = (...args: Parameters<ReturnType<typeof useProject.getState>["edit"]>) => useProject.getState().edit(...args);
+
+/** Selected clip ids that still exist. */
+export function selectedClips(): string[] {
+  const ids = new Set(project().clips.map((c) => c.id));
+  return useView.getState().selectedClipIds.filter((id) => ids.has(id));
+}
+
+/** Playhead position (where pastes and splits happen). */
+export function playheadTick(): number {
+  const t = useTransport.getState();
+  return t.playing ? t.displayTick : t.cursorTick;
+}
+
+const freshIds = (n: number) => Array.from({ length: n }, () => newId("clip"));
+
+export const clipEdits = {
+  create(trackId: string, startTick: number, lengthTicks: number) {
+    const id = newId("clip");
+    edit("New loop", (d) => void createClip(d, trackId, startTick, lengthTicks, { clip: id }));
+    selectClips([id]);
+    selectTrack(trackId);
+  },
+
+  deleteSelected() {
+    const ids = selectedClips();
+    if (!ids.length) return false;
+    edit(ids.length > 1 ? "Delete clips" : "Delete clip", (d) => deleteClips(d, ids));
+    selectClips([]);
+    return true;
+  },
+
+  duplicateSelected() {
+    const ids = selectedClips();
+    if (!ids.length) return;
+    const created = freshIds(ids.length);
+    edit("Duplicate", (d) => void duplicateClips(d, ids, created));
+    selectClips(created);
+  },
+
+  splitSelected() {
+    const tick = Math.round(playheadTick());
+    // With nothing selected, split whatever is under the playhead on the selected track.
+    let ids = selectedClips();
+    if (!ids.length) {
+      const track = useView.getState().selectedTrackId;
+      ids = project()
+        .clips.filter((c) => c.trackId === track && c.startTick < tick && c.startTick + c.lengthTicks > tick)
+        .map((c) => c.id);
+    }
+    if (!ids.length) return;
+    edit("Split at playhead", (d) => void splitClips(d, ids, tick));
+  },
+
+  makeUniqueSelected() {
+    const ids = selectedClips();
+    if (ids.length) edit("Make unique", (d) => makeUnique(d, ids));
+  },
+
+  rename(patternId: string, name: string) {
+    edit("Rename loop", (d) => renamePattern(d, patternId, name));
+  },
+
+  copy() {
+    const data = copyToClipboard(project(), selectedClips());
+    if (data) clipboard = data;
+    return !!data;
+  },
+
+  cut() {
+    if (!clipEdits.copy()) return false;
+    const ids = selectedClips();
+    edit("Cut", (d) => deleteClips(d, ids));
+    selectClips([]);
+    return true;
+  },
+
+  hasClipboard: () => clipboard !== null,
+
+  /** Paste at `at` (default: the playhead, snapped, on the selected track). */
+  paste(at?: { trackId: string; tick: number }) {
+    const data = clipboard;
+    const p = project();
+    const trackId = at?.trackId ?? useView.getState().selectedTrackId ?? p.tracks[0]?.id;
+    if (!data || !trackId) return false;
+    const tick = snapTick(p.ppq, p.meterMap, at?.tick ?? playheadTick(), useView.getState().snap);
+    const created = freshIds(data.clips.length);
+    edit("Paste", (d) => void pasteClipboard(d, data, trackId, tick, created));
+    selectClips(created);
+    return true;
+  },
+
+  selectAll() {
+    selectClips(project().clips.map((c) => c.id));
+  },
+};

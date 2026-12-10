@@ -5,18 +5,16 @@ import {
   removeMeterChange,
   removeTempoChange,
   setLoopRegion,
-  canAddMelodic,
   toggleLoop,
 } from "../model/actions";
-import { clipNotes, songEndTick } from "../model/compile";
-import { barLines, barToTick, beatTicks, bpmAt, meterAtBar, snapToBar, snapToBeat, tickToBar } from "../model/time";
-import type { Clip, Pattern, Project, Track } from "../model/types";
+import { songEndTick } from "../model/compile";
+import { barLines, barToTick, beatTicks, bpmAt, meterAtBar, snapToBar, snapToBeat, tickToBar, type SnapMode } from "../model/time";
+import type { Project } from "../model/types";
 import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
-import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
-import { selectTrack, useView, zoomBy } from "../state/view";
+import { setSnap, useView, zoomBy } from "../state/view";
+import { TrackLanes } from "./Clips";
 import { InlineEdit, parseMeter } from "./InlineEdit";
-import { TrackHeader } from "./TrackHeader";
 
 export const HEADER_W = 240;
 const MIN_BARS = 32;
@@ -28,6 +26,7 @@ const laneX = (e: { clientX: number }, el: HTMLElement) => e.clientX - el.getBou
 export function Timeline() {
   const project = useProject((s) => s.project);
   const pxPerQuarter = useView((s) => s.pxPerQuarter);
+  const snap = useView((s) => s.snap);
   const scrollRef = useRef<HTMLDivElement>(null);
   const { ppq, meterMap } = project;
   const k = pxPerQuarter / ppq; // px per tick
@@ -62,6 +61,15 @@ export function Timeline() {
           <div className="row-header zoom">
             <button onClick={() => zoomBy(1 / 1.25)} title="Zoom out (⌘ scroll)">−</button>
             <button onClick={() => zoomBy(1.25)} title="Zoom in (⌘ scroll)">+</button>
+            <label className="snap" title="Snap clips to the grid">
+              Snap
+              <select value={snap} onChange={(e) => setSnap(e.target.value as SnapMode)}>
+                <option value="bar">Bar</option>
+                <option value="beat">Beat</option>
+                <option value="16th">1/16</option>
+                <option value="off">Off</option>
+              </select>
+            </label>
           </div>
           <Ruler project={project} bars={bars} k={k} />
         </div>
@@ -74,10 +82,7 @@ export function Timeline() {
           <MeterLane project={project} k={k} />
         </div>
 
-        {project.tracks.map((t, i) => (
-          <TrackRow key={t.id} track={t} project={project} k={k} index={i} />
-        ))}
-        <AddTrackRow />
+        <TrackLanes project={project} k={k} />
 
         <Playhead k={k} scrollRef={scrollRef} />
       </div>
@@ -292,87 +297,6 @@ function MeterLane({ project, k }: { project: Project; k: number }) {
     </div>
   );
 }
-
-// ── Tracks & clips ───────────────────────────────────────────────────────
-
-function TrackRow({ track, project, k, index }: { track: Track; project: Project; k: number; index: number }) {
-  const clips = project.clips.filter((c) => c.trackId === track.id);
-  return (
-    <div className="row track-row">
-      <TrackHeader track={track} index={index} count={project.tracks.length} />
-      <div className="lane clip-lane" onPointerDown={() => selectTrack(track.id)}>
-        {clips.map((c) => {
-          const pattern = project.patterns[c.patternId];
-          if (!pattern) return null;
-          const linked = project.clips.filter((o) => o.patternId === c.patternId).length > 1;
-          return <ClipView key={c.id} clip={c} pattern={pattern} k={k} color={track.color} linked={linked} dim={track.mute} />;
-        })}
-      </div>
-    </div>
-  );
-}
-
-function AddTrackRow() {
-  const project = useProject((s) => s.project);
-  const canInstrument = canAddMelodic(project);
-  return (
-    <div className="row add-track-row">
-      <div className="row-header add-track">
-        <button onClick={() => trackEdits.add(false)} disabled={!canInstrument} title={canInstrument ? "Add an instrument track" : INSTRUMENT_LIMIT_HINT}>
-          + Instrument
-        </button>
-        <button onClick={() => trackEdits.add(true)} title="Add a drum track">
-          + Drums
-        </button>
-      </div>
-      <div className="lane" />
-    </div>
-  );
-}
-
-const ClipView = memo(function ClipView({
-  clip, pattern, k, color, linked, dim,
-}: { clip: Clip; pattern: Pattern; k: number; color: string; linked: boolean; dim: boolean }) {
-  const notes = useMemo(() => clipNotes(clip, pattern), [clip, pattern]);
-  const [lo, hi] = useMemo(() => {
-    if (!pattern.notes.length) return [60, 72];
-    const ps = pattern.notes.map((n) => n.pitch);
-    return [Math.min(...ps), Math.max(...ps)];
-  }, [pattern.notes]);
-  const span = Math.max(hi - lo + 1, 12);
-  const repeats: number[] = [];
-  const L = pattern.lengthTicks;
-  for (let t = clip.startTick - (clip.offsetTicks % L) + L; t < clip.startTick + clip.lengthTicks; t += L) repeats.push(t - clip.startTick);
-
-  return (
-    <div
-      className={`clip ${dim ? "dim" : ""}`}
-      style={{ left: clip.startTick * k, width: clip.lengthTicks * k, borderColor: color, background: `${color}26` }}
-      title={`${pattern.name}${linked ? " (linked)" : ""}`}
-    >
-      <div className="clip-label" style={{ background: `${color}55` }}>
-        {linked && <span className="link">⛓</span>}
-        {pattern.name}
-      </div>
-      <svg viewBox={`0 0 ${clip.lengthTicks} 100`} preserveAspectRatio="none">
-        {repeats.map((x) => (
-          <line key={x} x1={x} x2={x} y1={0} y2={100} className="repeat-line" vectorEffect="non-scaling-stroke" />
-        ))}
-        {notes.map((n, i) => (
-          <rect
-            key={i}
-            x={n.tick - clip.startTick}
-            width={Math.max(n.duration, 1 / k)}
-            y={92 - ((n.pitch - lo) / span) * 88}
-            height={Math.max(88 / span, 3)}
-            fill={color}
-            opacity={0.45 + (n.velocity / 127) * 0.55}
-          />
-        ))}
-      </svg>
-    </div>
-  );
-});
 
 // ── Playhead ─────────────────────────────────────────────────────────────
 

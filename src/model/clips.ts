@@ -1,0 +1,226 @@
+// Clip edit recipes (pure functions on an Immer draft of the project).
+//
+// Clips on a track never overlap: whenever clips are placed, whatever they
+// land on is trimmed, split or removed ("overwrite", as in most DAWs).
+
+import { newId, type Clip, type Pattern, type Project } from "./types";
+
+const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
+
+const mod = (a: number, n: number) => (n > 0 ? ((a % n) + n) % n : 0);
+
+function normaliseOffset(p: Project, c: Clip) {
+  const pat = p.patterns[c.patternId];
+  if (pat) c.offsetTicks = mod(c.offsetTicks, pat.lengthTicks);
+}
+
+/** Remove patterns that no clip uses. */
+export function prunePatterns(p: Project) {
+  const used = new Set(p.clips.map((c) => c.patternId));
+  for (const id of Object.keys(p.patterns)) if (!used.has(id)) delete p.patterns[id];
+}
+
+function nextLoopName(p: Project): string {
+  const names = new Set(Object.values(p.patterns).map((x) => x.name));
+  for (let i = 1; ; i++) if (!names.has(`Loop ${i}`)) return `Loop ${i}`;
+}
+
+/**
+ * Make room for `keepIds`: any other clip on the same track that overlaps
+ * one of them is trimmed, split in two, or removed.
+ */
+export function resolveOverlaps(p: Project, keepIds: Iterable<string>) {
+  const keep = new Set(keepIds);
+  for (const k of p.clips.filter((c) => keep.has(c.id))) {
+    const ks = k.startTick;
+    const ke = clipEnd(k);
+    const out: Clip[] = [];
+    for (const c of p.clips) {
+      if (keep.has(c.id) || c.trackId !== k.trackId || c.startTick >= ke || clipEnd(c) <= ks) {
+        out.push(c);
+        continue;
+      }
+      const cs = c.startTick;
+      const ce = clipEnd(c);
+      if (cs >= ks && ce <= ke) continue; // fully covered: removed
+      if (cs < ks && ce > ke) {
+        // k sits inside c: split c around it.
+        const tail: Clip = { ...c, id: newId("clip"), startTick: ke, lengthTicks: ce - ke, offsetTicks: c.offsetTicks + (ke - cs) };
+        normaliseOffset(p, tail);
+        c.lengthTicks = ks - cs;
+        out.push(c, tail);
+      } else if (cs < ks) {
+        c.lengthTicks = ks - cs; // overlaps k's start: trim c's end
+        out.push(c);
+      } else {
+        const d = ke - cs; // overlaps k's end: trim c's start
+        c.startTick = ke;
+        c.lengthTicks -= d;
+        c.offsetTicks += d;
+        normaliseOffset(p, c);
+        out.push(c);
+      }
+    }
+    p.clips = out;
+  }
+  prunePatterns(p);
+}
+
+/** New empty loop on a track. Returns the clip id. */
+export function createClip(p: Project, trackId: string, startTick: number, lengthTicks: number, ids: { clip?: string; pattern?: string } = {}): string {
+  const pattern: Pattern = { id: ids.pattern ?? newId("pat"), name: nextLoopName(p), lengthTicks, notes: [] };
+  const clip: Clip = { id: ids.clip ?? newId("clip"), trackId, patternId: pattern.id, startTick: Math.max(0, startTick), lengthTicks, offsetTicks: 0 };
+  p.patterns[pattern.id] = pattern;
+  p.clips.push(clip);
+  resolveOverlaps(p, [clip.id]);
+  return clip.id;
+}
+
+export function deleteClips(p: Project, ids: Iterable<string>) {
+  const del = new Set(ids);
+  p.clips = p.clips.filter((c) => !del.has(c.id));
+  prunePatterns(p);
+}
+
+/** Shift a track index by `delta`, clamped to existing tracks. */
+function shiftTrack(p: Project, trackId: string, delta: number): string {
+  const i = p.tracks.findIndex((t) => t.id === trackId);
+  const j = Math.max(0, Math.min(p.tracks.length - 1, i + delta));
+  return p.tracks[j]?.id ?? trackId;
+}
+
+/** Clamp a move so no clip starts before 0 or leaves the track list. */
+export function clampMove(p: Project, ids: string[], deltaTick: number, deltaTrack: number) {
+  const sel = p.clips.filter((c) => ids.includes(c.id));
+  if (!sel.length) return { deltaTick: 0, deltaTrack: 0 };
+  const minStart = Math.min(...sel.map((c) => c.startTick));
+  const idx = sel.map((c) => p.tracks.findIndex((t) => t.id === c.trackId));
+  const lo = -Math.min(...idx);
+  const hi = p.tracks.length - 1 - Math.max(...idx);
+  return { deltaTick: Math.max(deltaTick, -minStart), deltaTrack: Math.max(lo, Math.min(hi, deltaTrack)) };
+}
+
+export function moveClips(p: Project, ids: string[], deltaTick: number, deltaTrack: number) {
+  const d = clampMove(p, ids, deltaTick, deltaTrack);
+  if (d.deltaTick === 0 && d.deltaTrack === 0) return;
+  for (const c of p.clips) {
+    if (!ids.includes(c.id)) continue;
+    c.startTick += d.deltaTick;
+    c.trackId = shiftTrack(p, c.trackId, d.deltaTrack);
+  }
+  resolveOverlaps(p, ids);
+}
+
+/** Linked copies of `ids`, offset by the deltas. Returns the new clip ids. */
+export function copyClips(p: Project, ids: string[], deltaTick: number, deltaTrack: number, newIds?: string[]): string[] {
+  const d = clampMove(p, ids, deltaTick, deltaTrack);
+  const created: string[] = [];
+  p.clips
+    .filter((c) => ids.includes(c.id))
+    .forEach((c, i) => {
+      const id = newIds?.[i] ?? newId("clip");
+      p.clips.push({ ...c, id, startTick: c.startTick + d.deltaTick, trackId: shiftTrack(p, c.trackId, d.deltaTrack) });
+      created.push(id);
+    });
+  resolveOverlaps(p, created);
+  return created;
+}
+
+/** Linked copies placed straight after the selection. Returns the new ids. */
+export function duplicateClips(p: Project, ids: string[], newIds?: string[]): string[] {
+  const sel = p.clips.filter((c) => ids.includes(c.id));
+  if (!sel.length) return [];
+  const span = Math.max(...sel.map(clipEnd)) - Math.min(...sel.map((c) => c.startTick));
+  return copyClips(p, ids, span, 0, newIds);
+}
+
+/**
+ * Move one edge of a clip. Dragging the right edge past the pattern length
+ * repeats the loop; dragging the left edge trims (or reveals) the start.
+ */
+export function resizeClip(p: Project, id: string, edge: "start" | "end", tick: number, minLength: number) {
+  const c = p.clips.find((c) => c.id === id);
+  if (!c) return;
+  const end = clipEnd(c);
+  if (edge === "end") {
+    c.lengthTicks = Math.max(minLength, Math.round(tick) - c.startTick);
+  } else {
+    const start = Math.max(0, Math.min(Math.round(tick), end - minLength));
+    c.offsetTicks += start - c.startTick;
+    c.lengthTicks = end - start;
+    c.startTick = start;
+    normaliseOffset(p, c);
+  }
+  resolveOverlaps(p, [id]);
+}
+
+/** Split clips that span `tick` into two linked halves. Returns the new right-hand ids. */
+export function splitClips(p: Project, ids: string[], tick: number): string[] {
+  const created: string[] = [];
+  for (const c of [...p.clips]) {
+    if (!ids.includes(c.id) || tick <= c.startTick || tick >= clipEnd(c)) continue;
+    const left = tick - c.startTick;
+    const right: Clip = { ...c, id: newId("clip"), startTick: tick, lengthTicks: c.lengthTicks - left, offsetTicks: c.offsetTicks + left };
+    normaliseOffset(p, right);
+    c.lengthTicks = left;
+    p.clips.push(right);
+    created.push(right.id);
+  }
+  return created;
+}
+
+/** Give each clip its own copy of its loop, breaking links. */
+export function makeUnique(p: Project, ids: string[]) {
+  for (const c of p.clips) {
+    if (!ids.includes(c.id)) continue;
+    const users = p.clips.filter((o) => o.patternId === c.patternId).length;
+    if (users < 2) continue;
+    const src = p.patterns[c.patternId];
+    const id = newId("pat");
+    p.patterns[id] = { ...src, id, name: `${src.name} (copy)`, notes: src.notes.map((n) => ({ ...n, id: newId("n") })) };
+    c.patternId = id;
+  }
+}
+
+export function renamePattern(p: Project, patternId: string, name: string) {
+  const pat = p.patterns[patternId];
+  const trimmed = name.trim();
+  if (pat && trimmed) pat.name = trimmed.slice(0, 40);
+}
+
+// ── Clipboard ────────────────────────────────────────────────────────────
+
+export interface ClipboardData {
+  /** Clips relative to the first clip's start and track. */
+  clips: { clip: Clip; trackOffset: number; tickOffset: number }[];
+  /** Pattern snapshots, used if the original loop was deleted meanwhile. */
+  patterns: Record<string, Pattern>;
+}
+
+export function copyToClipboard(p: Project, ids: string[]): ClipboardData | null {
+  const sel = p.clips.filter((c) => ids.includes(c.id));
+  if (!sel.length) return null;
+  const idx = (c: Clip) => p.tracks.findIndex((t) => t.id === c.trackId);
+  const start = Math.min(...sel.map((c) => c.startTick));
+  const topTrack = Math.min(...sel.map(idx));
+  return {
+    clips: sel.map((c) => ({ clip: structuredClone(c), trackOffset: idx(c) - topTrack, tickOffset: c.startTick - start })),
+    patterns: Object.fromEntries(sel.map((c) => [c.patternId, structuredClone(p.patterns[c.patternId])])),
+  };
+}
+
+/** Paste as linked copies at `tick`, with the top clip on `trackId`. Returns the new ids. */
+export function pasteClipboard(p: Project, data: ClipboardData, trackId: string, tick: number, newIds?: string[]): string[] {
+  const base = Math.max(0, p.tracks.findIndex((t) => t.id === trackId));
+  const created: string[] = [];
+  data.clips.forEach(({ clip, trackOffset, tickOffset }, i) => {
+    const track = p.tracks[Math.min(p.tracks.length - 1, base + trackOffset)];
+    if (!track) return;
+    if (!p.patterns[clip.patternId]) p.patterns[clip.patternId] = structuredClone(data.patterns[clip.patternId]);
+    const id = newIds?.[i] ?? newId("clip");
+    p.clips.push({ ...clip, id, trackId: track.id, startTick: Math.max(0, Math.round(tick + tickOffset)) });
+    created.push(id);
+  });
+  resolveOverlaps(p, created);
+  return created;
+}

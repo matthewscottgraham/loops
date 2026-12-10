@@ -80,7 +80,18 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::cut(app, None)?,
             &PredefinedMenuItem::copy(app, None)?,
             &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
+            // Custom so it can select clips when no text field is focused.
+            &MenuItem::with_id(app, "select-all", "Select All", true, Some("CmdOrCtrl+A"))?,
+        ],
+    )?;
+    let clip_menu = Submenu::with_items(
+        app,
+        "Clip",
+        true,
+        &[
+            &MenuItem::with_id(app, "duplicate", "Duplicate", true, Some("CmdOrCtrl+D"))?,
+            &MenuItem::with_id(app, "split", "Split at Playhead", true, Some("CmdOrCtrl+T"))?,
+            &MenuItem::with_id(app, "make-unique", "Make Unique", true, Some("CmdOrCtrl+U"))?,
         ],
     )?;
     let window_menu = Submenu::with_items(
@@ -93,7 +104,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::close_window(app, None)?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])
+    Menu::with_items(app, &[&app_menu, &edit_menu, &clip_menu, &window_menu])
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -103,7 +114,7 @@ pub fn run() {
             app.set_menu(build_menu(app.handle())?)?;
             app.on_menu_event(|app, event| {
                 let id = event.id().as_ref();
-                if matches!(id, "undo" | "redo") {
+                if matches!(id, "undo" | "redo" | "select-all" | "duplicate" | "split" | "make-unique") {
                     let _ = app.emit("menu", id);
                 }
             });

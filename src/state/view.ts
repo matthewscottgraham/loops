@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { SnapMode } from "../model/time";
 
 export const MIN_PX_PER_QUARTER = 4;
 export const MAX_PX_PER_QUARTER = 160;
@@ -7,10 +8,18 @@ interface ViewState {
   /** Horizontal zoom of the timeline. */
   pxPerQuarter: number;
   selectedTrackId: string | null;
+  selectedClipIds: string[];
+  snap: SnapMode;
   mixerOpen: boolean;
 }
 
-export const useView = create<ViewState>()(() => ({ pxPerQuarter: 28, selectedTrackId: null, mixerOpen: false }));
+export const useView = create<ViewState>()(() => ({
+  pxPerQuarter: 28,
+  selectedTrackId: null,
+  selectedClipIds: [],
+  snap: "bar",
+  mixerOpen: false,
+}));
 
 export function zoomBy(factor: number) {
   useView.setState((s) => ({
@@ -20,3 +29,9 @@ export function zoomBy(factor: number) {
 
 export const selectTrack = (id: string | null) => useView.setState({ selectedTrackId: id });
 export const toggleMixer = () => useView.setState((s) => ({ mixerOpen: !s.mixerOpen }));
+export const setSnap = (snap: SnapMode) => useView.setState({ snap });
+export const selectClips = (ids: string[]) => useView.setState({ selectedClipIds: ids });
+export const toggleClipSelected = (id: string) =>
+  useView.setState((s) => ({
+    selectedClipIds: s.selectedClipIds.includes(id) ? s.selectedClipIds.filter((x) => x !== id) : [...s.selectedClipIds, id],
+  }));

@@ -230,3 +230,18 @@ input[type="range"] { width: 80px; accent-color: var(--accent); }
 .meter-fill { position: absolute; left: 0; bottom: 0; top: 0; background: linear-gradient(90deg, #98c379, #98c379 75%, #e5c07b 90%, #e06c75); transition: width 60ms linear; }
 .meter.vertical .meter-fill { top: auto; right: 0; background: linear-gradient(0deg, #98c379, #98c379 75%, #e5c07b 90%, #e06c75); transition: height 60ms linear; }
 .meter-fill.clip { background: #e06c75; }
+
+/* ── Clip editing ── */
+.row-header.zoom .snap { display: flex; align-items: center; gap: 4px; margin-left: auto; color: var(--muted); font-size: 11px; }
+.row-header.zoom select { font: inherit; font-size: 11px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 2px; }
+.clip-lane { cursor: default; }
+.clip { cursor: grab; }
+.clip.selected { box-shadow: 0 0 0 2px #fff, 0 0 0 3px #0006; z-index: 2; }
+.clip.dragging { opacity: 0.75; z-index: 3; cursor: grabbing; }
+.clip.ghost { opacity: 0.6; border-style: dashed; z-index: 3; pointer-events: none; }
+.clip .edge { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 2; }
+.clip .edge-start { left: 0; }
+.clip .edge-end { right: 0; }
+.clip .edge:hover { background: #ffffff30; }
+.clip-label .inline-edit { padding: 0 3px; font-size: 10px; }
+.marquee { position: fixed; z-index: 50; border: 1px solid var(--accent); background: #56b6c222; pointer-events: none; }

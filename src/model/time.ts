@@ -148,3 +148,32 @@ export function snapToBeat(ppq: number, meterMap: MeterChange[], tick: number): 
   const beatStart = Math.max(0, tick) - p.tickInBeat;
   return p.tickInBeat < bt / 2 ? beatStart : beatStart + bt;
 }
+
+export type SnapMode = "bar" | "beat" | "16th" | "off";
+
+/** Grid size in ticks around `tick` for a snap mode (bar length follows the meter). */
+export function gridTicks(ppq: number, meterMap: MeterChange[], tick: number, mode: SnapMode): number {
+  const p = tickToPosition(ppq, meterMap, tick);
+  switch (mode) {
+    case "bar":
+      return barTicksFor(ppq, p.meter);
+    case "beat":
+      return beatTicks(ppq, p.meter.den);
+    case "16th":
+      return ppq / 4;
+    case "off":
+      return 1;
+  }
+}
+
+/** Nearest grid line to `tick`, measured from the start of its bar. */
+export function snapTick(ppq: number, meterMap: MeterChange[], tick: number, mode: SnapMode): number {
+  const t = Math.max(0, tick);
+  if (mode === "off") return Math.round(t);
+  if (mode === "bar") return snapToBar(ppq, meterMap, t);
+  const bar = tickToBar(ppq, meterMap, t);
+  const barStart = barToTick(ppq, meterMap, bar);
+  const barEnd = barToTick(ppq, meterMap, bar + 1);
+  const g = gridTicks(ppq, meterMap, t, mode);
+  return Math.min(barEnd, barStart + Math.round((t - barStart) / g) * g);
+}

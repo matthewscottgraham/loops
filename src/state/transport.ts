@@ -4,7 +4,7 @@
 // extrapolates using the tempo map so the playhead moves smoothly.
 
 import { create } from "zustand";
-import { engine, onMenu } from "../engine/api";
+import { engine } from "../engine/api";
 import type { EngineStatus, PresetInfo } from "../engine/types";
 import { compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
 import type { Project } from "../model/types";
@@ -141,10 +141,5 @@ export function initTransport() {
       // The engine stopped by itself (end of song).
       stop();
     }
-  });
-
-  onMenu((id) => {
-    if (id === "undo") useProject.getState().undo();
-    if (id === "redo") useProject.getState().redo();
   });
 }
