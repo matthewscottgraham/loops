@@ -3,6 +3,7 @@
 // Clips on a track never overlap: whenever clips are placed, whatever they
 // land on is trimmed, split or removed ("overwrite", as in most DAWs).
 
+import { clipNotes } from "./compile";
 import { newId, type Clip, type Pattern, type Project } from "./types";
 
 const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
@@ -222,5 +223,34 @@ export function pasteClipboard(p: Project, data: ClipboardData, trackId: string,
     created.push(id);
   });
   resolveOverlaps(p, created);
+  return created;
+}
+
+// ── Extract loop ─────────────────────────────────────────────────────────
+
+/**
+ * Cut the part of each clip inside [startTick, endTick) out into a loop of
+ * its own (a new pattern holding just those notes, exactly that long). The
+ * rest of the clip is left where it was. Returns the new clips' ids.
+ */
+export function extractLoop(p: Project, ids: string[], startTick: number, endTick: number, names: (pattern: Pattern) => string, newIds?: string[]): string[] {
+  const created: string[] = [];
+  const sources = p.clips.filter((c) => ids.includes(c.id));
+  sources.forEach((c, i) => {
+    const a = Math.max(startTick, c.startTick);
+    const b = Math.min(endTick, clipEnd(c));
+    const src = p.patterns[c.patternId];
+    if (b <= a || !src) return;
+    const notes = clipNotes(c, src)
+      .filter((n) => n.tick >= a && n.tick < b)
+      .map((n) => ({ id: newId("n"), pitch: n.pitch, velocity: n.velocity, startTick: n.tick - a, durationTicks: Math.min(n.duration, b - n.tick) }));
+    const patternId = newId("pat");
+    // createClip trims or splits whatever is underneath, leaving the rest of the source in place.
+    const id = createClip(p, c.trackId, a, b - a, { clip: newIds?.[i], pattern: patternId });
+    const pat = p.patterns[patternId];
+    pat.name = names(src);
+    pat.notes = notes;
+    created.push(id);
+  });
   return created;
 }

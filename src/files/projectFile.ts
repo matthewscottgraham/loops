@@ -1,0 +1,127 @@
+// The .17t project file: the Project as JSON in a small envelope, checked
+// on load so a damaged or foreign file gives a clear message.
+
+import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
+import { PPQ, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
+
+export const FILE_FORMAT = 1;
+const APP = "17t Looper";
+
+export class ProjectFileError extends Error {}
+
+export function serializeProject(project: Project): string {
+  return JSON.stringify({ app: APP, format: FILE_FORMAT, project }, null, 1);
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const num = (v: unknown, fallback: number, min = -Infinity, max = Infinity) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
+const bool = (v: unknown) => v === true;
+const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+export function parseProject(text: string, fallbackName = "Untitled"): Project {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ProjectFileError("This file isn't a 17t Looper project (it isn't valid JSON).");
+  }
+  if (!isObj(data) || data.app !== APP || !isObj(data.project)) {
+    throw new ProjectFileError("This file isn't a 17t Looper project.");
+  }
+  const format = num(data.format, 0);
+  if (format > FILE_FORMAT) {
+    throw new ProjectFileError("This project was saved by a newer version of 17t Looper.");
+  }
+  return migrate(data.project, fallbackName);
+}
+
+/** Validate field by field, dropping anything unusable. */
+function migrate(p: Record<string, unknown>, fallbackName: string): Project {
+  const ppq = num(p.ppq, PPQ, 24, 15360);
+  const tracks: Track[] = arr(p.tracks)
+    .filter(isObj)
+    .filter((t) => typeof t.id === "string")
+    .map((t) => ({
+      id: t.id as string,
+      name: str(t.name, "Track"),
+      color: str(t.color, "#56b6c2"),
+      program: Math.round(num(t.program, 0, 0, 127)),
+      isDrum: bool(t.isDrum),
+      volume: num(t.volume, 0.8, 0, 1),
+      pan: num(t.pan, 0, -1, 1),
+      mute: bool(t.mute),
+      solo: bool(t.solo),
+    }));
+  const trackIds = new Set(tracks.map((t) => t.id));
+
+  const patterns: Record<string, Pattern> = {};
+  for (const [id, raw] of Object.entries(isObj(p.patterns) ? p.patterns : {})) {
+    if (!isObj(raw)) continue;
+    const notes: Note[] = arr(raw.notes)
+      .filter(isObj)
+      .filter((n) => typeof n.id === "string")
+      .map((n) => ({
+        id: n.id as string,
+        pitch: Math.round(num(n.pitch, 60, 0, 127)),
+        startTick: Math.round(num(n.startTick, 0, 0)),
+        durationTicks: Math.round(num(n.durationTicks, ppq / 4, 1)),
+        velocity: Math.round(num(n.velocity, 100, 1, 127)),
+      }));
+    patterns[id] = { id, name: str(raw.name, "Loop"), lengthTicks: Math.round(num(raw.lengthTicks, ppq * 4, 1)), notes };
+  }
+
+  const clips: Clip[] = arr(p.clips)
+    .filter(isObj)
+    .filter((c) => typeof c.id === "string" && trackIds.has(c.trackId as string) && typeof c.patternId === "string" && patterns[c.patternId as string])
+    .map((c) => ({
+      id: c.id as string,
+      trackId: c.trackId as string,
+      patternId: c.patternId as string,
+      startTick: Math.round(num(c.startTick, 0, 0)),
+      lengthTicks: Math.round(num(c.lengthTicks, ppq * 4, 1)),
+      offsetTicks: Math.round(num(c.offsetTicks, 0, 0)),
+    }));
+
+  const tempoMap = arr(p.tempoMap)
+    .filter(isObj)
+    .map((t) => ({ tick: Math.round(num(t.tick, 0, 0)), bpm: num(t.bpm, 120, 10, 400) }));
+  const meterMap = arr(p.meterMap)
+    .filter(isObj)
+    .map((m) => ({ bar: Math.round(num(m.bar, 0, 0)), num: Math.round(num(m.num, 4, 1, 32)), den: [1, 2, 4, 8, 16, 32].includes(m.den as number) ? (m.den as number) : 4 }));
+
+  const lr = isObj(p.loopRegion) ? p.loopRegion : null;
+  const key = isObj(p.key) ? { root: Math.round(num(p.key.root, 0, 0, 11)), scale: str(p.key.scale, "major") } : null;
+
+  return {
+    version: 1,
+    ppq,
+    name: str(p.name, fallbackName),
+    tempoMap: normalizeTempoMap(tempoMap.length ? tempoMap : [{ tick: 0, bpm: 120 }]),
+    meterMap: normalizeMeterMap(meterMap.length ? meterMap : [{ bar: 0, num: 4, den: 4 }]),
+    master: { volume: num(isObj(p.master) ? p.master.volume : undefined, 0.8, 0, 1) },
+    tracks,
+    patterns,
+    clips,
+    loopRegion: lr ? { startTick: Math.round(num(lr.startTick, 0, 0)), endTick: Math.round(num(lr.endTick, 0, 0)), enabled: bool(lr.enabled) } : null,
+    key,
+  };
+}
+
+/** A fresh, empty project. */
+export function emptyProject(name = "Untitled"): Project {
+  return {
+    version: 1,
+    ppq: PPQ,
+    name,
+    tempoMap: [{ tick: 0, bpm: 120 }],
+    meterMap: [{ bar: 0, num: 4, den: 4 }],
+    master: { volume: 0.8 },
+    tracks: [],
+    patterns: {},
+    clips: [],
+    loopRegion: null,
+    key: null,
+  };
+}

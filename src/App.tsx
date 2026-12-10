@@ -7,6 +7,7 @@ import { Transport } from "./components/Transport";
 import { onMenu } from "./engine/api";
 import { toggleLoop } from "./model/actions";
 import { clipEdits, selectedClips } from "./state/clipEdits";
+import { fileCommands, initDocument } from "./state/document";
 import { useProject } from "./state/project";
 import { initTransport, seek, stop, togglePlay, useTransport } from "./state/transport";
 import { closeRoll, gridTicksNow, noteEdits, openRoll, selectedNotes, selectNotes, toggleDrawMode, useRoll } from "./state/roll";
@@ -14,6 +15,7 @@ import { selectClips, toggleMixer, useView } from "./state/view";
 import "./styles.css";
 
 initTransport();
+initDocument();
 
 // Sliders keep focus after a drag; only text entry should swallow shortcuts.
 const isTyping = (t: EventTarget | null) =>
@@ -43,6 +45,23 @@ function runCommand(id: string) {
       return clipEdits.splitSelected();
     case "make-unique":
       return editor().makeUnique();
+    case "extract-loop":
+      return fileCommands.extractLoop();
+    case "new":
+      return fileCommands.newProject();
+    case "open":
+      return fileCommands.open();
+    case "save":
+      return fileCommands.save();
+    case "save-as":
+      return fileCommands.saveAs();
+    case "import-midi":
+      return fileCommands.importMidi();
+    case "export-midi":
+      return fileCommands.exportMidi();
+    case "quit":
+    case "close-requested":
+      return fileCommands.quit();
     case "select-all": {
       const el = document.activeElement;
       if (el instanceof HTMLInputElement && isTyping(el)) el.select();
@@ -101,7 +120,18 @@ if (!w.__looperGlobals) {
 }
 
 // ⌘-shortcuts match the typed letter (as macOS does), so they follow the keyboard layout.
-const META_COMMANDS: Record<string, string> = { d: "duplicate", t: "split", u: "make-unique", a: "select-all", z: "undo" };
+const META_COMMANDS: Record<string, string> = {
+  d: "duplicate",
+  t: "split",
+  u: "make-unique",
+  a: "select-all",
+  z: "undo",
+  e: "extract-loop",
+  o: "open",
+  s: "save",
+  i: "import-midi",
+};
+const SHIFT_META_COMMANDS: Record<string, string> = { z: "redo", s: "save-as", e: "export-midi" };
 
 export default function App() {
   const mixerOpen = useView((s) => s.mixerOpen);
@@ -121,7 +151,7 @@ export default function App() {
         }
         // In the app the native menu handles these; the browser preview has no menu.
         if (isTauri()) return;
-        const cmd = letter === "z" && e.shiftKey ? "redo" : META_COMMANDS[letter];
+        const cmd = e.shiftKey ? SHIFT_META_COMMANDS[letter] : META_COMMANDS[letter];
         if (cmd) {
           e.preventDefault();
           runCommand(cmd);

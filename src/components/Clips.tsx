@@ -8,6 +8,7 @@ import { clipNotes } from "../model/compile";
 import { barTicksFor, gridTicks, snapTick, tickToPosition } from "../model/time";
 import { newId, type Clip, type Pattern, type Project } from "../model/types";
 import { clipEdits, playheadTick } from "../state/clipEdits";
+import { fileCommands } from "../state/document";
 import { useProject } from "../state/project";
 import { openRoll, useRoll } from "../state/roll";
 import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
@@ -294,12 +295,20 @@ function ClipMenu({ project, clipId, onClose, onRename }: { project: Project; cl
   const canSplit = sel.some((c) => tick > c.startTick && tick < c.startTick + c.lengthTicks);
   const anyLinked = sel.some((c) => project.clips.filter((o) => o.patternId === c.patternId).length > 1);
   const clip = project.clips.find((c) => c.id === clipId);
+  const lr = project.loopRegion;
+  const canExtract = !!lr && lr.endTick > lr.startTick && sel.some((c) => c.startTick < lr.endTick && c.startTick + c.lengthTicks > lr.startTick);
   const items: (MenuItem | "separator")[] = [
     { label: "Edit notes   (double-click)", onSelect: () => openRoll(clipId), disabled: !clip },
     { label: "Rename loop", onSelect: onRename, disabled: !clip },
     { label: "Duplicate (linked)   ⌘D", onSelect: clipEdits.duplicateSelected },
     { label: "Split at playhead   ⌘T", onSelect: clipEdits.splitSelected, disabled: !canSplit, title: canSplit ? undefined : "Move the playhead inside the clip first" },
     { label: "Make unique   ⌘U", onSelect: clipEdits.makeUniqueSelected, disabled: !anyLinked, title: anyLinked ? undefined : "Only linked clips can be made unique" },
+    {
+      label: "Extract loop from loop region   ⌘E",
+      onSelect: fileCommands.extractLoop,
+      disabled: !canExtract,
+      title: canExtract ? "Make the part inside the loop region a loop of its own" : "Mark the bars first: drag in the loop strip above the bar numbers",
+    },
     "separator",
     { label: "Copy   ⌘C", onSelect: clipEdits.copy },
     { label: "Cut   ⌘X", onSelect: clipEdits.cut },

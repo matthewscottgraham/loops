@@ -1,4 +1,5 @@
 mod engine;
+mod files;
 
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use engine::{Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{Emitter, Manager, State};
+use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,7 +95,23 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            // Custom so unsaved changes can be dealt with first.
+            &MenuItem::with_id(app, "quit", "Quit 17t Looper", true, Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let file_menu = Submenu::with_items(
+        app,
+        "File",
+        true,
+        &[
+            &MenuItem::with_id(app, "new", "New", true, Some("CmdOrCtrl+N"))?,
+            &MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?,
+            &MenuItem::with_id(app, "save-as", "Save As…", true, Some("CmdOrCtrl+Shift+S"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "import-midi", "Import MIDI…", true, Some("CmdOrCtrl+I"))?,
+            &MenuItem::with_id(app, "export-midi", "Export MIDI…", true, Some("CmdOrCtrl+Shift+E"))?,
         ],
     )?;
     let edit_menu = Submenu::with_items(
@@ -120,6 +137,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "duplicate", "Duplicate", true, Some("CmdOrCtrl+D"))?,
             &MenuItem::with_id(app, "split", "Split at Playhead", true, Some("CmdOrCtrl+T"))?,
             &MenuItem::with_id(app, "make-unique", "Make Unique", true, Some("CmdOrCtrl+U"))?,
+            &MenuItem::with_id(app, "extract-loop", "Extract Loop from Loop Region", true, Some("CmdOrCtrl+E"))?,
         ],
     )?;
     let window_menu = Submenu::with_items(
@@ -132,17 +150,29 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::close_window(app, None)?,
         ],
     )?;
-    Menu::with_items(app, &[&app_menu, &edit_menu, &clip_menu, &window_menu])
+    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &clip_menu, &window_menu])
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(files::Files::default())
+        .on_window_event(|window, event| {
+            // Closing the window with unsaved changes: let the UI ask first.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if files::is_dirty(window.app_handle()) {
+                    api.prevent_close();
+                    let _ = window.emit("menu", "close-requested");
+                }
+            }
+        })
         .setup(|app| {
             app.set_menu(build_menu(app.handle())?)?;
             app.on_menu_event(|app, event| {
                 let id = event.id().as_ref();
-                if matches!(id, "undo" | "redo" | "select-all" | "duplicate" | "split" | "make-unique") {
+                // Everything custom goes to the UI; predefined items (copy, hide…) handle themselves.
+                if !id.is_empty() {
                     let _ = app.emit("menu", id);
                 }
             });
@@ -192,8 +222,23 @@ pub fn run() {
             audition_start,
             audition_update,
             audition_stop,
-            preview_note
+            preview_note,
+            files::open_file,
+            files::save_file,
+            files::ask_unsaved,
+            files::show_message,
+            files::set_document,
+            files::exit_app
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            // Quitting from the Dock or at logout: same unsaved-changes check.
+            if let RunEvent::ExitRequested { api, code, .. } = event {
+                if code.is_none() && files::is_dirty(app) {
+                    api.prevent_exit();
+                    let _ = app.emit("menu", "close-requested");
+                }
+            }
+        });
 }

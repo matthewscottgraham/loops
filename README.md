@@ -23,6 +23,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 - `src/model/`: project types, tempo/time-signature maths, the compiler to the engine format, edit actions, and the undo store.
 - `src/state/`: the app's project store, transport/engine sync, and view state.
+- `src/files/`: MIDI reading/writing (`smf.ts`), MIDI import/export, the `.17t` project format and file dialogs.
 - `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), piano roll (`PianoRoll.tsx`), track headers, instrument picker and mixer.
 - `src/engine/`: typed bridge to the Rust engine, plus a silent mock used when the UI runs in a plain browser (`npm run dev`, then open http://localhost:1420).
 - `src-tauri/src/engine/`: audio engine. `model.rs` is the playback model and compiler, `sequencer.rs` the real-time sequencer, `mod.rs` the cpal stream and rustysynth.
@@ -31,7 +32,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 ## Status
 
-Stages 1–5 are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, clip editing on the timeline, and a piano roll with audition.
+Stages 1–6 are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, clip editing on the timeline, a piano roll with audition, and files: `.17t` projects, MIDI import/export and extract-loop.
 
 Timeline editing:
 
@@ -69,5 +70,14 @@ Piano roll (double-click a clip, or select it and press E):
 
 Editing a linked loop changes every clip that plays it; "Make unique" in the editor's toolbar splits it off.
 Notes past the loop's end are kept but don't play, so shortening and re-lengthening a loop is safe.
+
+Files (File menu):
+
+| Command | Shortcut | Notes |
+|---|---|---|
+| New / Open… / Save / Save As… | ⌘N / ⌘O / ⌘S / ⇧⌘S | Projects are `.17t` files (JSON). Closing or quitting with unsaved changes asks first |
+| Import MIDI… | ⌘I | Opens as a new project: one track and one long clip per source track (split by channel). Drums on channel 10 become drum tracks |
+| Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
+| Extract loop | ⌘E | Mark bars with the loop strip, select clips (or a track), then ⌘E: that stretch becomes a loop of its own. Drag its edge to repeat it |
 
 Track limits: each instrument track needs its own MIDI channel, so there can be up to 15. Drum tracks all share channel 10 and aren't limited. When several drum tracks are used, the loudest sets the channel volume and the others are balanced by scaling note velocity; their pan is averaged.
