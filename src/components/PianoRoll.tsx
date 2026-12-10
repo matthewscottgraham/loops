@@ -43,6 +43,7 @@ import {
 import { auditionDisplayTick, toggleAudition, useTransport } from "../state/transport";
 import { setFocus } from "../state/view";
 import { ChordTool } from "./ChordTool";
+import { ChordIcon, CloseIcon, LinkIcon, LoopIcon, PencilIcon } from "./Icons";
 import { InlineEdit } from "./InlineEdit";
 
 const RULER_H = 22;
@@ -65,7 +66,7 @@ export function PianoRoll() {
   return (
     <div
       className="roll"
-      style={{ height }}
+      style={{ flexBasis: height }}
       onPointerDownCapture={(e) => {
         setFocus("roll");
         // Canvases can't take focus; drop it from toolbar controls so shortcuts reach the roll.
@@ -127,9 +128,11 @@ function RollToolbar({ target }: { target: RollTarget }) {
 
   return (
     <div className="roll-toolbar">
+      <div className="roll-toolbar-main">
+      <span className="roll-title">
       <span className="roll-swatch" style={{ background: track.color }} />
       <span className="roll-track">{track.name}</span>
-      <span className="roll-sep">›</span>
+      <span className="roll-sep">/</span>
       {renaming ? (
         <InlineEdit
           value={pattern.name}
@@ -146,25 +149,26 @@ function RollToolbar({ target }: { target: RollTarget }) {
           {pattern.name}
         </span>
       )}
+      </span>
       {linked > 1 && (
-        <>
-          <span className="badge" title={`${linked} clips play this loop; edits change all of them`}>
-            ⛓ linked ×{linked}
+        <span className="roll-group">
+          <span className="linked-note" title={`${linked} clips play this loop; edits change all of them`}>
+            <LinkIcon size={12} /> {linked} linked
           </span>
           <button onClick={noteEdits.makeUnique} title="Give this clip its own copy of the loop (⌘U)">
             Make unique
           </button>
-        </>
+        </span>
       )}
 
       <span className="roll-group">
         {!track.isDrum && (
           <button className={chordOpen ? "on" : ""} onClick={toggleChordTool} title="Add a chord or an arpeggio at the dashed marker">
-            ♫ Chord
+            <ChordIcon size={12} /> Chord
           </button>
         )}
         <button className={drawMode ? "on" : ""} onClick={toggleDrawMode} title="Draw mode (B): click empty space to add notes. Otherwise double-click adds and drag selects">
-          ✎ Draw
+          <PencilIcon size={12} /> Draw
         </button>
         <label title="Grid for drawing, moving and quantizing">
           Grid
@@ -236,19 +240,21 @@ function RollToolbar({ target }: { target: RollTarget }) {
         </span>
       )}
 
-      <span className="spacer" />
-      <button className={auditioning ? "on" : ""} onClick={() => toggleAudition(clip.id)} disabled={!ready} title="Loop just this clip from its start (Space stops it)">
-        ⟲ Audition
-      </button>
-      <button className="small" onClick={() => zoomRollX(1 / 1.25)} title="Zoom out (⌘-scroll)">
-        −
-      </button>
-      <button className="small" onClick={() => zoomRollX(1.25)} title="Zoom in (⌘-scroll)">
-        +
-      </button>
-      <button className="small" onClick={closeRoll} title="Close the editor (Esc with nothing selected)">
-        ✕
-      </button>
+      </div>
+      <div className="roll-toolbar-end">
+        <button className={auditioning ? "on" : ""} onClick={() => toggleAudition(clip.id)} disabled={!ready} title="Loop just this clip from its start (Space stops it)">
+          <LoopIcon size={12} /> Audition
+        </button>
+        <button className="small ghost" onClick={() => zoomRollX(1 / 1.25)} title="Zoom out (⌘-scroll)" aria-label="Zoom out">
+          −
+        </button>
+        <button className="small ghost" onClick={() => zoomRollX(1.25)} title="Zoom in (⌘-scroll)" aria-label="Zoom in">
+          +
+        </button>
+        <button className="small ghost" onClick={closeRoll} title="Close the editor (Esc with nothing selected)" aria-label="Close the editor">
+          <CloseIcon size={12} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -730,7 +736,7 @@ function RollEditor({ target }: { target: RollTarget }) {
 
   const px = (n: number) => `${n}px`;
   return (
-    <div className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px 1fr ${VEL_H}px` }}>
+    <div className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px minmax(0, 1fr) ${VEL_H}px` }}>
       <div className="roll-corner" />
       <canvas ref={rulerRef} className="roll-ruler" style={{ width: px(size.w), height: px(RULER_H) }} onPointerDown={onRulerPointerDown} onPointerMove={onRulerHover} />
       <canvas ref={keysRef} className="roll-keys" style={{ width: px(geo.keysW), height: px(size.h) }} onPointerDown={onKeysPointerDown} />
@@ -815,21 +821,31 @@ function prepare(canvas: HTMLCanvasElement | null, w: number, h: number) {
   return ctx;
 }
 
+const ACCENT = "#f0883e";
 const COLORS = {
-  white: "#262a31",
-  black: "#21242a",
-  outOfScale: "#1b1d22",
-  root: "rgba(86, 182, 194, 0.13)",
-  rowLine: "rgba(255,255,255,0.035)",
-  octave: "rgba(255,255,255,0.12)",
-  gridLine: "rgba(255,255,255,0.045)",
-  beatLine: "rgba(255,255,255,0.09)",
-  barLine: "rgba(255,255,255,0.2)",
-  outside: "rgba(10,11,14,0.5)",
-  accent: "#56b6c2",
-  text: "#d7dae0",
-  muted: "#8a919e",
-  playhead: "#e5c07b",
+  white: "#222326",
+  black: "#1c1d1f",
+  outOfScale: "#18191b",
+  root: "rgba(240, 136, 62, 0.09)",
+  rowLine: "rgba(255,255,255,0.03)",
+  octave: "rgba(255,255,255,0.11)",
+  gridLine: "rgba(255,255,255,0.04)",
+  beatLine: "rgba(255,255,255,0.08)",
+  barLine: "rgba(255,255,255,0.19)",
+  outside: "rgba(8,8,10,0.55)",
+  accent: ACCENT,
+  accentSoft: "rgba(240, 136, 62, 0.1)",
+  insert: "rgba(240, 136, 62, 0.45)",
+  text: "#e6e6e8",
+  muted: "#94959b",
+  playhead: "#ffffff",
+  rulerBg: "#202124",
+  velBg: "#1c1d1f",
+  keyWhite: "#d6d7db",
+  keyWhiteOut: "#9a9ba1",
+  keyBlack: "#17181a",
+  drumRow: "#2a2b2f",
+  drumRowEmpty: "#202124",
 };
 
 function verticalLines(ctx: CanvasRenderingContext2D, w: number, h: number, sx: number, g: Geometry) {
@@ -915,7 +931,7 @@ function drawGrid(
 
   // Selection box.
   if (drag?.kind === "marquee") {
-    ctx.fillStyle = "rgba(86, 182, 194, 0.12)";
+    ctx.fillStyle = COLORS.accentSoft;
     ctx.strokeStyle = COLORS.accent;
     const x = Math.min(drag.x0, drag.x1) - sx;
     const y = Math.min(drag.y0, drag.y1) - sy;
@@ -925,7 +941,7 @@ function drawGrid(
 
   // Paste point and playhead.
   const ix = Math.round(insertTick * g.ppt - sx) + 0.5;
-  ctx.strokeStyle = "rgba(86, 182, 194, 0.35)";
+  ctx.strokeStyle = COLORS.insert;
   ctx.setLineDash([3, 3]);
   ctx.beginPath();
   ctx.moveTo(ix, 0);
@@ -950,7 +966,7 @@ function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number, sy: nu
     const y = row * g.rowH - sy;
     const black = isBlackKey(pitch);
     if (isDrum) {
-      ctx.fillStyle = pitch === sounding ? COLORS.accent : GM_DRUM_NAMES[pitch] ? "#2d313a" : "#22252b";
+      ctx.fillStyle = pitch === sounding ? COLORS.accent : GM_DRUM_NAMES[pitch] ? COLORS.drumRow : COLORS.drumRowEmpty;
       ctx.fillRect(0, y, w, g.rowH);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.fillRect(0, y + g.rowH - 1, w, 1);
@@ -960,16 +976,16 @@ function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number, sy: nu
       }
       continue;
     }
-    ctx.fillStyle = pitch === sounding ? COLORS.accent : black ? "#1a1c20" : key && !inScale(pitch, key) ? "#9da3ad" : "#cfd3da";
+    ctx.fillStyle = pitch === sounding ? COLORS.accent : black ? COLORS.keyBlack : key && !inScale(pitch, key) ? COLORS.keyWhiteOut : COLORS.keyWhite;
     ctx.fillRect(0, y, black ? w * 0.62 : w, g.rowH);
     if (black) {
-      ctx.fillStyle = key && !inScale(pitch, key) ? "#9da3ad" : "#cfd3da";
+      ctx.fillStyle = key && !inScale(pitch, key) ? COLORS.keyWhiteOut : COLORS.keyWhite;
       ctx.fillRect(w * 0.62, y, w * 0.38, g.rowH);
     }
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.fillRect(0, y + g.rowH - 1, w, 1);
     if (pitch % 12 === 0 && g.rowH >= 8) {
-      ctx.fillStyle = "#1e2127";
+      ctx.fillStyle = COLORS.keyBlack;
       ctx.fillText(pitchName(pitch), w - 26, y + g.rowH / 2);
     }
   }
@@ -978,7 +994,7 @@ function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number, sy: nu
 function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: number, g: Geometry, L: number, insertTick: number, playTick: number | null) {
   const ctx = prepare(canvas, w, RULER_H);
   if (!ctx) return;
-  ctx.fillStyle = "#23262d";
+  ctx.fillStyle = COLORS.rulerBg;
   ctx.fillRect(0, 0, w, RULER_H);
   ctx.font = "10px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "top";
@@ -1015,7 +1031,7 @@ function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: number, g: G
   ctx.fillRect(lx - 1, 0, 2, RULER_H);
   // Paste point.
   const ix = insertTick * g.ppt - sx;
-  ctx.fillStyle = "rgba(86, 182, 194, 0.7)";
+  ctx.fillStyle = COLORS.insert;
   ctx.beginPath();
   ctx.moveTo(ix - 4, RULER_H - 6);
   ctx.lineTo(ix + 4, RULER_H - 6);
@@ -1031,7 +1047,7 @@ function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: number, g: G
 function drawVelocity(canvas: HTMLCanvasElement | null, w: number, sx: number, g: Geometry, notes: Note[], selected: Set<string>, color: string) {
   const ctx = prepare(canvas, w, VEL_H);
   if (!ctx) return;
-  ctx.fillStyle = "#202329";
+  ctx.fillStyle = COLORS.velBg;
   ctx.fillRect(0, 0, w, VEL_H);
   ctx.lineWidth = 1;
   verticalLines(ctx, w, VEL_H, sx, g);

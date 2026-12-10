@@ -5,7 +5,9 @@ import { useProject } from "../state/project";
 import { togglePlay, stop, useTransport } from "../state/transport";
 import { toggleMixer, useView } from "../state/view";
 import { parseMeter } from "./InlineEdit";
+import { LoopIcon, MixerIcon, PlayIcon, RedoIcon, StopIcon, UndoIcon } from "./Icons";
 import { LevelMeter } from "./Mixer";
+import { levelFill } from "./rangeFill";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -26,16 +28,18 @@ export function Transport() {
   return (
     <header className="transport">
       <div className="group">
-        <button className="icon" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)">
-          ■
+        <button className="icon" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)" aria-label="Stop">
+          <StopIcon size={12} />
         </button>
-        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlay} disabled={!ready} title="Play / Stop (Space)">
-          ▶
+        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlay} disabled={!ready} title="Play / Stop (Space)" aria-label="Play">
+          <PlayIcon size={13} />
         </button>
         <button className={`toggle ${looping ? "on" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)">
-          ⟲ Loop
+          <LoopIcon /> Loop
         </button>
       </div>
+
+      <span className="divider" />
 
       <div className="group">
         <NumberField
@@ -62,16 +66,16 @@ export function Transport() {
       <Position />
 
       <div className="group">
-        <button className="icon" disabled={!past.length} onClick={undo} title={past.length ? `Undo ${past[past.length - 1].label} (⌘Z)` : "Undo"}>
-          ↶
+        <button className="icon ghost" disabled={!past.length} onClick={undo} title={past.length ? `Undo ${past[past.length - 1].label} (⌘Z)` : "Undo"}>
+          <UndoIcon />
         </button>
-        <button className="icon" disabled={!future.length} onClick={redo} title={future.length ? `Redo ${future[0].label} (⇧⌘Z)` : "Redo"}>
-          ↷
+        <button className="icon ghost" disabled={!future.length} onClick={redo} title={future.length ? `Redo ${future[0].label} (⇧⌘Z)` : "Redo"}>
+          <RedoIcon />
         </button>
       </div>
 
       <button className={`toggle ${mixerOpen ? "on" : ""}`} onClick={toggleMixer} title="Show mixer (X)">
-        Mixer
+        <MixerIcon /> Mixer
       </button>
 
       <label className="field master">
@@ -82,12 +86,13 @@ export function Transport() {
           max={1}
           step={0.01}
           value={project.master.volume}
+          style={levelFill(project.master.volume)}
           onChange={(e) => edit("Master volume", (d) => setMasterVolume(d, Number(e.target.value)), { coalesceKey: "master" })}
         />
         <LevelMeter />
       </label>
 
-      <span className={`status ${status.state}`} title={status.state === "error" ? status.message : undefined}>
+      <span className={`status ${status.state}`} title={status.state === "error" ? status.message : status.state === "ready" ? [status.device, status.soundfont].filter(Boolean).join(" · ") : undefined}>
         {status.state === "loading" && "Loading SoundFont…"}
         {status.state === "ready" &&
           [status.device, status.sampleRate && `${status.sampleRate / 1000} kHz`, status.soundfont].filter(Boolean).join(" · ")}

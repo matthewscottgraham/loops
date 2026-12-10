@@ -7,7 +7,9 @@ import { DEFAULT_VOLUME, INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trac
 import { selectTrack, useView } from "../state/view";
 import { InlineEdit } from "./InlineEdit";
 import { InstrumentPicker, instrumentName, useInstrumentLists } from "./InstrumentPicker";
+import { CaretIcon, MoreIcon } from "./Icons";
 import { Menu, Popover, type MenuItem } from "./Popover";
+import { levelFill, panFill } from "./rangeFill";
 
 type Open = { kind: "menu" | "instrument"; at: { x: number; y: number } } | null;
 
@@ -49,14 +51,14 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
             {track.name}
           </div>
         )}
-        <button className="more" onClick={(e) => openAt("menu", e)} title="Track options">
-          ⋯
+        <button className="more ghost" onClick={(e) => openAt("menu", e)} title="Track options" aria-label="Track options">
+          <MoreIcon />
         </button>
       </div>
       <button className="instrument" onClick={(e) => openAt("instrument", e)} title="Choose instrument">
-        {track.isDrum && <span className="badge">DR</span>}
-        {instrumentName(track, lists)}
-        <span className="caret">▾</span>
+        {track.isDrum && <span className="kind-tag" title="Drum track (MIDI channel 10)">DRUMS</span>}
+        <span className="label">{instrumentName(track, lists)}</span>
+        <CaretIcon />
       </button>
       <div className="controls">
         <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => trackEdits.toggleMute(track)} title="Mute">
@@ -66,13 +68,17 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           S
         </button>
         <input
-          type="range" min={0} max={1} step={0.005} value={track.volume}
+          type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
+          style={levelFill(track.volume)}
+          aria-label="Volume"
           title={`Volume ${formatDb(track.volume)} (double-click to reset)`}
           onChange={(e) => trackEdits.volume(track, Number(e.target.value))}
           onDoubleClick={() => trackEdits.volume(track, DEFAULT_VOLUME)}
         />
         <input
           type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
+          style={panFill(track.pan)}
+          aria-label="Pan"
           title={`Pan ${formatPan(track.pan)} (double-click to centre)`}
           onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
           onDoubleClick={() => trackEdits.pan(track, 0)}

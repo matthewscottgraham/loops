@@ -13,6 +13,7 @@ import { useProject } from "../state/project";
 import { openRoll, useRoll } from "../state/roll";
 import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../state/view";
+import { LinkIcon } from "./Icons";
 import { InlineEdit } from "./InlineEdit";
 import { Menu, Popover, type MenuItem } from "./Popover";
 import { TrackHeader } from "./TrackHeader";
@@ -233,6 +234,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
             onContextMenu={(e) => onLaneContextMenu(e, t.id)}
             title="Double-click to add a loop. Drag to select."
           >
+            {i === 0 && project.clips.length === 0 && <span className="empty-hint">Double-click to add a loop, or right-click for more</span>}
             {display
               .filter((c) => c.trackId === t.id)
               .map((c) => {
@@ -271,7 +273,8 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
             items={[
               { label: "New loop here", onSelect: () => newLoop(laneMenu.trackId, laneMenu.tick) },
               {
-                label: "Paste here   ⌘V",
+                label: "Paste here",
+                shortcut: "⌘V",
                 onSelect: () => clipEdits.paste({ trackId: laneMenu.trackId, tick: laneMenu.tick }),
                 disabled: !clipEdits.hasClipboard(),
               },
@@ -298,22 +301,23 @@ function ClipMenu({ project, clipId, onClose, onRename }: { project: Project; cl
   const lr = project.loopRegion;
   const canExtract = !!lr && lr.endTick > lr.startTick && sel.some((c) => c.startTick < lr.endTick && c.startTick + c.lengthTicks > lr.startTick);
   const items: (MenuItem | "separator")[] = [
-    { label: "Edit notes   (double-click)", onSelect: () => openRoll(clipId), disabled: !clip },
+    { label: "Edit notes", shortcut: "E", onSelect: () => openRoll(clipId), disabled: !clip },
     { label: "Rename loop", onSelect: onRename, disabled: !clip },
-    { label: "Duplicate (linked)   ⌘D", onSelect: clipEdits.duplicateSelected },
-    { label: "Split at playhead   ⌘T", onSelect: clipEdits.splitSelected, disabled: !canSplit, title: canSplit ? undefined : "Move the playhead inside the clip first" },
-    { label: "Make unique   ⌘U", onSelect: clipEdits.makeUniqueSelected, disabled: !anyLinked, title: anyLinked ? undefined : "Only linked clips can be made unique" },
+    { label: "Duplicate (linked)", shortcut: "⌘D", onSelect: clipEdits.duplicateSelected },
+    { label: "Split at playhead", shortcut: "⌘T", onSelect: clipEdits.splitSelected, disabled: !canSplit, title: canSplit ? undefined : "Move the playhead inside the clip first" },
+    { label: "Make unique", shortcut: "⌘U", onSelect: clipEdits.makeUniqueSelected, disabled: !anyLinked, title: anyLinked ? undefined : "Only linked clips can be made unique" },
     {
-      label: "Extract loop from loop region   ⌘E",
+      label: "Extract loop from loop region",
+      shortcut: "⌘E",
       onSelect: fileCommands.extractLoop,
       disabled: !canExtract,
       title: canExtract ? "Make the part inside the loop region a loop of its own" : "Mark the bars first: drag in the loop strip above the bar numbers",
     },
     "separator",
-    { label: "Copy   ⌘C", onSelect: clipEdits.copy },
-    { label: "Cut   ⌘X", onSelect: clipEdits.cut },
+    { label: "Copy", shortcut: "⌘C", onSelect: clipEdits.copy },
+    { label: "Cut", shortcut: "⌘X", onSelect: clipEdits.cut },
     "separator",
-    { label: sel.length > 1 ? `Delete ${sel.length} clips   ⌫` : "Delete clip   ⌫", onSelect: clipEdits.deleteSelected, danger: true },
+    { label: sel.length > 1 ? `Delete ${sel.length} clips` : "Delete clip", shortcut: "⌫", onSelect: clipEdits.deleteSelected, danger: true },
   ];
   return <Menu items={items} onClose={onClose} />;
 }
@@ -324,10 +328,10 @@ function AddTrackRow() {
   return (
     <div className="row add-track-row">
       <div className="row-header add-track">
-        <button onClick={() => trackEdits.add(false)} disabled={!canInstrument} title={canInstrument ? "Add an instrument track" : INSTRUMENT_LIMIT_HINT}>
+        <button className="ghost" onClick={() => trackEdits.add(false)} disabled={!canInstrument} title={canInstrument ? "Add an instrument track" : INSTRUMENT_LIMIT_HINT}>
           + Instrument
         </button>
-        <button onClick={() => trackEdits.add(true)} title="Add a drum track">
+        <button className="ghost" onClick={() => trackEdits.add(true)} title="Add a drum track">
           + Drums
         </button>
       </div>
@@ -373,14 +377,14 @@ const ClipView = memo(
         title={`${pattern.name}${linked ? " (linked)" : ""}`}
       >
         <div className="clip-label" style={{ background: `${color}55` }}>
-          {linked && <span className="link">⛓</span>}
+          {linked && <LinkIcon size={10} />}
           {renaming ? (
             <InlineEdit value={pattern.name} width={120} style={{ position: "static" }} onCommit={onRenameDone} onCancel={() => onRenameDone(null)} />
           ) : (
             pattern.name
           )}
         </div>
-        <svg viewBox={`0 0 ${Math.max(1, clip.lengthTicks)} 100`} preserveAspectRatio="none">
+        <svg className="notes" viewBox={`0 0 ${Math.max(1, clip.lengthTicks)} 100`} preserveAspectRatio="none">
           {repeats.map((x) => (
             <line key={x} x1={x} x2={x} y1={0} y2={100} className="repeat-line" vectorEffect="non-scaling-stroke" />
           ))}

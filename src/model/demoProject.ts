@@ -52,10 +52,10 @@ export function createDemoProject(): Project {
   const track = (name: string, color: string, program: number, isDrum: boolean, volume: number, pan: number): Track => ({
     id: newId("trk"), name, color, program, isDrum, volume, pan, mute: false, solo: false,
   });
-  const drums = track("Drums", "#e5c07b", 0, true, 0.85, 0);
-  const bass = track("Bass", "#61afef", 33, false, 0.85, 0);
-  const keys = track("Keys", "#98c379", 4, false, 0.6, -0.3);
-  const lead = track("Lead", "#c678dd", 11, false, 0.7, 0.3);
+  const drums = track("Drums", "#e2b33d", 0, true, 0.85, 0);
+  const bass = track("Bass", "#4f97ef", 33, false, 0.85, 0);
+  const keys = track("Keys", "#6fbf5f", 4, false, 0.6, -0.3);
+  const lead = track("Lead", "#a979e6", 11, false, 0.7, 0.3);
 
   const pattern = (name: string, bars: number, notes: Note[]): Pattern => ({ id: newId("pat"), name, lengthTicks: bars * BAR, notes });
   const pDrums = pattern("Beat", 1, drumNotes);

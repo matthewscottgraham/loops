@@ -48,7 +48,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     .map((t) => ({
       id: t.id as string,
       name: str(t.name, "Track"),
-      color: str(t.color, "#56b6c2"),
+      color: str(t.color, "#38b8a8"),
       program: Math.round(num(t.program, 0, 0, 127)),
       isDrum: bool(t.isDrum),
       volume: num(t.volume, 0.8, 0, 1),

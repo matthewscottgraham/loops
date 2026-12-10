@@ -22,6 +22,7 @@ import { NOTE_NAMES, keyName, pitchName } from "../model/scales";
 import { barTicksFor, beatTicks, bpmAt, tickToPosition } from "../model/time";
 import { CHORD_LENGTHS, noteEdits, setChord, toggleChordTool, useRoll, type ChordLength, type ChordSettings, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
+import { CloseIcon, PlayIcon } from "./Icons";
 
 const ARP_RATES = ROLL_GRIDS.filter((g): g is Exclude<RollGrid, "off"> => g !== "off");
 /** Longest a preview plays for. */
@@ -214,15 +215,17 @@ export function ChordTool({ target }: { target: RollTarget }) {
       <span className="chord-notes" title="Notes in the chord">
         {pitches.map(pitchName).join(" ")}
       </span>
-      <button onClick={() => preview(notes)} title="Hear it">
-        ▶
-      </button>
-      <button className="primary" onClick={add} title="Add at the dashed marker; the marker then moves past it, ready for the next chord">
-        Add {name}
-      </button>
+      <span className="roll-group">
+        <button className="small" onClick={() => preview(notes)} title="Hear it" aria-label="Preview">
+          <PlayIcon size={11} />
+        </button>
+        <button className="primary" onClick={add} title="Add at the dashed marker; the marker then moves past it, ready for the next chord">
+          Add {name}
+        </button>
+      </span>
       <span className="spacer" />
-      <button className="small" onClick={toggleChordTool} title="Close">
-        ✕
+      <button className="small ghost" onClick={toggleChordTool} title="Close" aria-label="Close the chord panel">
+        <CloseIcon size={12} />
       </button>
     </div>
   );

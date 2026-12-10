@@ -59,8 +59,8 @@ export function Timeline() {
 
         <div className="row ruler-row">
           <div className="row-header zoom">
-            <button onClick={() => zoomBy(1 / 1.25)} title="Zoom out (⌘ scroll)">−</button>
-            <button onClick={() => zoomBy(1.25)} title="Zoom in (⌘ scroll)">+</button>
+            <button className="ghost" onClick={() => zoomBy(1 / 1.25)} title="Zoom out (⌘ scroll)" aria-label="Zoom out">−</button>
+            <button className="ghost" onClick={() => zoomBy(1.25)} title="Zoom in (⌘ scroll)" aria-label="Zoom in">+</button>
             <label className="snap" title="Snap clips to the grid">
               Snap
               <select value={snap} onChange={(e) => setSnap(e.target.value as SnapMode)}>
@@ -234,7 +234,8 @@ function TempoLane({ project, k }: { project: Project; k: number }) {
             onClick={() => setEditing(t.tick)}
             onDoubleClick={(e) => e.stopPropagation()}
           >
-            ♩ {Math.round(t.bpm * 100) / 100}
+            {Math.round(t.bpm * 100) / 100}
+            <span className="unit">bpm</span>
           </button>
         ),
       )}

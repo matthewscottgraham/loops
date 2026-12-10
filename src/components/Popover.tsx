@@ -58,6 +58,8 @@ export interface MenuItem {
   disabled?: boolean;
   title?: string;
   danger?: boolean;
+  /** Key equivalent, shown right-aligned as in a native menu. */
+  shortcut?: string;
 }
 
 export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: () => void }) {
@@ -78,7 +80,8 @@ export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; on
               item.onSelect();
             }}
           >
-            {item.label}
+            <span>{item.label}</span>
+            {item.shortcut && <span className="shortcut">{item.shortcut}</span>}
           </button>
         ),
       )}

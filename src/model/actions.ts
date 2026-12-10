@@ -100,7 +100,7 @@ export function setMasterVolume(p: Project, volume: number) {
 /** Melodic tracks each need their own MIDI channel (16 minus the drum channel). */
 export const MAX_MELODIC_TRACKS = 15;
 
-export const TRACK_COLORS = ["#e5c07b", "#61afef", "#98c379", "#c678dd", "#e06c75", "#56b6c2", "#d19a66", "#be5046", "#7f9cf5", "#f48fb1"];
+export const TRACK_COLORS = ["#e2b33d", "#4f97ef", "#6fbf5f", "#a979e6", "#e8615c", "#38b8a8", "#ec8a3f", "#d9679f", "#8790f0", "#a3b24a"];
 
 export const melodicCount = (p: Project) => p.tracks.filter((t) => !t.isDrum).length;
 export const canAddMelodic = (p: Project) => melodicCount(p) < MAX_MELODIC_TRACKS;
