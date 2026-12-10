@@ -153,8 +153,15 @@ pub async fn save_file(
     bytes: Vec<u8>,
 ) -> Result<Option<String>, String> {
     let known = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
+    // iOS: files opened from the picker are temporary copies, so only write
+    // back to ones in the app's own Documents folder.
+    #[cfg(target_os = "ios")]
+    let known = known.filter(|p| app.path().document_dir().is_ok_and(|d| p.starts_with(d)));
     let target = match known {
         Some(p) => p,
+        #[cfg(target_os = "ios")]
+        None => ios_save_target(&app, &kind, &suggested_name)?,
+        #[cfg(not(target_os = "ios"))]
         None => {
             let (name, exts) = filter(&kind);
             let Some(picked) = app.dialog().file().add_filter(name, exts).set_file_name(suggested_name).blocking_save_file() else {
@@ -176,6 +183,25 @@ pub async fn save_file(
         remember(Some(&app), &target);
     }
     Ok(Some(target.to_string_lossy().into_owned()))
+}
+
+/// iOS has no save dialog worth the name (the system one can only export a
+/// copy), so new saves go to the app's Documents folder, which the Files app
+/// shows as On My iPhone → Loops. A name already taken gets a number.
+#[cfg(target_os = "ios")]
+fn ios_save_target(app: &AppHandle, kind: &str, suggested_name: &str) -> Result<PathBuf, String> {
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let ext = filter(kind).1[0];
+    let file = std::path::Path::new(suggested_name);
+    let stem = file.file_stem().and_then(|s| s.to_str()).filter(|s| !s.trim().is_empty()).unwrap_or("Untitled");
+    let mut target = dir.join(format!("{stem}.{ext}"));
+    let mut n = 2;
+    while target.exists() {
+        target = dir.join(format!("{stem} {n}.{ext}"));
+        n += 1;
+    }
+    Ok(target)
 }
 
 /// "Save changes?" Returns "save", "discard" or "cancel".

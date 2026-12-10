@@ -10,6 +10,7 @@ import { fileCommands } from "../state/document";
 import { useRoll } from "../state/roll";
 import { LoopIcon, PlayIcon, RedoIcon, ShareIcon, StopIcon, UndoIcon } from "./Icons";
 import { Menu, Popover } from "./Popover";
+import { FileMenuButton } from "./CommandBar";
 import { levelFill } from "./rangeFill";
 
 export function Transport() {
@@ -81,6 +82,7 @@ export function Transport() {
         <button className="icon ghost" disabled={!future.length} onClick={redo} title={future.length ? `Redo ${future[0].label} (⇧⌘Z)` : "Redo"}>
           <RedoIcon />
         </button>
+        {shareInsteadOfSave && <FileMenuButton />}
         {shareInsteadOfSave && <ShareButton />}
       </div>
 

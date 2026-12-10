@@ -248,6 +248,8 @@ export const noteEdits = {
     return true;
   },
 
+  hasClipboard: () => clipboard !== null,
+
   paste() {
     const data = clipboard;
     if (!data || !rollTarget()) return false;

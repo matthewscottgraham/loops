@@ -8,7 +8,8 @@ import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
-import { ask, askUnsaved, clearRecent, clearRecovery, exitApp, exportFile, openFile, openRecent, saveFile, setDocument, showMessage, takeOpenedFile, takeRecovery, writeRecovery } from "../files/io";
+import { ask, askUnsaved, clearRecent, clearRecovery, exitApp, exportFile, openFile, openRecent, saveFile, setDocument, shareInsteadOfSave, showMessage, takeOpenedFile, takeRecovery, writeRecovery } from "../files/io";
+import { askName } from "../files/askName";
 import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
 import { addTrack } from "../model/actions";
 import { extractLoop } from "../model/clips";
@@ -75,7 +76,14 @@ async function replaceProject(project: Project, path: string | null) {
 
 /** Write the project. `path` null asks where. Returns false if cancelled. */
 async function saveTo(path: string | null): Promise<boolean> {
-  const { name } = useDocument.getState();
+  let { name } = useDocument.getState();
+  // The iOS app saves into its own Documents folder with no system dialog
+  // (files.rs), so the name is asked for here.
+  if (!path && isTauri() && shareInsteadOfSave) {
+    const picked = await askName("Save As", name);
+    if (!picked) return false;
+    name = safeName(picked);
+  }
   const project = useProject.getState().project;
   const written = await saveFile("project", path, `${name}.loops`, new TextEncoder().encode(serializeProject(project)));
   if (!written) {

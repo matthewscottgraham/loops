@@ -1,6 +1,8 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { Shortcuts, toggleShortcuts } from "./components/Shortcuts";
+import { SelectionBar } from "./components/CommandBar";
+import { shareInsteadOfSave } from "./files/io";
 import { PianoRoll } from "./components/PianoRoll";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
@@ -231,6 +233,8 @@ export default function App() {
       <Transport />
       <Timeline />
       <PianoRoll />
+      {/* iPhone/iPad: no keyboard or right-click, so selections get an edit bar. */}
+      {shareInsteadOfSave && <SelectionBar />}
       {shortcutsOpen && <Shortcuts />}
     </div>
   );

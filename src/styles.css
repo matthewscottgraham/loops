@@ -649,3 +649,39 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .step-grid { grid-auto-rows: 30px; }
   .step-label, .step-corner, .step-num { height: 30px; }
 }
+
+/* ── Command bar (iPhone/iPad; CommandBar.tsx) ── */
+.file-menu-button { padding: 4px 12px; }
+.selection-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 12px);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: #26272b;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+}
+/* In the piano roll, cover the velocity lane rather than the notes. */
+.selection-bar.over-roll { bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 2px); }
+.selection-bar button { height: 34px; padding: 0 12px; background: transparent; border-color: transparent; }
+.selection-bar button:hover:not(:disabled) { background: var(--panel-3); }
+.selection-bar button.danger { color: #f0857f; }
+.selection-count { color: var(--muted); font-size: 12px; padding: 0 8px 0 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.popover { max-height: calc(100dvh - 8px); overflow-y: auto; }
+
+/* Name prompt for saving on iOS (askName.ts) */
+/* One row for the field and buttons, so it fits above a landscape phone keyboard. */
+.name-dialog { width: min(480px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); padding: 12px 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 8px; }
+.name-dialog h2 { margin: 0; width: 100%; font-size: 14px; font-weight: 600; }
+.name-dialog input[type="text"] { flex: 1; min-width: 0; height: 34px; font-size: 16px; } /* 16px: iOS doesn't zoom in on focus */
+.name-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.name-dialog-buttons button { height: 34px; padding: 0 16px; }
+.overlay:has(.name-dialog) { align-items: flex-start; padding-top: 12px; } /* clear of the on-screen keyboard */
