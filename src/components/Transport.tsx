@@ -56,10 +56,10 @@ export function Transport() {
           title="Tempo at the cursor"
         />
         <TapTempo onTempo={(v) => edit("Tap tempo", (d) => setTempoAt(d, cursorTick, v), { coalesceKey: "tap" })} />
-        <button className="ghost small" onClick={() => edit("Halve tempo", (d) => setTempoAt(d, cursorTick, bpm / 2))} title="Halve the tempo at the cursor">
+        <button className="ghost small tempo-step" onClick={() => edit("Halve tempo", (d) => setTempoAt(d, cursorTick, bpm / 2))} title="Halve the tempo at the cursor">
           ½
         </button>
-        <button className="ghost small" onClick={() => edit("Double tempo", (d) => setTempoAt(d, cursorTick, bpm * 2))} title="Double the tempo at the cursor">
+        <button className="ghost small tempo-step" onClick={() => edit("Double tempo", (d) => setTempoAt(d, cursorTick, bpm * 2))} title="Double the tempo at the cursor">
           2×
         </button>
         <NumberField
@@ -86,13 +86,14 @@ export function Transport() {
 
 
       <label className="field master">
-        Master
+        <span className="master-label">Master</span>
         <input
           type="range"
           min={0}
           max={1}
           step={0.01}
           value={project.master.volume}
+          aria-label="Master volume"
           style={levelFill(project.master.volume)}
           onChange={(e) => edit("Master volume", (d) => setMasterVolume(d, Number(e.target.value)), { coalesceKey: "master" })}
         />

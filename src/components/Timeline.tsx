@@ -15,13 +15,13 @@ import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
 import { selectClips, setSnap, setZoom, toggleLoopsPanel, useView, zoomBy, setFocus } from "../state/view";
 import { registerPinch } from "../touch";
+import { headerWidth, isCompact, useCompact } from "../compact";
 import { TrackLanes } from "./Clips";
 import { LoopsPanel } from "./LoopsPanel";
 import { Menu, Popover, type MenuItem } from "./Popover";
 import { InlineEdit, parseMeter } from "./InlineEdit";
 import { ZoomControls } from "./ZoomControls";
 
-export const HEADER_W = 240;
 const MIN_BARS = 32;
 const EXTRA_BARS = 8;
 
@@ -33,6 +33,7 @@ export function Timeline() {
   const pxPerQuarter = useView((s) => s.pxPerQuarter);
   const snap = useView((s) => s.snap);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const headerW = headerWidth(useCompact());
   const { ppq, meterMap } = project;
   const k = pxPerQuarter / ppq; // px per tick
 
@@ -65,7 +66,7 @@ export function Timeline() {
     // The scroll is applied once the new width has rendered (below); quick
     // pinch steps build on the one still waiting.
     const unpinch = registerPinch(el, (factor, clientX) => {
-      const x = clientX - el.getBoundingClientRect().left - HEADER_W;
+      const x = clientX - el.getBoundingClientRect().left - headerWidth(isCompact());
       const before = useView.getState().pxPerQuarter;
       const quarter = ((pinchScroll.current ?? el.scrollLeft) + x) / before;
       zoomBy(factor);
@@ -82,7 +83,7 @@ export function Timeline() {
     const el = scrollRef.current;
     if (!el) return;
     const end = Math.max(songEndTick(project), project.loopRegion?.endTick ?? 0, barToTick(ppq, meterMap, 4));
-    setZoom((el.clientWidth - HEADER_W - 32) / (end / ppq));
+    setZoom((el.clientWidth - headerW - 32) / (end / ppq));
     el.scrollLeft = 0;
   };
 
@@ -92,7 +93,7 @@ export function Timeline() {
     <div className="timeline-area">
     <div className="timeline-wrap">
     <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
-      <div className="timeline-content" style={{ width: HEADER_W + width }}>
+      <div className="timeline-content" style={{ width: headerW + width }}>
         <Grid bars={bars} k={k} ppq={ppq} />
 
         <div className="row ruler-row">
@@ -141,7 +142,7 @@ export function Timeline() {
 
 const Grid = memo(function Grid({ bars, k, ppq }: { bars: ReturnType<typeof barLines>; k: number; ppq: number }) {
   return (
-    <div className="grid" style={{ left: HEADER_W }}>
+    <div className="grid" style={{ left: "var(--header-w)" }}>
       {bars.map((b, i) => {
         const next = bars[i + 1];
         const bt = beatTicks(ppq, b.meter.den);
@@ -480,16 +481,17 @@ function PlayheadHandle({ k }: { k: number }) {
 function Playhead({ k, scrollRef }: { k: number; scrollRef: RefObject<HTMLDivElement | null> }) {
   const playing = useTransport((s) => s.playing);
   const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
-  const x = HEADER_W + tick * k;
+  const headerW = headerWidth(useCompact());
+  const x = headerW + tick * k;
 
   // Keep the playhead in view while playing.
   useEffect(() => {
     const el = scrollRef.current;
     if (!playing || !el) return;
-    const left = el.scrollLeft + HEADER_W;
+    const left = el.scrollLeft + headerW;
     const right = el.scrollLeft + el.clientWidth - 40;
-    if (x > right || x < left) el.scrollLeft = x - HEADER_W - 40;
-  }, [x, playing, scrollRef]);
+    if (x > right || x < left) el.scrollLeft = x - headerW - 40;
+  }, [x, headerW, playing, scrollRef]);
 
   return <div className={`playhead ${playing ? "playing" : ""}`} style={{ left: x }} />;
 }

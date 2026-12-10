@@ -46,15 +46,18 @@ import { InlineEdit } from "./InlineEdit";
 import { StepGrid } from "./StepGrid";
 import { ZoomControls } from "./ZoomControls";
 import { registerPinch } from "../touch";
+import { coarsePointer, useCompact } from "../compact";
 
 const RULER_H = 22;
 const VEL_H = 72;
+const VEL_H_COMPACT = 44;
 const DRAG_THRESHOLD = 3;
 const DOUBLE_CLICK_MS = 350;
 
 export function PianoRoll() {
   const clipId = useRoll((s) => s.clipId);
   const height = useRoll((s) => s.height);
+  const compact = useCompact();
   const drumView = useRoll((s) => s.drumView);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
@@ -67,7 +70,8 @@ export function PianoRoll() {
   return (
     <div
       className="roll"
-      style={{ flexBasis: height }}
+      // Compact: the roll takes most of the screen (styles.css), not the dragged height.
+      style={compact ? undefined : { flexBasis: height }}
       onPointerDownCapture={(e) => {
         setFocus("roll");
         // Canvases can't take focus; drop it from toolbar controls so shortcuts reach the roll.
@@ -76,7 +80,7 @@ export function PianoRoll() {
         }
       }}
     >
-      <ResizeHandle />
+      {!compact && <ResizeHandle />}
       <RollToolbar target={target} />
       <div className="roll-main">
         <ToolShelf isDrum={target.track.isDrum} />
@@ -154,7 +158,7 @@ function RollToolbar({ target }: { target: RollTarget }) {
       {linked > 1 && (
         <span className="roll-group">
           <span className="linked-note" title={`${linked} clips play this loop; edits change all of them`}>
-            <LinkIcon size={12} /> {linked} linked
+            <LinkIcon size={12} /> {linked}<span className="linked-word"> linked</span>
           </span>
           <button onClick={noteEdits.makeUnique} title="Give this clip its own copy of the loop (⌘U)">
             Make unique
@@ -254,6 +258,7 @@ interface Hit {
 
 function RollEditor({ target }: { target: RollTarget }) {
   const roll = useRoll();
+  const velH = useCompact() ? VEL_H_COMPACT : VEL_H;
   const playing = useTransport((s) => s.playing);
   const auditionClipId = useTransport((s) => s.auditionClipId);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -451,9 +456,11 @@ function RollEditor({ target }: { target: RollTarget }) {
       const x1 = (n.startTick + n.durationTicks) * geo.ppt;
       if (x < x0 || x >= x1) continue;
       const w = x1 - x0;
-      if (w >= 14 && x >= x1 - 6) return { note: n, zone: "end" };
-      if (w >= 14 && x < x0 + 4) return { note: n, zone: "start" };
-      if (w >= 8 && w < 14 && x >= x0 + w / 2) return { note: n, zone: "end" };
+      // Fingers get wider edge zones (still leaving the middle to move the note).
+      const z = coarsePointer ? 2 : 1;
+      if (w >= 14 * z && x >= x1 - 6 * z) return { note: n, zone: "end" };
+      if (w >= 14 * z && x < x0 + 4 * z) return { note: n, zone: "start" };
+      if (w >= 8 && w < 14 * z && x >= x0 + w / 2) return { note: n, zone: "end" };
       return { note: n, zone: "body" };
     }
     return null;
@@ -716,7 +723,7 @@ function RollEditor({ target }: { target: RollTarget }) {
 
   const px = (n: number) => `${n}px`;
   return (
-    <div className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px minmax(0, 1fr) ${VEL_H}px` }}>
+    <div className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px minmax(0, 1fr) ${velH}px` }}>
       <div className="roll-corner" />
       <canvas ref={rulerRef} className="roll-ruler" style={{ width: px(size.w), height: px(RULER_H) }} onPointerDown={onRulerPointerDown} onPointerMove={onRulerHover} />
       <canvas ref={keysRef} className="roll-keys" style={{ width: px(geo.keysW), height: px(size.h) }} onPointerDown={onKeysPointerDown} />
@@ -735,7 +742,7 @@ function RollEditor({ target }: { target: RollTarget }) {
         }}
       />
       <div className="roll-vel-label">Velocity</div>
-      <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(VEL_H) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />
+      <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />
     </div>
   );
 }
@@ -1076,22 +1083,23 @@ function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: number, g: G
 }
 
 function drawVelocity(canvas: HTMLCanvasElement | null, w: number, sx: number, g: Geometry, notes: Note[], selected: Set<string>, color: string) {
-  const ctx = prepare(canvas, w, VEL_H);
+  const H = canvas?.clientHeight || VEL_H; // shorter in the compact layout
+  const ctx = prepare(canvas, w, H);
   if (!ctx) return;
   ctx.fillStyle = COLORS.velBg;
-  ctx.fillRect(0, 0, w, VEL_H);
+  ctx.fillRect(0, 0, w, H);
   ctx.lineWidth = 1;
-  verticalLines(ctx, w, VEL_H, sx, g);
+  verticalLines(ctx, w, H, sx, g);
   ctx.fillStyle = "rgba(255,255,255,0.06)";
-  ctx.fillRect(0, VEL_H - 3 - ((VEL_H - 8) * 100) / 127, w, 1);
+  ctx.fillRect(0, H - 3 - ((H - 8) * 100) / 127, w, 1);
   const ordered = [...notes].sort((a, b) => Number(selected.has(a.id)) - Number(selected.has(b.id)));
   for (const n of ordered) {
     const x = Math.round(n.startTick * g.ppt - sx);
     if (x < -4 || x > w + 4) continue;
-    const top = VEL_H - 3 - ((VEL_H - 8) * n.velocity) / 127;
+    const top = H - 3 - ((H - 8) * n.velocity) / 127;
     const sel = selected.has(n.id);
     ctx.fillStyle = sel ? "#ffffff" : color;
-    ctx.fillRect(x, top, 2, VEL_H - top);
+    ctx.fillRect(x, top, 2, H - top);
     ctx.fillRect(x - 2, top - 1, 6, 3);
   }
 }

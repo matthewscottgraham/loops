@@ -2,6 +2,7 @@
 // shortcuts and the native menu.
 
 import { create } from "zustand";
+import { coarsePointer } from "../compact";
 import { makeUnique } from "../model/clips";
 import {
   copyNotes,
@@ -93,7 +94,7 @@ export const useRoll = create<RollState>()(() => ({
   clipId: null,
   grid: "1/16",
   pxPerQuarter: 96,
-  rowHeight: 12,
+  rowHeight: coarsePointer ? 18 : 12, // taller rows for fingers
   selectedNoteIds: [],
   drawMode: false,
   scaleSnap: false,
