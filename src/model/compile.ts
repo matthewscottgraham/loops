@@ -1,7 +1,7 @@
 // Flattens a Project (patterns + clips) into the engine's PlaybackModel.
 
 import type { MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
-import { barToTick, normalizeTempoMap, tickToBar } from "./time";
+import { barToTick, bpmAt, normalizeTempoMap, tickToBar } from "./time";
 import type { Clip, Pattern, Project, Track } from "./types";
 
 export const DRUM_CHANNEL = 9;
@@ -105,4 +105,35 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
     const b = next.tracks[i];
     return a.id === b.id && a.program === b.program && a.isDrum === b.isDrum;
   });
+}
+
+/**
+ * One pass of a clip's loop on its own, looping forever at the tempo where
+ * the clip starts: what the piano roll's audition plays.
+ */
+export function compileAudition(project: Project, clipId: string): PlaybackModel | null {
+  const clip = project.clips.find((c) => c.id === clipId);
+  const pattern = clip && project.patterns[clip.patternId];
+  const track = clip && project.tracks.find((t) => t.id === clip.trackId);
+  if (!clip || !pattern || !track || pattern.lengthTicks <= 0) return null;
+  const L = pattern.lengthTicks;
+  const notes = clipNotes({ ...clip, startTick: 0, lengthTicks: L, offsetTicks: 0 }, pattern);
+  return {
+    ppq: project.ppq,
+    tempoMap: [{ tick: 0, bpm: bpmAt(project.tempoMap, clip.startTick) }],
+    loopRegion: { startTick: 0, endTick: L },
+    endTick: L,
+    masterVolume: project.master.volume,
+    tracks: [
+      {
+        channel: assignChannels(project.tracks).get(track.id)!,
+        program: track.program,
+        volume: track.volume,
+        pan: track.pan,
+        mute: false,
+        solo: false,
+        notes,
+      },
+    ],
+  };
 }

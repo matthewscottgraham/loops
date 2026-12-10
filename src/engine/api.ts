@@ -11,6 +11,11 @@ const tauriEngine = {
   play: () => invoke<void>("play"),
   stop: () => invoke<void>("stop"),
   seek: (tick: number) => invoke<void>("seek", { tick }),
+  auditionStart: (model: PlaybackModel) => invoke<void>("audition_start", { model }),
+  auditionUpdate: (model: PlaybackModel) => invoke<void>("audition_update", { model }),
+  auditionStop: () => invoke<void>("audition_stop"),
+  previewNote: (channel: number, key: number, velocity: number, on: boolean) =>
+    invoke<void>("preview_note", { channel, key, velocity, on }),
   onTransport: (cb: (e: TransportEvent) => void): Promise<() => void> =>
     listen<TransportEvent>("transport", (e) => cb(e.payload)),
 };

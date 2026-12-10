@@ -9,6 +9,7 @@ import { barTicksFor, gridTicks, snapTick, tickToPosition } from "../model/time"
 import { newId, type Clip, type Pattern, type Project } from "../model/types";
 import { clipEdits, playheadTick } from "../state/clipEdits";
 import { useProject } from "../state/project";
+import { openRoll, useRoll } from "../state/roll";
 import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../state/view";
 import { InlineEdit } from "./InlineEdit";
@@ -55,6 +56,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
   const dragRef = useRef<Drag | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [menu, setMenu] = useState<{ clipId: string; at: { x: number; y: number } } | null>(null);
+  const editingClipId = useRoll((s) => s.clipId);
   const [laneMenu, setLaneMenu] = useState<{ trackId: string; tick: number; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -191,6 +193,15 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
   };
 
   const onLaneDoubleClick = (e: React.MouseEvent, trackId: string) => {
+    // Pointer capture from the first click retargets the dblclick to the lane, so look under the pointer.
+    const clipEl = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .map((el) => el.closest<HTMLElement>(".clip[data-clip-id]"))
+      .find(Boolean);
+    if (clipEl) {
+      openRoll(clipEl.dataset.clipId!);
+      return;
+    }
     if ((e.target as HTMLElement).closest(".clip")) return;
     newLoop(trackId, gridFloor(e));
   };
@@ -239,6 +250,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
                     ghost={!!c.ghost}
                     dragging={!!c.dragging}
                     renaming={renaming === c.id}
+                    editing={editingClipId === c.id && !c.ghost}
                     onRenameDone={(name) => {
                       setRenaming(null);
                       if (name !== null) clipEdits.rename(c.patternId, name);
@@ -283,6 +295,7 @@ function ClipMenu({ project, clipId, onClose, onRename }: { project: Project; cl
   const anyLinked = sel.some((c) => project.clips.filter((o) => o.patternId === c.patternId).length > 1);
   const clip = project.clips.find((c) => c.id === clipId);
   const items: (MenuItem | "separator")[] = [
+    { label: "Edit notes   (double-click)", onSelect: () => openRoll(clipId), disabled: !clip },
     { label: "Rename loop", onSelect: onRename, disabled: !clip },
     { label: "Duplicate (linked)   ⌘D", onSelect: clipEdits.duplicateSelected },
     { label: "Split at playhead   ⌘T", onSelect: clipEdits.splitSelected, disabled: !canSplit, title: canSplit ? undefined : "Move the playhead inside the clip first" },
@@ -325,11 +338,12 @@ interface ClipViewProps {
   ghost: boolean;
   dragging: boolean;
   renaming: boolean;
+  editing: boolean;
   onRenameDone: (name: string | null) => void;
 }
 
 const ClipView = memo(
-  function ClipView({ clip, pattern, k, color, linked, dim, selected, ghost, dragging, renaming, onRenameDone }: ClipViewProps) {
+  function ClipView({ clip, pattern, k, color, linked, dim, selected, ghost, dragging, renaming, editing, onRenameDone }: ClipViewProps) {
     const notes = useMemo(() => clipNotes(clip, pattern), [clip, pattern]);
     const [lo, hi] = useMemo(() => {
       if (!pattern.notes.length) return [60, 72];
@@ -340,7 +354,7 @@ const ClipView = memo(
     const repeats: number[] = [];
     const L = pattern.lengthTicks;
     for (let t = clip.startTick - (clip.offsetTicks % L) + L; t < clip.startTick + clip.lengthTicks; t += L) repeats.push(t - clip.startTick);
-    const cls = ["clip", dim && "dim", selected && "selected", ghost && "ghost", dragging && "dragging"].filter(Boolean).join(" ");
+    const cls = ["clip", dim && "dim", selected && "selected", ghost && "ghost", dragging && "dragging", editing && "editing"].filter(Boolean).join(" ");
 
     return (
       <div
@@ -393,5 +407,6 @@ const ClipView = memo(
     a.selected === b.selected &&
     a.ghost === b.ghost &&
     a.dragging === b.dragging &&
-    a.renaming === b.renaming,
+    a.renaming === b.renaming &&
+    a.editing === b.editing,
 );

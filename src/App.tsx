@@ -1,13 +1,15 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { Mixer } from "./components/Mixer";
+import { PianoRoll } from "./components/PianoRoll";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
 import { onMenu } from "./engine/api";
 import { toggleLoop } from "./model/actions";
-import { clipEdits } from "./state/clipEdits";
+import { clipEdits, selectedClips } from "./state/clipEdits";
 import { useProject } from "./state/project";
 import { initTransport, seek, stop, togglePlay, useTransport } from "./state/transport";
+import { closeRoll, gridTicksNow, noteEdits, openRoll, selectedNotes, selectNotes, toggleDrawMode, useRoll } from "./state/roll";
 import { selectClips, toggleMixer, useView } from "./state/view";
 import "./styles.css";
 
@@ -20,6 +22,14 @@ const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLSelectElement ||
   (t instanceof HTMLElement && t.isContentEditable);
 
+const rollFocused = () => useView.getState().focus === "roll" && useRoll.getState().clipId !== null;
+
+/** Edit commands act on notes when the piano roll has focus, otherwise on clips. */
+const editor = () =>
+  rollFocused()
+    ? { copy: noteEdits.copy, cut: noteEdits.cut, paste: noteEdits.paste, deleteSelected: noteEdits.deleteSelected, selectAll: noteEdits.selectAll, duplicate: noteEdits.duplicate, makeUnique: noteEdits.makeUnique }
+    : { copy: clipEdits.copy, cut: clipEdits.cut, paste: () => clipEdits.paste(), deleteSelected: clipEdits.deleteSelected, selectAll: clipEdits.selectAll, duplicate: clipEdits.duplicateSelected, makeUnique: clipEdits.makeUniqueSelected };
+
 /** Commands that come from the native menu (or ⌘-keys in the browser preview). */
 function runCommand(id: string) {
   switch (id) {
@@ -28,18 +38,48 @@ function runCommand(id: string) {
     case "redo":
       return useProject.getState().redo();
     case "duplicate":
-      return clipEdits.duplicateSelected();
+      return editor().duplicate();
     case "split":
       return clipEdits.splitSelected();
     case "make-unique":
-      return clipEdits.makeUniqueSelected();
+      return editor().makeUnique();
     case "select-all": {
       const el = document.activeElement;
       if (el instanceof HTMLInputElement && isTyping(el)) el.select();
-      else clipEdits.selectAll();
+      else editor().selectAll();
       return;
     }
   }
+}
+
+/** Keys that only mean something in the piano roll. Returns true if handled. */
+function rollKey(e: KeyboardEvent): boolean {
+  const step = e.shiftKey ? 12 : 1;
+  switch (e.code) {
+    case "KeyQ":
+      noteEdits.quantize(e.shiftKey);
+      return true;
+    case "KeyB":
+      toggleDrawMode();
+      return true;
+    case "ArrowUp":
+      noteEdits.nudge(0, step);
+      return selectedNotes().length > 0;
+    case "ArrowDown":
+      noteEdits.nudge(0, -step);
+      return selectedNotes().length > 0;
+    case "ArrowLeft":
+    case "ArrowRight": {
+      const g = Math.max(gridTicksNow(), 1) * (e.shiftKey ? 4 : 1);
+      noteEdits.nudge(e.code === "ArrowLeft" ? -g : g, 0);
+      return selectedNotes().length > 0;
+    }
+    case "Escape":
+      if (selectedNotes().length) selectNotes([]);
+      else closeRoll();
+      return true;
+  }
+  return false;
 }
 
 // Global listeners, registered once (hot reload re-runs this module in dev).
@@ -50,13 +90,13 @@ if (!w.__looperGlobals) {
 
   // Cut/copy/paste arrive as DOM clipboard events (from the Edit menu or ⌘-keys).
   document.addEventListener("copy", (e) => {
-    if (!isTyping(document.activeElement) && clipEdits.copy()) e.preventDefault();
+    if (!isTyping(document.activeElement) && editor().copy()) e.preventDefault();
   });
   document.addEventListener("cut", (e) => {
-    if (!isTyping(document.activeElement) && clipEdits.cut()) e.preventDefault();
+    if (!isTyping(document.activeElement) && editor().cut()) e.preventDefault();
   });
   document.addEventListener("paste", (e) => {
-    if (!isTyping(document.activeElement) && clipEdits.paste()) e.preventDefault();
+    if (!isTyping(document.activeElement) && editor().paste()) e.preventDefault();
   });
 }
 
@@ -73,7 +113,8 @@ export default function App() {
         // DOM clipboard listeners above handle it; handling it here cancels
         // the clipboard event, so it never runs twice.
         const letter = e.key.length === 1 ? e.key.toLowerCase() : "";
-        const clip = !e.shiftKey && { c: clipEdits.copy, x: clipEdits.cut, v: () => clipEdits.paste() }[letter];
+        const ed = editor();
+        const clip = !e.shiftKey && { c: ed.copy, x: ed.cut, v: ed.paste }[letter];
         if (clip) {
           if (clip()) e.preventDefault();
           return;
@@ -88,6 +129,10 @@ export default function App() {
         return;
       }
       if (e.altKey) return;
+      if (rollFocused() && rollKey(e)) {
+        e.preventDefault();
+        return;
+      }
       switch (e.code) {
         case "Space":
           e.preventDefault();
@@ -101,11 +146,18 @@ export default function App() {
           break;
         case "Backspace":
         case "Delete":
-          if (clipEdits.deleteSelected()) e.preventDefault();
+          if (editor().deleteSelected()) e.preventDefault();
           break;
         case "Escape":
           selectClips([]);
           break;
+        case "KeyE": {
+          // Open the selected clip in the piano roll (or close it).
+          const [first] = selectedClips();
+          if (useRoll.getState().clipId) closeRoll();
+          else if (first) openRoll(first);
+          break;
+        }
         case "Home":
         case "Enter":
           e.preventDefault();
@@ -122,6 +174,7 @@ export default function App() {
     <div className="app">
       <Transport />
       <Timeline />
+      <PianoRoll />
       {mixerOpen && <Mixer />}
     </div>
   );

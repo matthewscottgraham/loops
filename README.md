@@ -23,7 +23,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 - `src/model/`: project types, tempo/time-signature maths, the compiler to the engine format, edit actions, and the undo store.
 - `src/state/`: the app's project store, transport/engine sync, and view state.
-- `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), track headers, instrument picker and mixer.
+- `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), piano roll (`PianoRoll.tsx`), track headers, instrument picker and mixer.
 - `src/engine/`: typed bridge to the Rust engine, plus a silent mock used when the UI runs in a plain browser (`npm run dev`, then open http://localhost:1420).
 - `src-tauri/src/engine/`: audio engine. `model.rs` is the playback model and compiler, `sequencer.rs` the real-time sequencer, `mod.rs` the cpal stream and rustysynth.
 - `src-tauri/resources/`: bundled GeneralUser GS SoundFont and its licence.
@@ -31,7 +31,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 ## Status
 
-Stages 1–4 are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, and clip editing on the timeline.
+Stages 1–5 are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with a live mixer, clip editing on the timeline, and a piano roll with audition.
 
 Timeline editing:
 
@@ -48,5 +48,26 @@ Timeline editing:
 | Delete | ⌫ |
 
 Clips on a track never overlap: anything a placed clip lands on is trimmed, split or removed.
+
+Piano roll (double-click a clip, or select it and press E):
+
+| Action | How |
+|---|---|
+| Add note | Double-click empty space, or turn on Draw (B) and click; drag to set the length |
+| Select | Click; Shift-click to add; drag on empty space for a box; ⌘A for all |
+| Move / copy | Drag (⌘ while dragging ignores the grid); hold ⌥ to copy |
+| Resize | Drag either end of a note |
+| Delete | ⌫, double-click a note, or right-click (right-drag erases a run) |
+| Transpose / nudge | ↑ ↓ (⇧ for an octave), ← → by one grid step |
+| Quantize | Q (starts), ⇧Q (starts and lengths); all notes when none are selected |
+| Velocity | Drag in the velocity lane (affects only selected notes, if any) |
+| Copy / paste | ⌘C / ⌘V; pastes at the dashed marker (click the ruler or grid to move it) |
+| Loop length | Length − / + or click to type bars; or drag the marker in the ruler |
+| Key and scale | Highlights the scale; "Snap to scale" keeps new and moved notes in key |
+| Audition | Loops just this clip from its start at its tempo; Space stops it |
+| Zoom | ⌘-scroll (time), ⌥-scroll (row height) |
+
+Editing a linked loop changes every clip that plays it; "Make unique" in the editor's toolbar splits it off.
+Notes past the loop's end are kept but don't play, so shortening and re-lengthening a loop is safe.
 
 Track limits: each instrument track needs its own MIDI channel, so there can be up to 15. Drum tracks all share channel 10 and aren't limited. When several drum tracks are used, the loudest sets the channel volume and the others are balanced by scaling note velocity; their pan is averaged.

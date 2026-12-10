@@ -6,7 +6,7 @@
 import { create } from "zustand";
 import { engine } from "../engine/api";
 import type { EngineStatus, PresetInfo } from "../engine/types";
-import { compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
+import { compileAudition, compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
 import type { Project } from "../model/types";
 import { bpmAt } from "../model/time";
 import { useProject } from "./project";
@@ -22,6 +22,8 @@ interface TransportState {
   level: number;
   /** Presets in the loaded SoundFont (empty until the engine is ready). */
   presets: PresetInfo[];
+  /** Clip whose loop is auditioning (looping alone) in the piano roll. */
+  auditionClipId: string | null;
 }
 
 export const useTransport = create<TransportState>()(() => ({
@@ -31,6 +33,7 @@ export const useTransport = create<TransportState>()(() => ({
   displayTick: 0,
   level: 0,
   presets: [],
+  auditionClipId: null,
 }));
 
 const set = useTransport.setState;
@@ -48,6 +51,7 @@ const LEVEL_DECAY = 0.8;
 
 export async function play() {
   if (get().playing || get().status.state !== "ready") return;
+  if (get().auditionClipId) set({ auditionClipId: null }); // the engine stops the audition itself
   lastLocalCommandAt = performance.now();
   lastEngineTick = get().cursorTick;
   lastEngineAt = performance.now();
@@ -66,7 +70,8 @@ export async function stop() {
   await engine.seek(cursorTick);
 }
 
-export const togglePlay = () => (get().playing ? stop() : play());
+/** Space: stops an audition if one is running, otherwise toggles the song. */
+export const togglePlay = () => (get().auditionClipId ? stopAudition() : get().playing ? stop() : play());
 
 /** Move the playhead (and the return-to point). Works while playing. */
 export async function seek(tick: number) {
@@ -75,6 +80,49 @@ export async function seek(tick: number) {
   lastEngineAt = performance.now();
   set({ cursorTick: t, displayTick: t });
   await engine.seek(t);
+}
+
+// --- Audition (piano roll) -------------------------------------------------
+
+let auditionSent: Project | null = null;
+let lastAuditionTick = 0;
+let lastAuditionAt = 0;
+
+/** Loop one clip's pattern on its own, from its start. Stops the song. */
+export async function startAudition(clipId: string) {
+  if (get().status.state !== "ready") return;
+  const project = useProject.getState().project;
+  const model = compileAudition(project, clipId);
+  if (!model) return;
+  if (get().playing) await stop();
+  lastLocalCommandAt = performance.now();
+  lastAuditionTick = 0;
+  lastAuditionAt = performance.now();
+  auditionSent = project;
+  set({ auditionClipId: clipId });
+  await engine.auditionStart(model);
+}
+
+export async function stopAudition() {
+  if (!get().auditionClipId) return;
+  lastLocalCommandAt = performance.now();
+  set({ auditionClipId: null });
+  await engine.auditionStop();
+}
+
+export const toggleAudition = (clipId: string) =>
+  get().auditionClipId === clipId ? stopAudition() : startAudition(clipId);
+
+/** Smoothed audition position in pattern ticks, or null when not auditioning. */
+export function auditionDisplayTick(): number | null {
+  const id = get().auditionClipId;
+  if (!id) return null;
+  const project = useProject.getState().project;
+  const model = compileAudition(project, id);
+  if (!model) return null;
+  const elapsed = Math.min(performance.now() - lastAuditionAt, MAX_EXTRAPOLATE_MS);
+  const len = model.loopRegion!.endTick;
+  return (lastAuditionTick + (elapsed * model.tempoMap[0].bpm * project.ppq) / 60000) % len;
 }
 
 let rafId = 0;
@@ -114,6 +162,14 @@ export function initTransport() {
     if (lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project));
     else engine.setPlaybackModel(compileProject(project));
     lastSent = project;
+    // Keep an audition in step with edits (it keeps its position).
+    const clipId = get().auditionClipId;
+    if (clipId && project !== auditionSent) {
+      const model = compileAudition(project, clipId);
+      if (model) engine.auditionUpdate(model);
+      else stopAudition();
+      auditionSent = project;
+    }
   };
   push();
   useProject.subscribe((s, prev) => {
@@ -134,9 +190,15 @@ export function initTransport() {
   engine.onTransport((e) => {
     lastEngineTick = e.tick;
     lastEngineAt = performance.now();
-    set((s) => ({ level: e.playing ? Math.max(e.peak, s.level * LEVEL_DECAY) : 0 }));
+    if (e.auditioning) {
+      lastAuditionTick = e.auditionTick;
+      lastAuditionAt = performance.now();
+    }
+    const active = e.playing || e.auditioning;
+    set((s) => ({ level: active ? Math.max(e.peak, s.level * LEVEL_DECAY) : 0 }));
     const recentLocal = performance.now() - lastLocalCommandAt < STALE_MS;
     if (recentLocal) return;
+    if (!e.auditioning && get().auditionClipId) set({ auditionClipId: null });
     if (!e.playing && get().playing) {
       // The engine stopped by itself (end of song).
       stop();

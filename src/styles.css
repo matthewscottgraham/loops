@@ -245,3 +245,31 @@ input[type="range"] { width: 80px; accent-color: var(--accent); }
 .clip .edge:hover { background: #ffffff30; }
 .clip-label .inline-edit { padding: 0 3px; font-size: 10px; }
 .marquee { position: fixed; z-index: 50; border: 1px solid var(--accent); background: #56b6c222; pointer-events: none; }
+
+/* ── Piano roll ─────────────────────────────────────────────────────── */
+.clip.editing { box-shadow: 0 0 0 2px var(--accent), 0 0 12px rgba(86, 182, 194, 0.35); }
+.roll { position: relative; display: flex; flex-direction: column; flex-shrink: 0; border-top: 1px solid var(--line); background: var(--panel); min-height: 160px; }
+.roll-resize { position: absolute; top: -4px; left: 0; right: 0; height: 7px; cursor: ns-resize; z-index: 5; }
+.roll-toolbar { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 12px; white-space: nowrap; overflow: hidden; }
+.roll-toolbar .spacer { flex: 1; }
+.roll-toolbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.roll-toolbar label.disabled { opacity: 0.5; }
+.roll-toolbar select { margin-left: 2px; font: inherit; font-size: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 2px; }
+.roll-toolbar button { padding: 2px 8px; }
+.roll-toolbar button.small { padding: 2px 7px; }
+.roll-toolbar button.on { background: var(--accent); color: #10262a; border-color: var(--accent); }
+.roll-group { display: inline-flex; align-items: center; gap: 5px; padding-left: 8px; border-left: 1px solid var(--line); color: var(--muted); }
+.roll-swatch { width: 10px; height: 10px; border-radius: 2px; }
+.roll-track { color: var(--muted); }
+.roll-sep { color: var(--muted); }
+.roll-name { font-weight: 600; cursor: text; }
+.roll-length { min-width: 48px; text-align: center; color: var(--text); cursor: text; }
+.badge { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: rgba(86, 182, 194, 0.18); color: var(--accent); }
+.roll-body { flex: 1; display: grid; min-height: 0; }
+.roll-corner, .roll-vel-label { background: #23262d; border-right: 1px solid var(--line); }
+.roll-vel-label { font-size: 10px; color: var(--muted); padding: 4px 6px; border-top: 1px solid var(--line); }
+.roll-ruler { display: block; border-bottom: 1px solid var(--line); }
+.roll-keys { display: block; cursor: pointer; border-right: 1px solid var(--line); }
+.roll-scroll { position: relative; overflow: auto; min-height: 0; min-width: 0; }
+.roll-grid { position: sticky; top: 0; left: 0; display: block; }
+.roll-vel { display: block; border-top: 1px solid var(--line); cursor: ns-resize; }

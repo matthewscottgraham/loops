@@ -30,6 +30,14 @@ pub enum Command {
     Play,
     Stop,
     Seek(f64),
+    /// Loop a single clip from its start, pausing the song (the song keeps its position).
+    AuditionStart(Arc<CompiledSong>, Arc<ResolvedMix>),
+    /// Replace what's being auditioned without restarting it.
+    AuditionUpdate(Arc<CompiledSong>, Arc<ResolvedMix>),
+    AuditionStop,
+    /// Play a note directly (piano-roll previews).
+    NoteOn { channel: u8, key: u8, velocity: u8 },
+    NoteOff { channel: u8, key: u8 },
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,6 +66,8 @@ pub struct PresetInfo {
 pub struct Shared {
     pub playing: AtomicBool,
     tick_bits: AtomicU64,
+    pub auditioning: AtomicBool,
+    audition_tick_bits: AtomicU64,
     /// Max absolute output sample since last read (f32 bits; positive
     /// floats order like their bit patterns, so `fetch_max` works).
     peak_bits: AtomicU32,
@@ -66,6 +76,10 @@ pub struct Shared {
 impl Shared {
     pub fn tick(&self) -> f64 {
         f64::from_bits(self.tick_bits.load(Ordering::Relaxed))
+    }
+
+    pub fn audition_tick(&self) -> f64 {
+        f64::from_bits(self.audition_tick_bits.load(Ordering::Relaxed))
     }
 
     /// Peak output level since the last call, then reset.
@@ -94,6 +108,8 @@ impl Engine {
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
             tick_bits: AtomicU64::new(0f64.to_bits()),
+            auditioning: AtomicBool::new(false),
+            audition_tick_bits: AtomicU64::new(0f64.to_bits()),
             peak_bits: AtomicU32::new(0),
         });
         let status = Arc::new(Mutex::new(EngineStatus::Loading));
@@ -137,6 +153,17 @@ impl Engine {
         let song = Arc::new(song);
         *self.current.lock().unwrap() = song.clone();
         self.send(Command::SetSong(song, Arc::new(mix)));
+    }
+
+    /// Start looping a single clip (sent as a one-track model with a loop region).
+    pub fn audition_start(&self, model: &PlaybackModel) {
+        let (song, mix) = CompiledSong::compile(model);
+        self.send(Command::AuditionStart(Arc::new(song), Arc::new(mix)));
+    }
+
+    pub fn audition_update(&self, model: &PlaybackModel) {
+        let (song, mix) = CompiledSong::compile(model);
+        self.send(Command::AuditionUpdate(Arc::new(song), Arc::new(mix)));
     }
 
     /// Fast path for fader/mute/solo changes: no recompilation.
@@ -205,6 +232,7 @@ fn open_stream(
     let render = Renderer {
         synth,
         seq: Sequencer::new(),
+        audition: Sequencer::new(),
         rx,
         garbage_tx,
         shared,
@@ -226,7 +254,10 @@ fn open_stream(
 
 struct Renderer {
     synth: Synthesizer,
+    /// The song.
     seq: Sequencer,
+    /// Loops one clip while the song is paused.
+    audition: Sequencer,
     rx: Receiver<Command>,
     garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
@@ -249,9 +280,37 @@ impl Renderer {
                     let old = self.seq.set_mix(mix, &mut sink);
                     let _ = self.garbage_tx.try_send(Garbage::Mix(old));
                 }
-                Command::Play => self.seq.play(),
+                Command::Play => {
+                    if self.audition.is_playing() {
+                        self.audition.stop(&mut sink);
+                        self.seq.resync(&mut sink);
+                    }
+                    self.seq.play();
+                }
                 Command::Stop => self.seq.stop(&mut sink),
                 Command::Seek(tick) => self.seq.seek(tick, &mut sink),
+                Command::AuditionStart(song, mix) => {
+                    self.seq.stop(&mut sink);
+                    let (old_song, old_mix) = self.audition.set_song(song, mix, &mut sink);
+                    let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
+                    let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
+                    self.audition.seek(0.0, &mut sink);
+                    self.audition.play();
+                }
+                Command::AuditionUpdate(song, mix) => {
+                    let (old_song, old_mix) = self.audition.set_song(song, mix, &mut sink);
+                    let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
+                    let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
+                }
+                Command::AuditionStop => {
+                    if self.audition.is_playing() {
+                        self.audition.stop(&mut sink);
+                        // The audition may have changed programs/CCs the song relies on.
+                        self.seq.resync(&mut sink);
+                    }
+                }
+                Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
+                Command::NoteOff { channel, key } => sink.note_off(channel, key),
             }
         }
     }
@@ -263,6 +322,8 @@ impl Renderer {
         for chunk in out.chunks_mut(SUB_BLOCK * channels) {
             let frames = chunk.len() / channels;
             self.seq
+                .advance(frames, self.sample_rate, &mut SynthSink(&mut self.synth));
+            self.audition
                 .advance(frames, self.sample_rate, &mut SynthSink(&mut self.synth));
             let (l, r) = (&mut self.left[..frames], &mut self.right[..frames]);
             self.synth.render(l, r);
@@ -284,6 +345,10 @@ impl Renderer {
         self.shared
             .tick_bits
             .store(self.seq.tick().to_bits(), Ordering::Relaxed);
+        self.shared.auditioning.store(self.audition.is_playing(), Ordering::Relaxed);
+        self.shared
+            .audition_tick_bits
+            .store(self.audition.tick().to_bits(), Ordering::Relaxed);
     }
 }
 
@@ -363,7 +428,33 @@ mod tests {
         let presets = engine.presets.lock().unwrap();
         assert!(presets.iter().any(|p| p.bank == 0 && p.program == 0), "has a piano");
         assert!(presets.iter().any(|p| p.bank == 128), "has drum kits");
+        drop(presets);
+
+        // Audition: stops the song and loops on its own from tick 0.
+        let song_tick = engine.shared.tick();
+        let mut short = model.clone();
+        short.loop_region = Some(LoopRegion { start_tick: 0, end_tick: 960 });
+        short.end_tick = 960;
+        engine.audition_start(&short);
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        assert!(engine.shared.auditioning.load(Ordering::Relaxed));
+        assert!(!engine.shared.playing.load(Ordering::Relaxed), "song paused");
+        let at = engine.shared.audition_tick();
+        assert!((0.0..960.0).contains(&at), "audition wrapped within the loop: {at}");
+        assert!((engine.shared.tick() - song_tick).abs() < 200.0, "song kept its place");
+        assert!(engine.shared.take_peak() > 0.001, "audition is audible");
+        // Playing the song ends the audition.
+        engine.send(Command::Play);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!engine.shared.auditioning.load(Ordering::Relaxed));
+        assert!(engine.shared.playing.load(Ordering::Relaxed));
         engine.send(Command::Stop);
+        // Note preview.
+        engine.send(Command::NoteOn { channel: 0, key: 64, velocity: 100 });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(engine.shared.take_peak() > 0.001, "preview note is audible");
+        engine.send(Command::NoteOff { channel: 0, key: 64 });
+        println!("audition tick after 0.7s: {at}");
     }
 }
 

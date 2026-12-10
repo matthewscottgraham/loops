@@ -12,7 +12,7 @@ import { barLines, barToTick, beatTicks, bpmAt, meterAtBar, snapToBar, snapToBea
 import type { Project } from "../model/types";
 import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
-import { setSnap, useView, zoomBy } from "../state/view";
+import { setSnap, useView, zoomBy, setFocus } from "../state/view";
 import { TrackLanes } from "./Clips";
 import { InlineEdit, parseMeter } from "./InlineEdit";
 
@@ -53,7 +53,7 @@ export function Timeline() {
   }, []);
 
   return (
-    <div className="timeline" ref={scrollRef}>
+    <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
       <div className="timeline-content" style={{ width: HEADER_W + width }}>
         <Grid bars={bars} k={k} ppq={ppq} />
 

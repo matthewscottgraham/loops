@@ -9,6 +9,7 @@ let playing = false;
 let tick = 0;
 let last = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
+let audition: { model: PlaybackModel; tick: number; last: number; timer: ReturnType<typeof setInterval> } | null = null;
 const listeners = new Set<(e: TransportEvent) => void>();
 
 function bpmAt(t: number) {
@@ -30,7 +31,31 @@ function step() {
     tick = 0;
     clearInterval(timer);
   }
-  listeners.forEach((l) => l({ playing, tick, peak: playing ? 0.3 + Math.random() * 0.3 : 0 }));
+  emit();
+}
+
+function emit() {
+  const active = playing || audition !== null;
+  listeners.forEach((l) =>
+    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0 }),
+  );
+}
+
+function auditionStep() {
+  if (!audition) return;
+  const now = performance.now();
+  const { model: m } = audition;
+  const len = m.loopRegion?.endTick ?? 1;
+  audition.tick = (audition.tick + ((now - audition.last) * (m.tempoMap[0]?.bpm ?? 120) * m.ppq) / 60000) % len;
+  audition.last = now;
+  emit();
+}
+
+function stopAudition() {
+  if (!audition) return;
+  clearInterval(audition.timer);
+  audition = null;
+  emit();
 }
 
 export const mockEngine = {
@@ -45,6 +70,7 @@ export const mockEngine = {
   ],
   play: async () => {
     if (playing) return;
+    stopAudition();
     playing = true;
     last = performance.now();
     timer = setInterval(step, 33);
@@ -52,11 +78,22 @@ export const mockEngine = {
   stop: async () => {
     playing = false;
     clearInterval(timer);
-    listeners.forEach((l) => l({ playing, tick, peak: 0 }));
+    emit();
   },
   seek: async (t: number) => {
     tick = t;
   },
+  auditionStart: async (m: PlaybackModel) => {
+    stopAudition();
+    playing = false;
+    clearInterval(timer);
+    audition = { model: m, tick: 0, last: performance.now(), timer: setInterval(auditionStep, 33) };
+  },
+  auditionUpdate: async (m: PlaybackModel) => {
+    if (audition) audition.model = m;
+  },
+  auditionStop: async () => stopAudition(),
+  previewNote: async (_channel: number, _key: number, _velocity: number, _on: boolean) => {},
   onTransport: async (cb: (e: TransportEvent) => void) => {
     listeners.add(cb);
     return () => listeners.delete(cb);

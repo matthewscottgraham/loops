@@ -14,6 +14,9 @@ use tauri::{Emitter, Manager, State};
 struct TransportEvent {
     playing: bool,
     tick: f64,
+    /// Looping a single clip (piano roll audition).
+    auditioning: bool,
+    audition_tick: f64,
     /// Peak output level (linear, 0-1+) since the previous event.
     peak: f32,
 }
@@ -36,6 +39,31 @@ fn set_mixer(engine: State<Engine>, mixer: MixerModel) {
 #[tauri::command]
 fn soundfont_presets(engine: State<Engine>) -> Vec<PresetInfo> {
     engine.presets.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn audition_start(engine: State<Engine>, model: PlaybackModel) {
+    engine.audition_start(&model);
+}
+
+#[tauri::command]
+fn audition_update(engine: State<Engine>, model: PlaybackModel) {
+    engine.audition_update(&model);
+}
+
+#[tauri::command]
+fn audition_stop(engine: State<Engine>) {
+    engine.send(Command::AuditionStop);
+}
+
+#[tauri::command]
+fn preview_note(engine: State<Engine>, channel: u8, key: u8, velocity: u8, on: bool) {
+    let (channel, key) = (channel.min(15), key.min(127));
+    engine.send(if on {
+        Command::NoteOn { channel, key, velocity: velocity.clamp(1, 127) }
+    } else {
+        Command::NoteOff { channel, key }
+    });
 }
 
 #[tauri::command]
@@ -130,19 +158,42 @@ pub fn run() {
             // (plus one final update when playback stops).
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let mut was_playing = false;
+                let mut was_active = false;
                 loop {
                     std::thread::sleep(Duration::from_millis(33));
                     let playing = shared.playing.load(std::sync::atomic::Ordering::Relaxed);
-                    if playing || was_playing {
-                        let _ = handle.emit("transport", TransportEvent { playing, tick: shared.tick(), peak: shared.take_peak() });
+                    let auditioning = shared.auditioning.load(std::sync::atomic::Ordering::Relaxed);
+                    let active = playing || auditioning;
+                    if active || was_active {
+                        let _ = handle.emit(
+                            "transport",
+                            TransportEvent {
+                                playing,
+                                tick: shared.tick(),
+                                auditioning,
+                                audition_tick: shared.audition_tick(),
+                                peak: shared.take_peak(),
+                            },
+                        );
                     }
-                    was_playing = playing;
+                    was_active = active;
                 }
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_status, set_playback_model, set_mixer, soundfont_presets, play, stop, seek])
+        .invoke_handler(tauri::generate_handler![
+            engine_status,
+            set_playback_model,
+            set_mixer,
+            soundfont_presets,
+            play,
+            stop,
+            seek,
+            audition_start,
+            audition_update,
+            audition_stop,
+            preview_note
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

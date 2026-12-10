@@ -109,6 +109,19 @@ impl Sequencer {
         std::mem::replace(&mut self.mix, mix)
     }
 
+    /// Re-send programs and mixer CCs, e.g. after another sequencer used the synth.
+    pub fn resync(&mut self, sink: &mut impl MidiSink) {
+        for (ch, prog) in self.song.channel_programs().iter().enumerate() {
+            if let Some(p) = prog {
+                sink.program_change(ch as u8, *p);
+            }
+        }
+        self.sent_volume = [None; NUM_CHANNELS];
+        self.sent_pan = [None; NUM_CHANNELS];
+        let mix = self.mix.clone();
+        self.set_mix(mix, sink);
+    }
+
     pub fn play(&mut self) {
         self.playing = true;
     }
@@ -318,6 +331,18 @@ mod tests {
         let mixer = MixerModel { master_volume: 1.0, tracks: vec![MIX, TrackMix { volume: 0.5, ..MIX }] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
         assert_eq!(log.0, vec!["cc 1 7 64"]);
+    }
+
+    #[test]
+    fn resync_resends_programs_and_ccs() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let mut m = model(vec![track(0, vec![])], None, 0);
+        m.tracks[0].program = 33;
+        load(&mut seq, &m, &mut log);
+        log.0.clear();
+        seq.resync(&mut log);
+        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64"]);
     }
 
     #[test]

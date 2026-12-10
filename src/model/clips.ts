@@ -177,7 +177,7 @@ export function makeUnique(p: Project, ids: string[]) {
     if (users < 2) continue;
     const src = p.patterns[c.patternId];
     const id = newId("pat");
-    p.patterns[id] = { ...src, id, name: `${src.name} (copy)`, notes: src.notes.map((n) => ({ ...n, id: newId("n") })) };
+    p.patterns[id] = { ...src, id, name: `${src.name} (copy)`, notes: src.notes.map((n) => ({ ...n })) };
     c.patternId = id;
   }
 }

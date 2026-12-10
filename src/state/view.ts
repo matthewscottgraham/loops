@@ -11,6 +11,8 @@ interface ViewState {
   selectedClipIds: string[];
   snap: SnapMode;
   mixerOpen: boolean;
+  /** Which editor keyboard commands (delete, copy, select all…) act on. */
+  focus: "timeline" | "roll";
 }
 
 export const useView = create<ViewState>()(() => ({
@@ -19,7 +21,12 @@ export const useView = create<ViewState>()(() => ({
   selectedClipIds: [],
   snap: "bar",
   mixerOpen: false,
+  focus: "timeline",
 }));
+
+export const setFocus = (focus: ViewState["focus"]) => {
+  if (useView.getState().focus !== focus) useView.setState({ focus });
+};
 
 export function zoomBy(factor: number) {
   useView.setState((s) => ({

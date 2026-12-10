@@ -60,6 +60,9 @@ export type EngineStatus =
 export interface TransportEvent {
   playing: boolean;
   tick: number;
+  /** Looping a single clip for the piano roll (the song is stopped meanwhile). */
+  auditioning: boolean;
+  auditionTick: number;
   /** Peak output level (linear) since the previous event. */
   peak: number;
 }
