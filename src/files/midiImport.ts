@@ -2,19 +2,15 @@
 // uses several) becomes a project track with one long clip, which the
 // extract-loop tool can then cut loops from.
 
-import { MAX_MELODIC_TRACKS, TRACK_COLORS } from "../model/actions";
 import { DRUM_CHANNEL } from "../model/compile";
 import { GM_PROGRAMS } from "../model/gm";
 import { barTicksFor, barToTick, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "../model/time";
-import { PPQ, newId, type MeterChange, type Note, type Project, type TempoChange, type Track } from "../model/types";
-import { emptyProject } from "./projectFile";
+import { PPQ, type MeterChange, type Note, type Project, type TempoChange } from "../model/types";
+
+export type { ImportResult };
+import { buildImportedProject, panFrom7bit, type ImportedTrack, type ImportResult } from "./importCommon";
 import { readMidi, type MidiEvent } from "./smf";
 
-export interface ImportResult {
-  project: Project;
-  /** Things that couldn't be brought over, for telling the user. */
-  warnings: string[];
-}
 
 const VALID_DENS = [1, 2, 4, 8, 16, 32];
 
@@ -82,7 +78,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
         case "controller": {
           const g = group(e.channel);
           if (e.controller === 7 && g.volume === null) g.volume = e.value / 127;
-          if (e.controller === 10 && g.pan === null) g.pan = Math.max(-1, Math.min(1, (e.value - 64) / (e.value < 64 ? 64 : 63)));
+          if (e.controller === 10 && g.pan === null) g.pan = panFrom7bit(e.value);
           break;
         }
       }
@@ -96,63 +92,23 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
     }
   });
 
-  let used = [...groups.values()].filter((g) => g.notes.length > 0);
+  const used = [...groups.values()].filter((g) => g.notes.length > 0);
   // Name tracks split from one source track by channel.
   const perTrack = new Map<number, number>();
   for (const g of used) perTrack.set(g.trackIndex, (perTrack.get(g.trackIndex) ?? 0) + 1);
-  const melodic = used.filter((g) => g.channel !== DRUM_CHANNEL);
-  if (melodic.length > MAX_MELODIC_TRACKS) {
-    const dropped = melodic.slice(MAX_MELODIC_TRACKS);
-    warnings.push(
-      `Only ${MAX_MELODIC_TRACKS} instrument tracks fit; ${dropped.length} track${dropped.length > 1 ? "s were" : " was"} left out (${dropped.map((g) => g.name || `channel ${g.channel + 1}`).join(", ")}).`,
-    );
-    const drop = new Set(dropped);
-    used = used.filter((g) => !drop.has(g));
-  }
-
-  const project = emptyProject(name);
-  project.tempoMap = tempoMap;
-  project.meterMap = meterMap;
+  let key: Project["key"] = null;
   if (keyEvent?.type === "keySignature") {
     const major = (((keyEvent.sharps * 7) % 12) + 12) % 12;
-    project.key = keyEvent.minor ? { root: (major + 9) % 12, scale: "minor" } : { root: major, scale: "major" };
+    key = keyEvent.minor ? { root: (major + 9) % 12, scale: "minor" } : { root: major, scale: "major" };
   }
-
-  const lastEnd = used.reduce((m, g) => Math.max(m, ...g.notes.map((n) => n.startTick + n.durationTicks)), 0);
-  const endTick = lastEnd > 0 ? barToTick(PPQ, meterMap, tickToBar(PPQ, meterMap, lastEnd - 1) + 1) : 0;
-
-  const names = new Set<string>();
-  used.forEach((g, i) => {
+  const tracks: ImportedTrack[] = used.map((g) => {
     const isDrum = g.channel === DRUM_CHANNEL;
-    let base = g.name || (isDrum ? "Drums" : GM_PROGRAMS[g.program ?? 0]);
-    if ((perTrack.get(g.trackIndex) ?? 0) > 1 && g.name) base = `${g.name} (ch ${g.channel + 1})`;
-    let trackName = base.slice(0, 40);
-    for (let n = 2; names.has(trackName); n++) trackName = `${base.slice(0, 36)} ${n}`;
-    names.add(trackName);
-    const track: Track = {
-      id: newId("trk"),
-      name: trackName,
-      color: TRACK_COLORS[i % TRACK_COLORS.length],
-      program: g.program ?? 0,
-      isDrum,
-      volume: g.volume ?? 0.8,
-      pan: g.pan ?? 0,
-      mute: false,
-      solo: false,
-    };
-    project.tracks.push(track);
-    const patId = newId("pat");
-    project.patterns[patId] = {
-      id: patId,
-      name: trackName,
-      lengthTicks: endTick,
-      notes: g.notes.sort((a, b) => a.startTick - b.startTick || a.pitch - b.pitch).map((n) => ({ ...n, id: newId("n") })),
-    };
-    project.clips.push({ id: newId("clip"), trackId: track.id, patternId: patId, startTick: 0, lengthTicks: endTick, offsetTicks: 0 });
+    let trackName = g.name || (isDrum ? "Drums" : GM_PROGRAMS[g.program ?? 0]);
+    if ((perTrack.get(g.trackIndex) ?? 0) > 1 && g.name) trackName = `${g.name} (ch ${g.channel + 1})`;
+    if (!g.name && !isDrum && g.program === null) trackName = `Channel ${g.channel + 1}`;
+    return { name: trackName, isDrum, program: g.program ?? 0, volume: g.volume ?? 0.8, pan: g.pan ?? 0, notes: g.notes };
   });
-
-  if (!used.length) warnings.push("The file has no notes.");
-  return { project, warnings };
+  return buildImportedProject({ name, tempoMap, meterMap, key }, tracks, warnings);
 }
 
 function conductorTempo(events: MidiEvent[], t: (tick: number) => number): TempoChange[] {

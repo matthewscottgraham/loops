@@ -104,7 +104,7 @@ Clip    { id, trackId, patternId, startTick: number,
 **MIDI export:** type 1 file. Track 0 holds the conductor (tempo, time signatures, track names). Then one track per project track, with program, CC7/CC10 from the mixer and the flattened notes. Muted tracks are excluded, and solo is respected (matches what you hear).
 
 **TuxGuitar `.tg` import:** parse the binary format, then walk measures → beats → voices → notes. A note's pitch is the string's tuning plus the fret. Tied notes merge into the previous note. Measure headers supply tempo and time-signature changes. Each TG track becomes a project track with its program, and the percussion flag maps to `isDrum`. Effects are ignored.
-> Sample files are in `sampleTGs/` (from 2008–09). All five have the header string `TuxGuitar File Format - 1.0`, the legacy binary format. The parser targets that version first, using TuxGuitar's Java source (`TGInputStream`) as the spec. Newer `.tg` versions can be added later if needed.
+> Sample files are in `sampleTGs/` (from 2008–09). All five have the header string `TuxGuitar File Format - 1.0`, the legacy binary format. The parser targets that version, using TuxGuitar's own 1.0 reader as the spec (`TuxGuitar-compat/.../io/tg/v10/TGSongReaderImpl.java`, still shipped in TuxGuitar 1.6.x). Newer `.tg` versions can be added later if needed.
 
 **Project file (`.17t`):** the `Project` JSON above, versioned so later versions can migrate older files.
 

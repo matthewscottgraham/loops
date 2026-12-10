@@ -4,7 +4,10 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { exportMidi } from "../files/midiExport";
+import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
+import { importTuxGuitar } from "../files/tgImport";
+import type { FileKind } from "../files/io";
 import { askUnsaved, exitApp, openFile, saveFile, setDocument, showMessage } from "../files/io";
 import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
 import { addTrack } from "../model/actions";
@@ -94,6 +97,24 @@ function newProjectContent(): Project {
   });
 }
 
+/** Import a song file as a new, unsaved project. */
+const importSong = (kind: FileKind, what: string, parse: (bytes: Uint8Array, name: string) => ImportResult) =>
+  exclusive(async () => {
+    if (!(await settleUnsaved(`import ${what}`))) return;
+    const f = await openFile(kind);
+    if (!f) return;
+    let result: ImportResult;
+    try {
+      result = parse(f.bytes, f.name);
+    } catch (e) {
+      await showMessage(`Couldn't import ${what}`, e instanceof Error ? e.message : String(e), true);
+      return;
+    }
+    await replaceProject(result.project, null);
+    useDocument.setState({ saved: emptyProject() });
+    if (result.warnings.length) await showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
+  });
+
 export const fileCommands = {
   newProject: () =>
     exclusive(async () => {
@@ -112,23 +133,8 @@ export const fileCommands = {
   save: () => exclusive(async () => void (await saveTo(useDocument.getState().path))),
   saveAs: () => exclusive(async () => void (await saveTo(null))),
 
-  importMidi: () =>
-    exclusive(async () => {
-      if (!(await settleUnsaved("import a MIDI file"))) return;
-      const f = await openFile("midi");
-      if (!f) return;
-      let result;
-      try {
-        result = importMidi(f.bytes, f.name);
-      } catch (e) {
-        await showMessage("Couldn't import this MIDI file", e instanceof Error ? e.message : String(e), true);
-        return;
-      }
-      // An import is a new, unsaved project.
-      await replaceProject(result.project, null);
-      useDocument.setState({ saved: emptyProject() });
-      if (result.warnings.length) await showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
-    }),
+  importMidi: () => importSong("midi", "a MIDI file", importMidi),
+  importTuxGuitar: () => importSong("tuxguitar", "a TuxGuitar file", importTuxGuitar),
 
   exportMidi: () =>
     exclusive(async () => {

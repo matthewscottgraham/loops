@@ -57,6 +57,8 @@ function runCommand(id: string) {
       return fileCommands.saveAs();
     case "import-midi":
       return fileCommands.importMidi();
+    case "import-tuxguitar":
+      return fileCommands.importTuxGuitar();
     case "export-midi":
       return fileCommands.exportMidi();
     case "quit":
@@ -131,7 +133,7 @@ const META_COMMANDS: Record<string, string> = {
   s: "save",
   i: "import-midi",
 };
-const SHIFT_META_COMMANDS: Record<string, string> = { z: "redo", s: "save-as", e: "export-midi" };
+const SHIFT_META_COMMANDS: Record<string, string> = { z: "redo", s: "save-as", e: "export-midi", i: "import-tuxguitar" };
 
 export default function App() {
   const mixerOpen = useView((s) => s.mixerOpen);
