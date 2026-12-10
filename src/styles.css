@@ -303,3 +303,29 @@ input[type="range"] { width: 80px; accent-color: var(--accent); }
 .shortcut-sections dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line-soft); }
 .shortcut-sections dt { color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .shortcut-sections dd { margin: 0; }
+
+/* Chord tool (under the piano roll toolbar) */
+.chord-tool {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+  font-size: 12px;
+}
+.chord-tool .spacer { flex: 1; }
+.chord-tool label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.chord-tool select { font: inherit; font-size: 12px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 1px 2px; }
+.chord-tool button { padding: 2px 8px; }
+.chord-tool button.small { padding: 2px 7px; }
+.chord-tool button.on { background: var(--accent); color: #10262a; border-color: var(--accent); }
+.chord-tool button.primary { background: var(--accent); color: #10262a; border-color: var(--accent); font-weight: 600; }
+.chord-tool .segmented { display: inline-flex; }
+.chord-tool .segmented button { border-radius: 0; }
+.chord-tool .segmented button:first-child { border-radius: 4px 0 0 4px; }
+.chord-tool .segmented button:last-child { border-radius: 0 4px 4px 0; border-left: none; }
+.chord-tool .degrees { display: inline-flex; align-items: center; gap: 3px; }
+.chord-tool .degrees button { min-width: 34px; padding: 2px 5px; font-family: Georgia, "Times New Roman", serif; }
+.chord-tool .chord-notes { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 90px; }

@@ -16,6 +16,7 @@ import {
   type NoteClipboard,
   type RollGrid,
 } from "../model/notes";
+import type { ArpPattern, ChordNote } from "../model/chords";
 import type { Key } from "../model/scales";
 import { newId, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
@@ -43,7 +44,28 @@ interface RollState {
   /** Paste position, in pattern ticks (set by clicking the roll's ruler or grid). */
   insertTick: number;
   height: number;
+  /** The Chord panel under the toolbar, and its settings (kept between uses). */
+  chordOpen: boolean;
+  chord: ChordSettings;
 }
+
+export interface ChordSettings {
+  mode: "chord" | "arp";
+  root: number;
+  typeId: string;
+  octave: number;
+  inversion: number;
+  /** Use seventh chords for the key's degree buttons. */
+  sevenths: boolean;
+  /** Length of what's added, in beats of the current time signature (or bars when negative). */
+  length: ChordLength;
+  pattern: ArpPattern;
+  rate: RollGrid;
+  range: number;
+}
+
+export const CHORD_LENGTHS = { beat: "1 beat", "2beats": "2 beats", bar: "1 bar", "2bars": "2 bars", "4bars": "4 bars" } as const;
+export type ChordLength = keyof typeof CHORD_LENGTHS;
 
 export const useRoll = create<RollState>()(() => ({
   clipId: null,
@@ -57,7 +79,12 @@ export const useRoll = create<RollState>()(() => ({
   velocity: 100,
   insertTick: 0,
   height: 340,
+  chordOpen: false,
+  chord: { mode: "chord", root: 0, typeId: "maj", octave: 4, inversion: 0, sevenths: false, length: "bar", pattern: "up", rate: "1/16", range: 1 },
 }));
+
+export const toggleChordTool = () => set((s) => ({ chordOpen: !s.chordOpen }));
+export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
 
 const set = useRoll.setState;
 const get = useRoll.getState;
@@ -204,6 +231,20 @@ export const noteEdits = {
     const t = rollTarget();
     if (!t) return;
     useProject.getState().edit("Make unique", (d) => makeUnique(d, [t.clip.id]));
+  },
+
+  /**
+   * Add chord or arpeggio notes at the insert marker, select them, and move the
+   * marker past them (back to the start once it reaches the end of the loop).
+   */
+  insertChord(notes: ChordNote[], lengthTicks: number, label: string) {
+    const t = rollTarget();
+    if (!notes.length || !t) return;
+    const created = freshIds(notes.length);
+    const at = get().insertTick;
+    editPattern(label, (d, pid) => void pasteNotes(d, pid, { notes }, at, created));
+    const next = at + Math.round(lengthTicks);
+    set({ selectedNoteIds: created, insertTick: next >= t.pattern.lengthTicks ? 0 : next });
   },
 
   setKey(key: Key | null) {

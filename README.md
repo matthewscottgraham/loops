@@ -76,6 +76,7 @@ Piano roll (double-click a clip, or select it and press E):
 | Copy / paste | ⌘C / ⌘V; pastes at the dashed marker (click the ruler or grid to move it) |
 | Loop length | Length − / + or click to type bars; or drag the marker in the ruler |
 | Key and scale | Highlights the scale; "Snap to scale" keeps new and moved notes in key |
+| Chords and arpeggios | ♫ Chord opens a panel: pick a root and chord type (or one of the key's chords, I–VII, with an optional 7th), octave and inversion, and how long it lasts. Arpeggio adds a pattern (up, down, up and down…), a rate and a range in octaves. ▶ previews it; Add places it at the dashed marker, which then moves on (back to the start at the end of the loop), so you can add a progression chord by chord |
 | Audition | Loops just this clip from its start at its tempo; Space stops it |
 | Zoom | ⌘-scroll (time), ⌥-scroll (row height) |
 

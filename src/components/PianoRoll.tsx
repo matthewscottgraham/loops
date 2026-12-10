@@ -32,6 +32,7 @@ import {
   selectNotes,
   setGrid,
   setRollHeight,
+  toggleChordTool,
   toggleDrawMode,
   toggleScaleSnap,
   useRoll,
@@ -41,6 +42,7 @@ import {
 } from "../state/roll";
 import { auditionDisplayTick, toggleAudition, useTransport } from "../state/transport";
 import { setFocus } from "../state/view";
+import { ChordTool } from "./ChordTool";
 import { InlineEdit } from "./InlineEdit";
 
 const RULER_H = 22;
@@ -53,6 +55,7 @@ export function PianoRoll() {
   const height = useRoll((s) => s.height);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
+  const chordOpen = useRoll((s) => s.chordOpen);
 
   useEffect(() => {
     if (clipId && !target) closeRoll();
@@ -73,6 +76,7 @@ export function PianoRoll() {
     >
       <ResizeHandle />
       <RollToolbar target={target} />
+      {chordOpen && !target.track.isDrum && <ChordTool target={target} />}
       <RollEditor target={target} />
     </div>
   );
@@ -102,6 +106,7 @@ function RollToolbar({ target }: { target: RollTarget }) {
   const grid = useRoll((s) => s.grid);
   const drawMode = useRoll((s) => s.drawMode);
   const scaleSnap = useRoll((s) => s.scaleSnap);
+  const chordOpen = useRoll((s) => s.chordOpen);
   const auditioning = useTransport((s) => s.auditionClipId === clip.id);
   const ready = useTransport((s) => s.status.state === "ready");
   const [renaming, setRenaming] = useState(false);
@@ -153,6 +158,11 @@ function RollToolbar({ target }: { target: RollTarget }) {
       )}
 
       <span className="roll-group">
+        {!track.isDrum && (
+          <button className={chordOpen ? "on" : ""} onClick={toggleChordTool} title="Add a chord or an arpeggio at the dashed marker">
+            ♫ Chord
+          </button>
+        )}
         <button className={drawMode ? "on" : ""} onClick={toggleDrawMode} title="Draw mode (B): click empty space to add notes. Otherwise double-click adds and drag selects">
           ✎ Draw
         </button>
