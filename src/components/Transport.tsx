@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { setMasterVolume, setMeterAt, setTempoAt, toggleLoop } from "../model/actions";
 import { bpmAt, formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
 import { useProject } from "../state/project";
@@ -50,6 +50,13 @@ export function Transport() {
           onCommit={(v) => edit("Change tempo", (d) => setTempoAt(d, cursorTick, v))}
           title="Tempo at the cursor"
         />
+        <TapTempo onTempo={(v) => edit("Tap tempo", (d) => setTempoAt(d, cursorTick, v), { coalesceKey: "tap" })} />
+        <button className="ghost small" onClick={() => edit("Halve tempo", (d) => setTempoAt(d, cursorTick, bpm / 2))} title="Halve the tempo at the cursor">
+          ½
+        </button>
+        <button className="ghost small" onClick={() => edit("Double tempo", (d) => setTempoAt(d, cursorTick, bpm * 2))} title="Double the tempo at the cursor">
+          2×
+        </button>
         <NumberField
           label="Sig"
           value={pos.meter}
@@ -93,6 +100,36 @@ export function Transport() {
         {status.state === "error" && `Audio error: ${status.message}`}
       </span>
     </header>
+  );
+}
+
+/** Tap along to set the tempo: the average of the last few taps (a pause of 2 seconds starts over). */
+function TapTempo({ onTempo }: { onTempo: (bpm: number) => void }) {
+  const taps = useRef<number[]>([]);
+  const [count, setCount] = useState(0);
+  const tap = () => {
+    const now = performance.now();
+    const last = taps.current[taps.current.length - 1];
+    if (last === undefined || now - last > 2000) taps.current = [];
+    taps.current = [...taps.current, now].slice(-6);
+    setCount(taps.current.length);
+    if (taps.current.length < 2) return;
+    const span = taps.current[taps.current.length - 1] - taps.current[0];
+    const bpm = (60000 * (taps.current.length - 1)) / span;
+    onTempo(Math.round(bpm * 10) / 10);
+  };
+  return (
+    <button
+      className="small tap"
+      onPointerDown={(e) => {
+        // Taps count on press, not release, so they land on the beat.
+        e.preventDefault();
+        tap();
+      }}
+      title={count === 1 ? "Keep tapping…" : "Tap along to set the tempo at the cursor"}
+    >
+      Tap
+    </button>
   );
 }
 

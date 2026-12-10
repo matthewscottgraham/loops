@@ -43,6 +43,8 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with live volume, pan, mute and solo, clip editing on the timeline, a piano roll with audition, and files: `.loops` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
 
+Since then: per-track reverb and chorus, exporting one loop or the loop region as MIDI, Open Recent and crash recovery, song sections, a Loops panel, tap tempo, swing, humanize and strum, moving notes by scale steps, other tracks shown in the piano roll, and a drum step grid.
+
 Press ⌘/ (or ?) in the app for the full list of keyboard shortcuts.
 
 Timeline editing:
@@ -60,6 +62,10 @@ Timeline editing:
 | Make unique | ⌘U |
 | Copy / cut / paste | ⌘C / ⌘X / ⌘V (pastes at the playhead on the selected track), or right-click → Paste here |
 | Delete | ⌫ |
+| Sections | Double-click the Sections lane to mark one (Intro, Verse…). Click a section for: loop it, select its clips, rename, duplicate (inserts a linked copy of its bars and moves the rest of the song later), remove the marker, or delete it with its bars |
+| Loops panel | The Loops button above the track headers. Lists every loop: drag one onto a track to place a linked copy; click to select its clips; double-click to edit; right-click to rename or delete |
+| Effects | FX on a track header: reverb and chorus sends (drum tracks share one channel, so the highest setting wins) |
+| Tempo | Type it, tap it (Tap), or halve / double it (½, 2×); all change the tempo in effect at the cursor |
 
 Clips on a track never overlap: anything a placed clip lands on is trimmed, split or removed.
 
@@ -74,7 +80,11 @@ Piano roll (double-click a clip, or select it and press E):
 | Resize | Drag either end of a note |
 | Delete | ⌫, double-click a note, or right-click (right-drag erases a run) |
 | Transpose / nudge | ↑ ↓ (⇧ for an octave), ← → by one grid step |
-| Quantize | Q (starts), ⇧Q (starts and lengths), or the Quantize card; all notes when none are selected |
+| Quantize | Q (starts), ⇧Q (starts and lengths), or the Quantize card; all notes when none are selected. The card's Swing slider pushes every second grid step late (50% straight, about 67% a triplet shuffle) |
+| Groove | The Groove card: Humanize nudges timing and velocity by up to the amounts set; Strum spreads chords up or down |
+| Scale steps | ⌥↑ ⌥↓ move selected notes by a step of the key's scale (needs a key) |
+| Other tracks | Shown faintly behind the notes for reference (the Other tracks checkbox); drum loops show other drum tracks |
+| Drum steps | Drum loops open in a step grid (Steps / Notes switch): click or drag to set steps, ⇧-click for accent / soft, + Add a sound… for more rows. Steps follow the Grid setting |
 | Velocity | Drag in the velocity lane (affects only selected notes, if any) |
 | Copy / paste | ⌘C / ⌘V; pastes at the dashed marker (click the ruler or grid to move it) |
 | Loop length | Length − / + or click to type bars; or drag the marker in the ruler |
@@ -91,9 +101,13 @@ Files (File menu):
 | Command | Shortcut | Notes |
 |---|---|---|
 | New / Open… / Save / Save As… | ⌘N / ⌘O / ⌘S / ⇧⌘S | Projects are `.loops` files (JSON); older `.17t` projects still open. Closing or quitting with unsaved changes asks first |
+| Open Recent | | The last 10 projects opened or saved |
+| Crash recovery | | While there are unsaved changes, a copy is kept in the app's data folder (a couple of seconds after each edit). If Loops quits unexpectedly, it offers the copy next time |
 | Import MIDI… | ⌘I | Opens as a new project: one track and one long clip per source track (split by channel). Drums on channel 10 become drum tracks |
 | Import TuxGuitar… | ⇧⌘I | `.tg` files in TuxGuitar File Formats 0.9, 1.0 and 1.1. Notes, ties, tempo, time signatures, instruments, volume, pan, mute/solo. Effects (bends, slides…) are left out, and repeats appear once as written |
 | Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
+| Export Selected Loop as MIDI… | | One pass of the loop in the editor (or the selected clip), on its instrument, at the tempo where the clip starts, ending exactly at the loop's end. Also on a clip's right-click menu |
+| Export Loop Region as MIDI… | | Just the bars in the loop region, starting at 0, with the tempo and time signature in force there |
 | Extract loop | ⌘E | Mark bars with the loop strip, select clips (or a track), then ⌘E: that stretch becomes a loop of its own. Drag its edge to repeat it |
 
 Opening from Finder: `.loops` (and older `.17t`) projects open in the app when double-clicked. MIDI and `.tg` files can be opened with it (Open With, or drop them on the Dock icon) and are imported.

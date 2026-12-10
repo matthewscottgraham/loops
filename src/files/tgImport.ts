@@ -44,6 +44,8 @@ export function tgToProject(song: TgSong, name: string): ImportResult {
     program: tr.channel === PERCUSSION_CHANNEL ? 0 : Math.max(0, Math.min(127, tr.program)),
     volume: Math.max(0, Math.min(127, tr.volume)) / 127,
     pan: panFrom7bit(Math.max(0, Math.min(127, tr.balance))),
+    reverb: Math.max(0, Math.min(127, tr.reverb)) / 127,
+    chorus: Math.max(0, Math.min(127, tr.chorus)) / 127,
     mute: tr.mute,
     solo: tr.solo,
     notes: trackNotes(tr, t),

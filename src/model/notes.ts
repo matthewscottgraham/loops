@@ -144,14 +144,29 @@ export function setVelocities(p: Project, patternId: string, values: Record<stri
   }
 }
 
-/** Snap note starts (and optionally lengths) to `grid` ticks from the pattern start. */
-export function quantizeNotes(p: Project, patternId: string, ids: string[], grid: number, opts: { lengths?: boolean } = {}) {
+/**
+ * Where a quantized start lands with swing: every second grid step is pushed
+ * late. `swing` is the share of a pair of steps the first one takes: 0.5 is
+ * straight, about 0.67 a triplet shuffle, 0.75 dotted.
+ */
+export function swungTick(tick: number, grid: number, swing: number): number {
+  const step = Math.round(tick / grid);
+  const s = Math.min(0.75, Math.max(0.5, swing));
+  return step * grid + (step % 2 === 1 ? Math.round((2 * s - 1) * grid) : 0);
+}
+
+/**
+ * Snap note starts (and optionally lengths) to `grid` ticks from the pattern
+ * start. `swing` (0.5 = straight … 0.75) pushes every second grid step late.
+ */
+export function quantizeNotes(p: Project, patternId: string, ids: string[], grid: number, opts: { lengths?: boolean; swing?: number } = {}) {
   if (grid <= 1) return;
   const pat = pattern(p, patternId);
   const notes = selected(pat, ids);
+  const swing = opts.swing ?? 0.5;
   for (const n of notes) {
     const end = noteEnd(n);
-    n.startTick = Math.round(n.startTick / grid) * grid;
+    n.startTick = swing > 0.5 ? swungTick(n.startTick, grid, swing) : Math.round(n.startTick / grid) * grid;
     n.durationTicks = opts.lengths ? Math.max(grid, Math.round(n.durationTicks / grid) * grid) : Math.max(MIN_NOTE_TICKS, end - n.startTick);
   }
   resolveNoteOverlaps(pat, ids);

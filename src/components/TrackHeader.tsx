@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { canAddMelodic, TRACK_COLORS } from "../model/actions";
 import { formatDb, formatPan } from "../model/gm";
-import type { Track } from "../model/types";
+import { DEFAULT_REVERB, type Track } from "../model/types";
 import { useProject } from "../state/project";
 import { DEFAULT_VOLUME, INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectTrack, useView } from "../state/view";
@@ -11,7 +11,7 @@ import { CaretIcon, MoreIcon } from "./Icons";
 import { Menu, Popover, type MenuItem } from "./Popover";
 import { levelFill, panFill } from "./rangeFill";
 
-type Open = { kind: "menu" | "instrument"; at: { x: number; y: number } } | null;
+type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number } } | null;
 
 export function TrackHeader({ track, index, count }: { track: Track; index: number; count: number }) {
   const selected = useView((s) => s.selectedTrackId === track.id);
@@ -20,7 +20,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
 
-  const openAt = (kind: "menu" | "instrument", e: React.MouseEvent) => {
+  const openAt = (kind: "menu" | "instrument" | "fx", e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -67,6 +67,13 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         <button className={`ms solo ${track.solo ? "on" : ""}`} onClick={() => trackEdits.toggleSolo(track)} title="Solo">
           S
         </button>
+        <button
+          className={`ms fx ${fxChanged(track) ? "on" : ""}`}
+          onClick={(e) => openAt("fx", e)}
+          title={`Effects: reverb ${pct(track.reverb)}, chorus ${pct(track.chorus)}`}
+        >
+          FX
+        </button>
         <input
           type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
           style={levelFill(track.volume)}
@@ -90,11 +97,45 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           <InstrumentPicker track={track} onPick={(p) => trackEdits.setProgram(track, p)} onClose={close} />
         </Popover>
       )}
+      {open?.kind === "fx" && (
+        <Popover at={open.at} onClose={close}>
+          <FxPanel track={track} />
+        </Popover>
+      )}
       {open?.kind === "menu" && (
         <Popover at={open.at} onClose={close}>
           <TrackMenu track={track} index={index} count={count} onClose={close} onRename={() => setRenaming(true)} />
         </Popover>
       )}
+    </div>
+  );
+}
+
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+const fxChanged = (t: Track) => t.chorus > 0.005 || Math.abs(t.reverb - DEFAULT_REVERB) > 0.02;
+
+/** Reverb and chorus sends for a track (shared by all drum tracks: the largest wins). */
+function FxPanel({ track: initial }: { track: Track }) {
+  // Follow the live track so the sliders update as they're dragged.
+  const track = useProject((s) => s.project.tracks.find((t) => t.id === initial.id)) ?? initial;
+  const row = (label: string, value: number, set: (v: number) => void, reset: number) => (
+    <label className="fx-row">
+      <span className="fx-label">{label}</span>
+      <input
+        type="range" min={0} max={1} step={0.01} value={value}
+        style={levelFill(value)}
+        title="Double-click to reset"
+        onChange={(e) => set(Number(e.target.value))}
+        onDoubleClick={() => set(reset)}
+      />
+      <span className="fx-value">{pct(value)}</span>
+    </label>
+  );
+  return (
+    <div className="fx-panel">
+      {row("Reverb", track.reverb, (v) => trackEdits.reverb(track, v), DEFAULT_REVERB)}
+      {row("Chorus", track.chorus, (v) => trackEdits.chorus(track, v), 0)}
+      {track.isDrum && <p className="fx-note">Drum tracks share one channel, so they share these: the highest setting wins.</p>}
     </div>
   );
 }

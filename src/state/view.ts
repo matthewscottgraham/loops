@@ -11,6 +11,8 @@ interface ViewState {
   selectedClipIds: string[];
   snap: SnapMode;
   shortcutsOpen: boolean;
+  /** The Loops panel beside the timeline. */
+  loopsPanel: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
   focus: "timeline" | "roll";
 }
@@ -21,6 +23,7 @@ export const useView = create<ViewState>()(() => ({
   selectedClipIds: [],
   snap: "bar",
   shortcutsOpen: false,
+  loopsPanel: false,
   focus: "timeline",
 }));
 
@@ -36,6 +39,8 @@ export function zoomBy(factor: number) {
     pxPerQuarter: Math.min(MAX_PX_PER_QUARTER, Math.max(MIN_PX_PER_QUARTER, s.pxPerQuarter * factor)),
   }));
 }
+
+export const toggleLoopsPanel = () => useView.setState((s) => ({ loopsPanel: !s.loopsPanel }));
 
 export const selectTrack = (id: string | null) => useView.setState({ selectedTrackId: id });
 export const setSnap = (snap: SnapMode) => useView.setState({ snap });

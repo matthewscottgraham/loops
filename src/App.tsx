@@ -35,6 +35,7 @@ const editor = () =>
 
 /** Commands that come from the native menu (or ⌘-keys in the browser preview). */
 function runCommand(id: string) {
+  if (id.startsWith("recent:")) return fileCommands.openRecent(Number(id.slice(7)));
   switch (id) {
     case "undo":
       return useProject.getState().undo();
@@ -62,12 +63,18 @@ function runCommand(id: string) {
       return fileCommands.importTuxGuitar();
     case "export-midi":
       return fileCommands.exportMidi();
+    case "export-loop":
+      return fileCommands.exportLoop();
+    case "export-region":
+      return fileCommands.exportRegion();
     case "choose-soundfont":
       return soundfontCommands.choose();
     case "bundled-soundfont":
       return soundfontCommands.useBundled();
     case "shortcuts":
       return toggleShortcuts();
+    case "clear-recent":
+      return fileCommands.clearRecent();
     case "open-pending":
       return fileCommands.openPending();
     case "quit":
@@ -171,7 +178,11 @@ export default function App() {
         }
         return;
       }
-      if (e.altKey) return;
+      if (e.altKey) {
+        // ⌥↑ / ⌥↓ in the piano roll: move by steps of the key's scale.
+        if (rollFocused() && (e.code === "ArrowUp" || e.code === "ArrowDown") && noteEdits.scaleStep(e.code === "ArrowUp" ? 1 : -1)) e.preventDefault();
+        return;
+      }
       if (e.key === "?") {
         toggleShortcuts();
         return;

@@ -4,7 +4,7 @@ import { extractLoop } from "../model/clips";
 import { compileProject } from "../model/compile";
 import { createDemoProject } from "../model/demoProject";
 import { PPQ, type Project } from "../model/types";
-import { exportMidi } from "./midiExport";
+import { exportLoopMidi, exportMidi } from "./midiExport";
 import { importMidi } from "./midiImport";
 import { parseProject, ProjectFileError, serializeProject } from "./projectFile";
 import { readMidi, writeMidi, type MidiEvent } from "./smf";
@@ -145,6 +145,55 @@ describe("MIDI export and import", () => {
     const { project, warnings } = importMidi(writeMidi({ format: 1, ppq: 96, tracks }), "Big");
     expect(project.tracks).toHaveLength(15);
     expect(warnings[0]).toMatch(/2 tracks were left out \(T15, T16\)/);
+  });
+});
+
+describe("exporting part of a song", () => {
+  it("exports the loop region starting at zero, with the tempo and meter in force there", () => {
+    const p = produce(createDemoProject(), (d) => {
+      d.tempoMap.push({ tick: BAR * 2, bpm: 90 }, { tick: BAR * 5, bpm: 140 });
+      d.meterMap.push({ bar: 6, num: 3, den: 4 });
+    });
+    const range = { startTick: BAR * 4, endTick: BAR * 7 };
+    const { project: back } = importMidi(exportMidi(p, range), "Region");
+    expect(back.tempoMap).toEqual([{ tick: 0, bpm: 90 }, { tick: BAR, bpm: 140 }]);
+    expect(back.meterMap).toEqual([{ bar: 0, num: 4, den: 4 }, { bar: 2, num: 3, den: 4 }]);
+    // Same notes as the song inside the range, shifted to zero and cut at its end.
+    const expected = heard(p).map((t) => ({
+      ...t,
+      notes: compileProject(p).tracks[p.tracks.findIndex((x) => x.name === t.name)].notes
+        .filter((n) => n.tick >= range.startTick && n.tick < range.endTick)
+        .sort((a, b) => a.tick - b.tick || a.pitch - b.pitch)
+        .map((n) => `${n.pitch}@${n.tick - range.startTick}+${Math.min(n.duration, range.endTick - n.tick)}`),
+    }));
+    expect(heard(back)).toEqual(expected);
+  });
+
+  it("exports one pass of a loop on its own", () => {
+    const p = produce(createDemoProject(), (d) => void d.tempoMap.push({ tick: BAR * 4, bpm: 128 }));
+    const lead = p.clips[4]; // the melody, starting at bar 5
+    const bytes = exportLoopMidi(p, lead.id)!;
+    const { project: back } = importMidi(bytes, "Melody");
+    expect(back.tracks.map((t) => t.name)).toEqual(["Lead"]);
+    expect(back.tempoMap).toEqual([{ tick: 0, bpm: 128 }]);
+    const pat = p.patterns[lead.patternId];
+    expect(back.patterns[back.clips[0].patternId].notes.map((n) => [n.pitch, n.startTick])).toEqual(
+      pat.notes.map((n) => [n.pitch, n.startTick]),
+    );
+    // The file ends exactly at the loop's end.
+    const f = readMidi(bytes);
+    expect(f.tracks[1].at(-1)).toMatchObject({ type: "endOfTrack", tick: pat.lengthTicks });
+    expect(exportLoopMidi(p, "nope")).toBeNull();
+  });
+
+  it("keeps reverb and chorus sends", () => {
+    const p = produce(createDemoProject(), (d) => {
+      d.tracks[1].reverb = 0.7;
+      d.tracks[1].chorus = 0.25;
+    });
+    const back = importMidi(exportMidi(p), "x").project.tracks[1];
+    expect(back.reverb).toBeCloseTo(0.7, 2);
+    expect(back.chorus).toBeCloseTo(0.25, 2);
   });
 });
 

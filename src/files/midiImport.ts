@@ -21,6 +21,8 @@ interface Group {
   program: number | null;
   volume: number | null;
   pan: number | null;
+  reverb: number | null;
+  chorus: number | null;
   notes: Omit<Note, "id">[];
 }
 
@@ -48,7 +50,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
       const id = `${trackIndex}:${channel}`;
       let g = groups.get(id);
       if (!g) {
-        g = { trackIndex, channel, name: trackName, program: null, volume: null, pan: null, notes: [] };
+        g = { trackIndex, channel, name: trackName, program: null, volume: null, pan: null, reverb: null, chorus: null, notes: [] };
         groups.set(id, g);
       }
       return g;
@@ -79,6 +81,8 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
           const g = group(e.channel);
           if (e.controller === 7 && g.volume === null) g.volume = e.value / 127;
           if (e.controller === 10 && g.pan === null) g.pan = panFrom7bit(e.value);
+          if (e.controller === 91 && g.reverb === null) g.reverb = e.value / 127;
+          if (e.controller === 93 && g.chorus === null) g.chorus = e.value / 127;
           break;
         }
       }
@@ -106,7 +110,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
     let trackName = g.name || (isDrum ? "Drums" : GM_PROGRAMS[g.program ?? 0]);
     if ((perTrack.get(g.trackIndex) ?? 0) > 1 && g.name) trackName = `${g.name} (ch ${g.channel + 1})`;
     if (!g.name && !isDrum && g.program === null) trackName = `Channel ${g.channel + 1}`;
-    return { name: trackName, isDrum, program: g.program ?? 0, volume: g.volume ?? 0.8, pan: g.pan ?? 0, notes: g.notes };
+    return { name: trackName, isDrum, program: g.program ?? 0, volume: g.volume ?? 0.8, pan: g.pan ?? 0, reverb: g.reverb ?? undefined, chorus: g.chorus ?? undefined, notes: g.notes };
   });
   return buildImportedProject({ name, tempoMap, meterMap, key }, tracks, warnings);
 }

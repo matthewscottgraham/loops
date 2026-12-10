@@ -30,6 +30,8 @@ export const trackEdits = {
   toggleSolo: (t: Track) => trackEdits.mix(t, t.solo ? "Unsolo" : "Solo", { solo: !t.solo }),
   volume: (t: Track, v: number) => trackEdits.mix(t, "Track volume", { volume: v }, "vol"),
   pan: (t: Track, v: number) => trackEdits.mix(t, "Track pan", { pan: v }, "pan"),
+  reverb: (t: Track, v: number) => trackEdits.mix(t, "Track reverb", { reverb: v }, "reverb"),
+  chorus: (t: Track, v: number) => trackEdits.mix(t, "Track chorus", { chorus: v }, "chorus"),
 
   rename: (t: Track, name: string) => edit("Rename track", (d) => renameTrack(d, t.id, name)),
   setProgram: (t: Track, program: number) => edit("Change instrument", (d) => setTrackProgram(d, t.id, program)),

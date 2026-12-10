@@ -82,7 +82,7 @@ async fn choose_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>) -> R
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
     engine.load_soundfont(&path)?;
-    settings::save(&app, &settings::Settings { soundfont: Some(path) })?;
+    settings::update(&app, |s| s.soundfont = Some(path))?;
     Ok(true)
 }
 
@@ -91,7 +91,7 @@ async fn choose_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>) -> R
 async fn use_bundled_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>) -> Result<(), String> {
     let path = bundled_soundfont(&app).map_err(|e| e.to_string())?;
     engine.load_soundfont(&path)?;
-    settings::save(&app, &settings::Settings { soundfont: None })
+    settings::update(&app, |s| s.soundfont = None)
 }
 
 #[tauri::command]
@@ -107,6 +107,31 @@ fn stop(engine: State<Engine>) {
 #[tauri::command]
 fn seek(engine: State<Engine>, tick: f64) {
     engine.send(Command::Seek(tick));
+}
+
+/// Rebuild the menu bar (after the recent-projects list changes).
+pub(crate) fn refresh_menu(app: &tauri::AppHandle) {
+    match build_menu(app) {
+        Ok(menu) => {
+            let _ = app.set_menu(menu);
+        }
+        Err(e) => eprintln!("couldn't rebuild the menu: {e}"),
+    }
+}
+
+/// File → Open Recent: the projects from the settings, then Clear Menu.
+fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
+    let recent = settings::load(app).recent;
+    let menu = Submenu::new(app, "Open Recent", true)?;
+    for (i, path) in recent.iter().enumerate() {
+        let label = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        menu.append(&MenuItem::with_id(app, format!("recent:{i}"), label, true, None::<&str>)?)?;
+    }
+    if !recent.is_empty() {
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&MenuItem::with_id(app, "clear-recent", "Clear Menu", !recent.is_empty(), None::<&str>)?)?;
+    Ok(menu)
 }
 
 /// App menu. Undo/Redo are custom items that act on the project history
@@ -146,6 +171,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &[
             &MenuItem::with_id(app, "new", "New", true, Some("CmdOrCtrl+N"))?,
             &MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?,
+            &recent_menu(app)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?,
             &MenuItem::with_id(app, "save-as", "Save As…", true, Some("CmdOrCtrl+Shift+S"))?,
@@ -153,6 +179,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "import-midi", "Import MIDI…", true, Some("CmdOrCtrl+I"))?,
             &MenuItem::with_id(app, "import-tuxguitar", "Import TuxGuitar…", true, Some("CmdOrCtrl+Shift+I"))?,
             &MenuItem::with_id(app, "export-midi", "Export MIDI…", true, Some("CmdOrCtrl+Shift+E"))?,
+            &MenuItem::with_id(app, "export-loop", "Export Selected Loop as MIDI…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-region", "Export Loop Region as MIDI…", true, None::<&str>)?,
         ],
     )?;
     let edit_menu = Submenu::with_items(
@@ -215,6 +243,7 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            app.state::<files::Files>().set_app(app.handle().clone());
             app.set_menu(build_menu(app.handle())?)?;
             app.on_menu_event(|app, event| {
                 let id = event.id().as_ref();
@@ -279,7 +308,13 @@ pub fn run() {
             files::ask_unsaved,
             files::show_message,
             files::set_document,
-            files::exit_app
+            files::exit_app,
+            files::open_recent,
+            files::clear_recent,
+            files::write_recovery,
+            files::clear_recovery,
+            files::take_recovery,
+            files::ask
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -2,7 +2,7 @@
 // Use via `store.edit(label, draft => action(draft, ...))`.
 
 import { barToTick, normalizeMeterMap, normalizeTempoMap } from "./time";
-import { newId, type Project, type Track } from "./types";
+import { DEFAULT_REVERB, newId, type Project, type Track } from "./types";
 
 export const MIN_BPM = 20;
 export const MAX_BPM = 400;
@@ -80,7 +80,7 @@ export function toggleLoop(p: Project) {
 
 // ── Mixer ────────────────────────────────────────────────────────────────
 
-export type TrackMixPatch = Partial<Pick<Track, "volume" | "pan" | "mute" | "solo">>;
+export type TrackMixPatch = Partial<Pick<Track, "volume" | "pan" | "mute" | "solo" | "reverb" | "chorus">>;
 
 export function updateTrack(p: Project, trackId: string, patch: TrackMixPatch) {
   const t = p.tracks.find((t) => t.id === trackId);
@@ -89,6 +89,8 @@ export function updateTrack(p: Project, trackId: string, patch: TrackMixPatch) {
   if (patch.pan !== undefined) t.pan = Math.min(1, Math.max(-1, patch.pan));
   if (patch.mute !== undefined) t.mute = patch.mute;
   if (patch.solo !== undefined) t.solo = patch.solo;
+  if (patch.reverb !== undefined) t.reverb = Math.min(1, Math.max(0, patch.reverb));
+  if (patch.chorus !== undefined) t.chorus = Math.min(1, Math.max(0, patch.chorus));
 }
 
 export function setMasterVolume(p: Project, volume: number) {
@@ -129,6 +131,8 @@ export function addTrack(p: Project, opts: { isDrum: boolean; afterId?: string; 
     pan: 0,
     mute: false,
     solo: false,
+    reverb: DEFAULT_REVERB,
+    chorus: 0,
   };
   const idx = opts.afterId ? p.tracks.findIndex((t) => t.id === opts.afterId) : -1;
   p.tracks.splice(idx >= 0 ? idx + 1 : p.tracks.length, 0, track);

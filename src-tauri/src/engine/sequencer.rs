@@ -29,8 +29,8 @@ pub struct Sequencer {
     cursor: usize,
     /// Notes currently sounding; fixed capacity, never reallocated.
     active: Vec<Active>,
-    sent_volume: [Option<u8>; NUM_CHANNELS],
-    sent_pan: [Option<u8>; NUM_CHANNELS],
+    /// Last value sent per channel for each of the mixer CCs (volume, pan, reverb, chorus).
+    sent: [[Option<u8>; 4]; NUM_CHANNELS],
 }
 
 impl Sequencer {
@@ -42,8 +42,7 @@ impl Sequencer {
             tick: 0.0,
             cursor: 0,
             active: Vec::with_capacity(MAX_ACTIVE),
-            sent_volume: [None; NUM_CHANNELS],
-            sent_pan: [None; NUM_CHANNELS],
+            sent: [[None; 4]; NUM_CHANNELS],
         }
     }
 
@@ -83,16 +82,12 @@ impl Sequencer {
     /// on tracks that became inaudible. Returns the old mix.
     pub fn set_mix(&mut self, mix: Arc<ResolvedMix>, sink: &mut impl MidiSink) -> Arc<ResolvedMix> {
         for ch in 0..NUM_CHANNELS {
-            if let Some(v) = mix.channel_volume[ch] {
-                if self.sent_volume[ch] != Some(v) {
-                    sink.control_change(ch as u8, 7, v);
-                    self.sent_volume[ch] = Some(v);
-                }
-            }
-            if let Some(p) = mix.channel_pan[ch] {
-                if self.sent_pan[ch] != Some(p) {
-                    sink.control_change(ch as u8, 10, p);
-                    self.sent_pan[ch] = Some(p);
+            for (slot, (cc, value)) in mix.channel_ccs(ch).into_iter().enumerate() {
+                if let Some(v) = value {
+                    if self.sent[ch][slot] != Some(v) {
+                        sink.control_change(ch as u8, cc, v);
+                        self.sent[ch][slot] = Some(v);
+                    }
                 }
             }
         }
@@ -116,8 +111,7 @@ impl Sequencer {
                 sink.program_change(ch as u8, *p);
             }
         }
-        self.sent_volume = [None; NUM_CHANNELS];
-        self.sent_pan = [None; NUM_CHANNELS];
+        self.sent = [[None; 4]; NUM_CHANNELS];
         let mix = self.mix.clone();
         self.set_mix(mix, sink);
     }
@@ -239,7 +233,7 @@ mod tests {
         }
     }
 
-    const MIX: TrackMix = TrackMix { volume: 1.0, pan: 0.0, mute: false, solo: false };
+    const MIX: TrackMix = TrackMix { volume: 1.0, pan: 0.0, mute: false, solo: false, reverb: 0.0, chorus: 0.0 };
 
     fn track(channel: u8, notes: Vec<NoteIn>) -> TrackIn {
         TrackIn { channel, program: 0, mix: MIX, notes }
@@ -326,11 +320,15 @@ mod tests {
         let mut seq = Sequencer::new();
         let mut log = Log::default();
         let song = load(&mut seq, &model(vec![track(0, vec![]), track(1, vec![])], None, 0), &mut log);
-        assert_eq!(log.0, vec!["pc 0 0", "pc 1 0", "cc 0 7 127", "cc 0 10 64", "cc 1 7 127", "cc 1 10 64"]);
+        assert_eq!(log.0, vec!["pc 0 0", "pc 1 0", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 1 7 127", "cc 1 10 64", "cc 1 91 0", "cc 1 93 0"]);
         log.0.clear();
         let mixer = MixerModel { master_volume: 1.0, tracks: vec![MIX, TrackMix { volume: 0.5, ..MIX }] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
         assert_eq!(log.0, vec!["cc 1 7 64"]);
+        log.0.clear();
+        let mixer = MixerModel { master_volume: 1.0, tracks: vec![TrackMix { reverb: 0.5, chorus: 1.0, ..MIX }, TrackMix { volume: 0.5, ..MIX }] };
+        seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
+        assert_eq!(log.0, vec!["cc 0 91 64", "cc 0 93 127"]);
     }
 
     #[test]
@@ -342,7 +340,7 @@ mod tests {
         load(&mut seq, &m, &mut log);
         log.0.clear();
         seq.resync(&mut log);
-        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64"]);
+        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0"]);
     }
 
     #[test]

@@ -3,12 +3,12 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 import { create } from "zustand";
-import { exportMidi } from "../files/midiExport";
+import { exportLoopMidi, exportMidi } from "../files/midiExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
-import { askUnsaved, exitApp, openFile, saveFile, setDocument, showMessage, takeOpenedFile } from "../files/io";
+import { ask, askUnsaved, clearRecent, clearRecovery, exitApp, openFile, openRecent, saveFile, setDocument, showMessage, takeOpenedFile, takeRecovery, writeRecovery } from "../files/io";
 import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
 import { addTrack } from "../model/actions";
 import { extractLoop } from "../model/clips";
@@ -18,7 +18,7 @@ import { newId } from "../model/types";
 import { produce } from "immer";
 import { selectedClips } from "./clipEdits";
 import { useProject } from "./project";
-import { closeRoll } from "./roll";
+import { closeRoll, useRoll } from "./roll";
 import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
 
@@ -97,6 +97,9 @@ function newProjectContent(): Project {
   });
 }
 
+/** A name that's safe as a file name. */
+const safeName = (s: string) => s.replace(/[/:\\]/g, "-").trim() || "Untitled";
+
 type Parser = (bytes: Uint8Array, name: string) => ImportResult;
 
 /** Load an imported song as a new, unsaved project. */
@@ -127,19 +130,78 @@ async function loadProjectFile(f: OpenedFile) {
 }
 
 /** Files opened from Finder: projects open, MIDI and TuxGuitar files import. */
-const openPending = () =>
-  exclusive(async () => {
-    for (let f = await takeOpenedFile(); f; f = await takeOpenedFile()) {
-      const ext = (f.path ?? "").split(".").pop()?.toLowerCase();
-      if (ext === "mid" || ext === "midi") {
-        if (await settleUnsaved("import a MIDI file")) await loadImported(f, "a MIDI file", importMidi);
-      } else if (ext === "tg") {
-        if (await settleUnsaved("import a TuxGuitar file")) await loadImported(f, "a TuxGuitar file", importTuxGuitar);
-      } else if (await settleUnsaved("open another project")) {
-        await loadProjectFile(f);
+const openPending = () => exclusive(loadPending);
+
+async function loadPending() {
+  for (let f = await takeOpenedFile(); f; f = await takeOpenedFile()) {
+    const ext = (f.path ?? "").split(".").pop()?.toLowerCase();
+    if (ext === "mid" || ext === "midi") {
+      if (await settleUnsaved("import a MIDI file")) await loadImported(f, "a MIDI file", importMidi);
+    } else if (ext === "tg") {
+      if (await settleUnsaved("import a TuxGuitar file")) await loadImported(f, "a TuxGuitar file", importTuxGuitar);
+    } else if (await settleUnsaved("open another project")) {
+      await loadProjectFile(f);
+    }
+  }
+}
+
+/** If the last session didn't quit normally, offer its unsaved changes. */
+async function offerRecovery() {
+  const r = await takeRecovery();
+  if (!r) return;
+  const when = new Date(r.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const recover = await ask(
+    `Recover unsaved changes to “${r.name}”?`,
+    `Loops didn't quit normally last time. A copy of “${r.name}” with unsaved changes was kept (${when}).`,
+    "Recover",
+    "Discard",
+  );
+  if (recover) {
+    try {
+      const project = parseProject(new TextDecoder().decode(r.bytes), r.name);
+      await replaceProject({ ...project, name: r.name }, r.path);
+      // Still unsaved: Save writes it back to its file (or asks where).
+      useDocument.setState({ saved: emptyProject() });
+      return;
+    } catch (e) {
+      await showMessage("Couldn't recover the project", e instanceof Error ? e.message : String(e), true);
+    }
+  }
+  await clearRecovery();
+}
+
+/**
+ * Keep a recovery copy of the project while it has unsaved changes, written
+ * shortly after edits (at most every couple of seconds), and remove it once
+ * the changes are saved or discarded.
+ */
+function keepRecoveryCopy() {
+  const DELAY_MS = 2000;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let written: Project | null = null;
+  const write = () => {
+    timer = undefined;
+    const project = useProject.getState().project;
+    if (!isDirty() || project === written) return;
+    written = project;
+    const { name, path } = useDocument.getState();
+    writeRecovery(name, path, new TextEncoder().encode(serializeProject(project))).catch((e) => console.warn("recovery copy failed", e));
+  };
+  const changed = () => {
+    if (isDirty()) {
+      timer ??= setTimeout(write, DELAY_MS);
+    } else {
+      clearTimeout(timer);
+      timer = undefined;
+      if (written) {
+        written = null;
+        clearRecovery().catch(() => {});
       }
     }
-  });
+  };
+  useProject.subscribe(changed);
+  useDocument.subscribe(changed);
+}
 
 export const fileCommands = {
   newProject: () =>
@@ -153,6 +215,15 @@ export const fileCommands = {
       const f = await openFile("project");
       if (f) await loadProjectFile(f);
     }),
+
+  /** File → Open Recent. */
+  openRecent: (index: number) =>
+    exclusive(async () => {
+      if (!(await settleUnsaved("open another project"))) return;
+      const f = await openRecent(index);
+      if (f) await loadProjectFile(f);
+    }),
+  clearRecent: () => void clearRecent(),
 
   save: () => exclusive(async () => void (await saveTo(useDocument.getState().path))),
   saveAs: () => exclusive(async () => void (await saveTo(null))),
@@ -169,6 +240,35 @@ export const fileCommands = {
         return;
       }
       await saveFile("midi", null, `${useDocument.getState().name}.mid`, exportMidi(project));
+    }),
+
+  /** One pass of a loop as its own MIDI file: the clip open in the piano roll, else the selected one. */
+  exportLoop: (clipId?: string) =>
+    exclusive(async () => {
+      const p = useProject.getState().project;
+      const id = clipId ?? useRoll.getState().clipId ?? selectedClips()[0];
+      const bytes = id ? exportLoopMidi(p, id) : null;
+      if (!bytes) {
+        await showMessage("Export loop", "Select a clip first: its loop is exported once through, at the tempo where the clip starts.");
+        return;
+      }
+      const clip = p.clips.find((c) => c.id === id)!;
+      await saveFile("midi", null, `${safeName(p.patterns[clip.patternId].name)}.mid`, bytes);
+    }),
+
+  /** The bars inside the loop region, all audible tracks. */
+  exportRegion: () =>
+    exclusive(async () => {
+      const p = useProject.getState().project;
+      const lr = p.loopRegion;
+      if (!lr || lr.endTick <= lr.startTick) {
+        await showMessage("Export loop region", "First mark the bars to export: drag in the loop strip above the bar numbers.");
+        return;
+      }
+      const first = tickToBar(p.ppq, p.meterMap, lr.startTick) + 1;
+      const last = tickToBar(p.ppq, p.meterMap, lr.endTick - 1) + 1;
+      const range = first === last ? `bar ${first}` : `bars ${first}-${last}`;
+      await saveFile("midi", null, `${safeName(useDocument.getState().name)} (${range}).mid`, exportMidi(p, lr));
     }),
 
   /** Cut the loop region out of the selected clips (or the selected track's) as new loops. */
@@ -220,6 +320,10 @@ export function initDocument() {
   update();
   useProject.subscribe(update);
   useDocument.subscribe(update);
-  // A file double-clicked in Finder may have launched the app.
-  openPending();
+  keepRecoveryCopy();
+  // Recover from a crash first; then a file double-clicked in Finder may have launched the app.
+  exclusive(async () => {
+    await offerRecovery();
+    await loadPending();
+  });
 }

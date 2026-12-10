@@ -122,3 +122,9 @@ export const KeyIcon = (p: P) => (
     <path d="M6.2 2.5v6.5M9.8 2.5v6.5M6.2 9v4.5M9.8 9v4.5" />
   </Icon>
 );
+export const GrooveIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M2 10.5c1.5 0 1.8-5 3.4-5s1.7 5 3.3 5 1.8-5 3.4-5c.8 0 1.3 1 1.6 2" />
+    <path d="M2.5 13.5h11" strokeWidth={1.2} />
+  </Icon>
+);

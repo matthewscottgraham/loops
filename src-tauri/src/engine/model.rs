@@ -42,6 +42,19 @@ pub struct TrackMix {
     pub pan: f32,
     pub mute: bool,
     pub solo: bool,
+    /// Reverb send, 0.0 - 1.0 (CC91).
+    #[serde(default = "default_reverb")]
+    pub reverb: f32,
+    /// Chorus send, 0.0 - 1.0 (CC93).
+    #[serde(default)]
+    pub chorus: f32,
+}
+
+/// The synth's own default reverb send (40/127), so older models sound the same.
+pub const DEFAULT_REVERB: f32 = 40.0 / 127.0;
+
+fn default_reverb() -> f32 {
+    DEFAULT_REVERB
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -117,6 +130,9 @@ pub struct ResolvedMix {
     /// Per channel CC7 / CC10 values; `None` for unused channels.
     pub channel_volume: [Option<u8>; NUM_CHANNELS],
     pub channel_pan: [Option<u8>; NUM_CHANNELS],
+    /// Per channel CC91 (reverb) / CC93 (chorus) sends.
+    pub channel_reverb: [Option<u8>; NUM_CHANNELS],
+    pub channel_chorus: [Option<u8>; NUM_CHANNELS],
 }
 
 impl ResolvedMix {
@@ -127,7 +143,14 @@ impl ResolvedMix {
             velocity_scale: Vec::new(),
             channel_volume: [None; NUM_CHANNELS],
             channel_pan: [None; NUM_CHANNELS],
+            channel_reverb: [None; NUM_CHANNELS],
+            channel_chorus: [None; NUM_CHANNELS],
         }
+    }
+
+    /// The four mixer CCs for a channel: (controller, value).
+    pub fn channel_ccs(&self, ch: usize) -> [(u8, Option<u8>); 4] {
+        [(7, self.channel_volume[ch]), (10, self.channel_pan[ch]), (91, self.channel_reverb[ch]), (93, self.channel_chorus[ch])]
     }
 
     /// `tracks` is (channel, mix) per track.
@@ -137,6 +160,9 @@ impl ResolvedMix {
 
         let mut channel_volume = [None; NUM_CHANNELS];
         let mut channel_pan = [None; NUM_CHANNELS];
+        let mut channel_reverb = [None; NUM_CHANNELS];
+        let mut channel_chorus = [None; NUM_CHANNELS];
+        let to7 = |v: f32| (v.clamp(0.0, 1.0) * 127.0).round() as u8;
         let mut velocity_scale = vec![1.0; tracks.len()];
 
         for ch in 0..NUM_CHANNELS as u8 {
@@ -157,9 +183,14 @@ impl ResolvedMix {
             let pan = members.iter().map(|&i| tracks[i].1.pan.clamp(-1.0, 1.0)).sum::<f32>() / members.len() as f32;
             channel_volume[ch as usize] = Some((max_vol * 127.0).round() as u8);
             channel_pan[ch as usize] = Some((((pan + 1.0) / 2.0) * 127.0).round() as u8);
+            // Tracks sharing a channel (drums) share its sends: the largest wins.
+            let reverb = members.iter().map(|&i| tracks[i].1.reverb).fold(0.0f32, f32::max);
+            let chorus = members.iter().map(|&i| tracks[i].1.chorus).fold(0.0f32, f32::max);
+            channel_reverb[ch as usize] = Some(to7(reverb));
+            channel_chorus[ch as usize] = Some(to7(chorus));
         }
 
-        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, channel_volume, channel_pan }
+        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, channel_volume, channel_pan, channel_reverb, channel_chorus }
     }
 
     pub fn scaled_velocity(&self, track: u16, velocity: u8) -> u8 {
@@ -238,7 +269,7 @@ impl CompiledSong {
             .iter()
             .enumerate()
             .map(|(i, &(ch, _))| {
-                let mix = mixer.tracks.get(i).copied().unwrap_or(TrackMix { volume: 0.0, pan: 0.0, mute: true, solo: false });
+                let mix = mixer.tracks.get(i).copied().unwrap_or(TrackMix { volume: 0.0, pan: 0.0, mute: true, solo: false, reverb: 0.0, chorus: 0.0 });
                 (ch, mix)
             })
             .collect();

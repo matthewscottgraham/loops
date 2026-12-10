@@ -22,6 +22,8 @@ export interface TrackMix {
   pan: number;
   mute: boolean;
   solo: boolean;
+  reverb: number;
+  chorus: number;
 }
 
 export interface PlaybackTrack extends TrackMix {

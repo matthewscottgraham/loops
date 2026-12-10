@@ -117,6 +117,9 @@ export interface TgTrack {
   program: number;
   volume: number;
   balance: number;
+  /** Effect sends, 0-127. */
+  chorus: number;
+  reverb: number;
   solo: boolean;
   mute: boolean;
   measures: TgMeasure[];
@@ -296,7 +299,9 @@ function readTrack(r: Reader, fmt: Format, headers: TgMeasureHeader[]): TgTrack 
   const program = r.i8();
   const volume = r.i8();
   const balance = r.i8();
-  r.i8(), r.i8(), r.i8(), r.i8(); // chorus, reverb, phaser, tremolo
+  const chorus = r.i8();
+  const reverb = r.i8();
+  r.i8(), r.i8(); // phaser, tremolo
 
   const measures: TgMeasure[] = [];
   let lastKey = 0;
@@ -322,6 +327,8 @@ function readTrack(r: Reader, fmt: Format, headers: TgMeasureHeader[]): TgTrack 
     program,
     volume,
     balance,
+    chorus,
+    reverb,
     solo,
     mute,
     measures,

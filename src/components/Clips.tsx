@@ -3,6 +3,7 @@
 
 import { memo, useMemo, useRef, useState } from "react";
 import { canAddMelodic } from "../model/actions";
+import { placePattern } from "../model/arrange";
 import { clampMove, copyClips, moveClips, resizeClip } from "../model/clips";
 import { clipNotes } from "../model/compile";
 import { barTicksFor, gridTicks, snapTick, tickToPosition } from "../model/time";
@@ -14,6 +15,7 @@ import { openRoll, useRoll } from "../state/roll";
 import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../state/view";
 import { LinkIcon } from "./Icons";
+import { LOOP_DRAG_TYPE, loopDrag } from "./LoopsPanel";
 import { InlineEdit } from "./InlineEdit";
 import { InstrumentPicker, instrumentName, useInstrumentLists } from "./InstrumentPicker";
 import { Menu, Popover, type MenuItem } from "./Popover";
@@ -63,6 +65,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
   const [laneMenu, setLaneMenu] = useState<{ trackId: string; tick: number; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const [drop, setDrop] = useState<{ trackId: string; tick: number; length: number } | null>(null);
 
   const display = useMemo(() => previewClips(project, drag), [project, drag]);
   const linkCounts = useMemo(() => {
@@ -223,6 +226,30 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
     setMenu({ clipId: id, at: { x: e.clientX, y: e.clientY } });
   };
 
+  // Loops dragged from the Loops panel: show where they'll land, then place a linked copy.
+  const onLaneDragOver = (e: React.DragEvent, trackId: string) => {
+    const pattern = loopDrag.patternId && project.patterns[loopDrag.patternId];
+    if (!pattern || !e.dataTransfer.types.includes(LOOP_DRAG_TYPE)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    const tick = Math.max(0, gridFloor(e));
+    if (!drop || drop.trackId !== trackId || drop.tick !== tick) setDrop({ trackId, tick, length: pattern.lengthTicks });
+  };
+  const onLaneDrop = (e: React.DragEvent, trackId: string) => {
+    const patternId = e.dataTransfer.getData(LOOP_DRAG_TYPE);
+    setDrop(null);
+    loopDrag.patternId = null;
+    if (!patternId) return;
+    e.preventDefault();
+    const tick = Math.max(0, gridFloor(e));
+    const id = newId("clip");
+    useProject.getState().edit("Place loop", (d) => void placePattern(d, patternId, trackId, tick, id));
+    if (useProject.getState().project.clips.some((c) => c.id === id)) {
+      selectClips([id]);
+      selectTrack(trackId);
+    }
+  };
+
   return (
     <div ref={containerRef}>
       {project.tracks.map((t, i) => (
@@ -233,8 +260,14 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
             onPointerDown={(e) => onLanePointerDown(e, t.id)}
             onDoubleClick={(e) => onLaneDoubleClick(e, t.id)}
             onContextMenu={(e) => onLaneContextMenu(e, t.id)}
+            onDragOver={(e) => onLaneDragOver(e, t.id)}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop((d) => (d?.trackId === t.id ? null : d));
+            }}
+            onDrop={(e) => onLaneDrop(e, t.id)}
             title="Double-click to add a loop. Drag to select."
           >
+            {drop?.trackId === t.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: t.color }} />}
             {i === 0 && project.clips.length === 0 && <span className="empty-hint">Double-click to add a loop, or right-click for more</span>}
             {display
               .filter((c) => c.trackId === t.id)
@@ -314,6 +347,7 @@ function ClipMenu({ project, clipId, onClose, onRename }: { project: Project; cl
       disabled: !canExtract,
       title: canExtract ? "Make the part inside the loop region a loop of its own" : "Mark the bars first: drag in the loop strip above the bar numbers",
     },
+    { label: "Export loop as MIDI…", onSelect: () => fileCommands.exportLoop(clipId), disabled: !clip, title: "One pass of this loop, to drop into another app" },
     "separator",
     { label: "Copy", shortcut: "⌘C", onSelect: clipEdits.copy },
     { label: "Cut", shortcut: "⌘X", onSelect: clipEdits.cut },

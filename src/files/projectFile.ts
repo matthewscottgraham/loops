@@ -55,6 +55,9 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
       pan: num(t.pan, 0, -1, 1),
       mute: bool(t.mute),
       solo: bool(t.solo),
+      // Projects from before the effect sends used the synth's default reverb.
+      reverb: num(t.reverb, 40 / 127, 0, 1),
+      chorus: num(t.chorus, 0, 0, 1),
     }));
   const trackIds = new Set(tracks.map((t) => t.id));
 
@@ -96,6 +99,13 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const lr = isObj(p.loopRegion) ? p.loopRegion : null;
   const key = isObj(p.key) ? { root: Math.round(num(p.key.root, 0, 0, 11)), scale: str(p.key.scale, "major") } : null;
 
+  const sections = arr(p.sections)
+    .filter(isObj)
+    .filter((s) => typeof s.id === "string")
+    .map((s) => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, "Section").slice(0, 40) }))
+    .sort((a, b) => a.tick - b.tick)
+    .filter((s, i, all) => i === 0 || s.tick !== all[i - 1].tick);
+
   return {
     version: 1,
     ppq,
@@ -108,6 +118,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     clips,
     loopRegion: lr ? { startTick: Math.round(num(lr.startTick, 0, 0)), endTick: Math.round(num(lr.endTick, 0, 0)), enabled: bool(lr.enabled) } : null,
     key,
+    sections,
   };
 }
 
@@ -125,5 +136,6 @@ export function emptyProject(name = "Untitled"): Project {
     clips: [],
     loopRegion: null,
     key: null,
+    sections: [],
   };
 }

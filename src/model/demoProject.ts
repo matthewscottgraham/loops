@@ -1,7 +1,7 @@
 // The demo song shown on first launch: 8 bars built from 4 patterns,
 // including linked clip instances and a clip that repeats its pattern.
 
-import { PPQ, newId, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
+import { DEFAULT_REVERB, PPQ, newId, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
 
 const BAR = PPQ * 4;
 
@@ -50,7 +50,7 @@ const leadNotes: Note[] = [
 
 export function createDemoProject(): Project {
   const track = (name: string, color: string, program: number, isDrum: boolean, volume: number, pan: number): Track => ({
-    id: newId("trk"), name, color, program, isDrum, volume, pan, mute: false, solo: false,
+    id: newId("trk"), name, color, program, isDrum, volume, pan, mute: false, solo: false, reverb: DEFAULT_REVERB, chorus: 0,
   });
   const drums = track("Drums", "#e2b33d", 0, true, 0.85, 0);
   const bass = track("Bass", "#4f97ef", 33, false, 0.85, 0);
@@ -85,5 +85,9 @@ export function createDemoProject(): Project {
     ],
     loopRegion: { startTick: 0, endTick: 8 * BAR, enabled: true },
     key: { root: 9, scale: "minor" },
+    sections: [
+      { id: newId("sec"), tick: 0, name: "Intro" },
+      { id: newId("sec"), tick: 4 * BAR, name: "Theme" },
+    ],
   };
 }

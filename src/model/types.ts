@@ -55,6 +55,21 @@ export interface Track {
   pan: number;
   mute: boolean;
   solo: boolean;
+  /** Reverb send, 0-1 (MIDI CC91). */
+  reverb: number;
+  /** Chorus send, 0-1 (MIDI CC93). */
+  chorus: number;
+}
+
+/** New tracks' reverb send: about the synth's own default (CC91 = 40). */
+export const DEFAULT_REVERB = 0.3;
+
+/** A named part of the song (Intro, Verse…) from `tick` to the next section or the song's end. */
+export interface Section {
+  id: Id;
+  /** Always on a bar line. */
+  tick: number;
+  name: string;
 }
 
 export interface LoopRegionState {
@@ -75,6 +90,8 @@ export interface Project {
   clips: Clip[];
   loopRegion: LoopRegionState | null;
   key: { root: number; scale: string } | null;
+  /** Sorted by tick. */
+  sections: Section[];
 }
 
 let counter = 0;

@@ -469,7 +469,7 @@ mod tests {
             end_tick: 3840,
             master_volume: 0.3,
             tracks: vec![TrackIn {
-                channel: 0, program: 0, mix: TrackMix { volume: 0.8, pan: 0.0, mute: false, solo: false },
+                channel: 0, program: 0, mix: TrackMix { volume: 0.8, pan: 0.0, mute: false, solo: false, reverb: 0.3, chorus: 0.0 },
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 90 }).collect(),
             }],
         };

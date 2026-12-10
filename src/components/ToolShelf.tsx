@@ -5,11 +5,12 @@
 import type { ReactNode } from "react";
 import { ROLL_GRIDS, type RollGrid } from "../model/notes";
 import { NOTE_NAMES, SCALES } from "../model/scales";
-import { closeCard, noteEdits, setDrawMode, setGrid, toggleCard, toggleScaleSnap, useRoll, type RollCard, type RollTarget } from "../state/roll";
+import { closeCard, noteEdits, setDrawMode, setGrid, setGroove, setSwing, swingApplies, toggleCard, toggleScaleSnap, useRoll, type RollCard, type RollTarget } from "../state/roll";
+import { levelFill } from "./rangeFill";
 import { ChordCard } from "./ChordCard";
-import { ChordIcon, CloseIcon, KeyIcon, PencilIcon, PointerIcon, QuantizeIcon } from "./Icons";
+import { ChordIcon, CloseIcon, GrooveIcon, KeyIcon, PencilIcon, PointerIcon, QuantizeIcon } from "./Icons";
 
-const CARD_TITLES: Record<RollCard, string> = { chord: "Chord", quantize: "Quantize", key: "Key & scale" };
+const CARD_TITLES: Record<RollCard, string> = { chord: "Chord", quantize: "Quantize", key: "Key & scale", groove: "Groove" };
 
 export function ToolShelf({ isDrum }: { isDrum: boolean }) {
   const drawMode = useRoll((s) => s.drawMode);
@@ -31,6 +32,9 @@ export function ToolShelf({ isDrum }: { isDrum: boolean }) {
       <ShelfButton label="Quantize" hint="Snap notes to the grid" active={card === "quantize"} onClick={() => toggleCard("quantize")}>
         <QuantizeIcon size={15} />
       </ShelfButton>
+      <ShelfButton label="Groove" hint="Humanize timing and velocity, strum chords" active={card === "groove"} onClick={() => toggleCard("groove")}>
+        <GrooveIcon size={15} />
+      </ShelfButton>
       {!isDrum && (
         <ShelfButton label="Key & scale" hint="Highlight a scale and keep notes in key" active={card === "key"} onClick={() => toggleCard("key")}>
           <KeyIcon size={15} />
@@ -51,7 +55,7 @@ function ShelfButton({ label, hint, active, onClick, children }: { label: string
 /** The open tool's card, docked between the shelf and the keyboard (drum tracks have no chord or key tools). */
 export function ToolCard({ target }: { target: RollTarget }) {
   const card = useRoll((s) => s.card);
-  if (!card || (target.track.isDrum && card !== "quantize")) return null;
+  if (!card || (target.track.isDrum && (card === "chord" || card === "key"))) return null;
   return (
     <section className="tool-card" aria-label={CARD_TITLES[card]}>
       <header>
@@ -63,6 +67,7 @@ export function ToolCard({ target }: { target: RollTarget }) {
       {card === "chord" && <ChordCard target={target} />}
       {card === "quantize" && <QuantizeCard />}
       {card === "key" && <KeyCard target={target} />}
+      {card === "groove" && <GrooveCard target={target} />}
     </section>
   );
 }
@@ -80,14 +85,32 @@ function GridSelect() {
   );
 }
 
+/** "Straight", "62%", "Triplet"… for a swing amount. */
+const swingLabel = (s: number) => (s <= 0.505 ? "Straight" : Math.abs(s - 2 / 3) < 0.01 ? "Triplet feel" : `${Math.round(s * 100)}%`);
+
 function QuantizeCard() {
   const any = useRoll((s) => s.selectedNoteIds.length > 0);
+  const swing = useRoll((s) => s.swing);
+  const grid = useRoll((s) => s.grid);
+  const canSwing = swingApplies(grid);
   return (
     <div className="card-body">
       <div className="card-grid">
         <span className="card-label">Grid</span>
         <span className="card-controls">
           <GridSelect />
+        </span>
+        <span className="card-label">Swing</span>
+        <span className="card-controls" title={canSwing ? "Pushes every second grid step late. 50% is straight; about 67% is a triplet shuffle." : "Swing needs a straight grid (not triplets or off)"}>
+          <input
+            type="range" min={0.5} max={0.75} step={0.01} value={swing}
+            disabled={!canSwing}
+            style={levelFill(swing, 0.5, 0.75)}
+            onChange={(e) => setSwing(Number(e.target.value))}
+            onDoubleClick={() => setSwing(0.5)}
+            aria-label="Swing"
+          />
+          <span className="card-value">{swingLabel(swing)}</span>
         </span>
       </div>
       <p className="card-note">{any ? "Acts on the selected notes." : "Nothing selected: acts on every note in the loop."}</p>
@@ -99,6 +122,59 @@ function QuantizeCard() {
           Starts and lengths <kbd>⇧Q</kbd>
         </button>
       </div>
+    </div>
+  );
+}
+
+function GrooveCard({ target }: { target: RollTarget }) {
+  const any = useRoll((s) => s.selectedNoteIds.length > 0);
+  const g = useRoll((s) => s.groove);
+  const slider = (label: string, value: number, max: number, unit: string, onChange: (v: number) => void, title: string) => (
+    <>
+      <span className="card-label">{label}</span>
+      <span className="card-controls" title={title}>
+        <input type="range" min={0} max={max} step={1} value={value} style={levelFill(value, 0, max)} onChange={(e) => onChange(Number(e.target.value))} aria-label={label} />
+        <span className="card-value">
+          {value}
+          {unit}
+        </span>
+      </span>
+    </>
+  );
+  return (
+    <div className="card-body">
+      <p className="card-note">{any ? "Acts on the selected notes." : "Nothing selected: acts on every note in the loop."}</p>
+      <div className="card-section">
+        <div className="card-grid">
+          {slider("Timing", g.timingMs, 40, " ms", (v) => setGroove({ timingMs: v }), "Largest change to each note's start")}
+          {slider("Velocity", g.velocity, 40, "", (v) => setGroove({ velocity: v }), "Largest change to each note's velocity")}
+        </div>
+        <div className="card-actions">
+          <button onClick={noteEdits.humanize} title="Nudge each note a little, at random, so it sounds less mechanical">
+            Humanize
+          </button>
+        </div>
+      </div>
+      {!target.track.isDrum && (
+        <div className="card-section">
+          <div className="card-grid">
+            {slider("Strum", g.strumMs, 80, " ms", (v) => setGroove({ strumMs: v }), "Gap between the notes of a chord")}
+            <span className="card-label">Direction</span>
+            <span className="card-controls">
+              <select value={g.strumDirection} onChange={(e) => setGroove({ strumDirection: e.target.value as "up" | "down" })} aria-label="Strum direction">
+                <option value="up">Up (low to high)</option>
+                <option value="down">Down (high to low)</option>
+              </select>
+            </span>
+          </div>
+          <div className="card-actions">
+            <button onClick={noteEdits.strum} title="Spread notes that start together, like a strummed guitar">
+              Strum
+            </button>
+          </div>
+        </div>
+      )}
+      <p className="card-note">Swing lives in the Quantize tool.</p>
     </div>
   );
 }

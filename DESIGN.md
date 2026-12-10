@@ -67,8 +67,11 @@ Project {
   key:        { root: PitchClass; scale: ScaleName } | null   // for highlighting
 }
 
+  sections:   { id, tick, name }[]                             // named parts of the song, on bar lines
+
 Track   { id, name, color, program: 0-127, isDrum: boolean,
-          volume: 0-1, pan: -1..1, mute: boolean, solo: boolean }
+          volume: 0-1, pan: -1..1, mute: boolean, solo: boolean,
+          reverb: 0-1, chorus: 0-1 }                           // effect sends, CC91 / CC93
 
 Pattern { id, name, lengthTicks: number, notes: Note[] }      // the "loop"
 Note    { id, pitch: 0-127, startTick, durationTicks, velocity: 1-127 }  // relative to pattern
@@ -131,4 +134,14 @@ Clip    { id, trackId, patternId, startTick: number,
 
 ## 8. Out of scope for v1
 
-MIDI keyboard input/recording, a metronome, external MIDI out, exporting a single clip or region, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux.
+MIDI keyboard input/recording (not planned: Loops is mouse-first), a metronome, external MIDI out, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux.
+
+## 9. After v1
+
+- **Effects:** per-track reverb and chorus sends (CC91/93), live like the other mixer values. Drum tracks share channel 10, so the highest send wins. Projects from before default to the synth's own reverb (40/127).
+- **Export:** one pass of a loop, or the loop region, as MIDI (tempo and meter maps sliced to start at 0).
+- **Open Recent and crash recovery:** the recent list lives in the settings file and rebuilds the File menu. While the project has unsaved changes the UI writes a copy (throttled to every 2 s) to the app's data folder; it's removed when the changes are saved or discarded, so one found at launch means a crash.
+- **Sections:** named markers on bar lines; each runs to the next or to the song's end. Duplicate inserts a linked copy of the bars (splitting clips at the edges and copying tempo/meter changes); delete removes the bars and closes the gap.
+- **Loops panel:** every pattern in use, draggable onto a track as a linked clip.
+- **Groove:** swing is part of quantize (every second grid step pushed late), so applying it twice changes nothing; humanize and strum are one-off edits. ⌥↑/↓ moves notes by scale degrees.
+- **Piano roll:** other tracks' notes drawn faintly; drum loops open in a step grid by default.

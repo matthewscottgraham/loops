@@ -1,0 +1,158 @@
+// Every loop in the song, beside the timeline: click to select its clips,
+// double-click to edit it, drag one onto a track to place a linked copy.
+
+import { useMemo, useState } from "react";
+import { deletePattern } from "../model/arrange";
+import { makeUnique } from "../model/clips";
+import { tickToBar } from "../model/time";
+import type { Pattern, Project, Track } from "../model/types";
+import { clipEdits } from "../state/clipEdits";
+import { useProject } from "../state/project";
+import { openRoll, useRoll } from "../state/roll";
+import { selectClips, toggleLoopsPanel, useView } from "../state/view";
+import { CloseIcon, LinkIcon } from "./Icons";
+import { InlineEdit } from "./InlineEdit";
+import { Menu, Popover } from "./Popover";
+
+/** Drag-and-drop type carrying a pattern id. */
+export const LOOP_DRAG_TYPE = "application/x-loops-pattern";
+/** The loop being dragged (drag-over events can't read the drag data). */
+export const loopDrag: { patternId: string | null } = { patternId: null };
+
+interface LoopInfo {
+  pattern: Pattern;
+  uses: number;
+  /** Tracks it's on, in track order. */
+  tracks: Track[];
+  firstClipId: string;
+  clipIds: string[];
+}
+
+function loopInfos(p: Project): LoopInfo[] {
+  const byPattern = new Map<string, LoopInfo>();
+  const sorted = [...p.clips].sort((a, b) => a.startTick - b.startTick);
+  for (const c of sorted) {
+    const pattern = p.patterns[c.patternId];
+    if (!pattern) continue;
+    let info = byPattern.get(c.patternId);
+    if (!info) byPattern.set(c.patternId, (info = { pattern, uses: 0, tracks: [], firstClipId: c.id, clipIds: [] }));
+    info.uses++;
+    info.clipIds.push(c.id);
+    const t = p.tracks.find((t) => t.id === c.trackId);
+    if (t && !info.tracks.includes(t)) info.tracks.push(t);
+  }
+  const order = (i: LoopInfo) => p.tracks.indexOf(i.tracks[0]);
+  return [...byPattern.values()].sort((a, b) => order(a) - order(b) || a.pattern.name.localeCompare(b.pattern.name));
+}
+
+/** "2 bars", "1 bar 2 beats" (in 4/4 from the song's start, which is what a loop's length is set in). */
+function lengthLabel(p: Project, ticks: number): string {
+  const bars = tickToBar(p.ppq, p.meterMap, ticks);
+  const rest = ticks - bars * ((p.ppq * 4 * p.meterMap[0].num) / p.meterMap[0].den);
+  const beats = Math.round(rest / ((p.ppq * 4) / p.meterMap[0].den));
+  const b = bars ? `${bars} bar${bars === 1 ? "" : "s"}` : "";
+  const bt = beats > 0 ? `${beats} beat${beats === 1 ? "" : "s"}` : "";
+  return [b, bt].filter(Boolean).join(" ") || "under a beat";
+}
+
+export function LoopsPanel() {
+  const project = useProject((s) => s.project);
+  const edit = useProject((s) => s.edit);
+  const selected = useView((s) => s.selectedClipIds);
+  const editing = useRoll((s) => s.clipId);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ info: LoopInfo; at: { x: number; y: number } } | null>(null);
+  const loops = useMemo(() => loopInfos(project), [project]);
+  const editingPattern = project.clips.find((c) => c.id === editing)?.patternId;
+
+  return (
+    <aside className="loops-panel">
+      <div className="loops-head">
+        <span>Loops</span>
+        <span className="count">{loops.length}</span>
+        <button className="icon ghost" onClick={toggleLoopsPanel} title="Hide the loops panel" aria-label="Hide the loops panel">
+          <CloseIcon />
+        </button>
+      </div>
+      <div className="loops-list">
+        {loops.length === 0 && <p className="loops-empty">No loops yet. Double-click a track's lane to make one.</p>}
+        {loops.map((info) => {
+          const { pattern } = info;
+          const isSelected = info.clipIds.length > 0 && info.clipIds.every((id) => selected.includes(id));
+          const color = info.tracks[0]?.color ?? "var(--muted)";
+          return (
+            <div
+              key={pattern.id}
+              className={`loop-item ${isSelected ? "selected" : ""} ${editingPattern === pattern.id ? "editing" : ""}`}
+              style={{ borderLeftColor: color }}
+              draggable={renaming !== pattern.id}
+              onDragStart={(e) => {
+                e.dataTransfer.setData(LOOP_DRAG_TYPE, pattern.id);
+                e.dataTransfer.effectAllowed = "copy";
+                loopDrag.patternId = pattern.id;
+              }}
+              onDragEnd={() => (loopDrag.patternId = null)}
+              onClick={() => selectClips(info.clipIds)}
+              onDoubleClick={() => openRoll(info.firstClipId)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ info, at: { x: e.clientX, y: e.clientY } });
+              }}
+              title="Drag onto a track to place it (linked). Click to select its clips; double-click to edit."
+            >
+              {renaming === pattern.id ? (
+                <InlineEdit
+                  value={pattern.name}
+                  width={150}
+                  style={{ position: "static" }}
+                  onCancel={() => setRenaming(null)}
+                  onCommit={(name) => {
+                    setRenaming(null);
+                    clipEdits.rename(pattern.id, name);
+                  }}
+                />
+              ) : (
+                <div className="loop-name">
+                  {pattern.name}
+                  {info.uses > 1 && (
+                    <span className="uses" title={`Played by ${info.uses} linked clips`}>
+                      <LinkIcon /> {info.uses}
+                    </span>
+                  )}
+                </div>
+              )}
+              <div className="loop-meta">
+                {lengthLabel(project, pattern.lengthTicks)} · {pattern.notes.length} note{pattern.notes.length === 1 ? "" : "s"}
+                {info.tracks.length > 0 && <> · {info.tracks.map((t) => t.name).join(", ")}</>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {menu && (
+        <Popover at={menu.at} onClose={() => setMenu(null)}>
+          <Menu
+            onClose={() => setMenu(null)}
+            items={[
+              { label: "Edit notes", onSelect: () => openRoll(menu.info.firstClipId) },
+              { label: "Rename", onSelect: () => setRenaming(menu.info.pattern.id) },
+              { label: "Select its clips", onSelect: () => selectClips(menu.info.clipIds) },
+              {
+                label: "Make each clip unique",
+                disabled: menu.info.uses < 2,
+                title: "Give every clip its own copy of the loop",
+                onSelect: () => edit("Make unique", (d) => makeUnique(d, menu.info.clipIds.slice(1))),
+              },
+              "separator",
+              {
+                label: menu.info.uses > 1 ? `Delete loop (${menu.info.uses} clips)` : "Delete loop",
+                danger: true,
+                onSelect: () => edit("Delete loop", (d) => deletePattern(d, menu.info.pattern.id)),
+              },
+            ]}
+          />
+        </Popover>
+      )}
+    </aside>
+  );
+}

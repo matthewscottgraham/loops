@@ -114,8 +114,8 @@ describe("mixer fast path", () => {
   });
 
   it("compiles mixer values in track order", () => {
-    const m = compileMixer(produce(base, (d) => updateTrack(d, id, { pan: -1, solo: true })));
-    expect(m.tracks[0]).toEqual({ volume: 0.85, pan: -1, mute: false, solo: true });
+    const m = compileMixer(produce(base, (d) => updateTrack(d, id, { pan: -1, solo: true, reverb: 0.5, chorus: 2 })));
+    expect(m.tracks[0]).toEqual({ volume: 0.85, pan: -1, mute: false, solo: true, reverb: 0.5, chorus: 1 });
     expect(m.tracks.length).toBe(base.tracks.length);
   });
 

@@ -75,3 +75,60 @@ export async function setDocument(title: string, dirty: boolean) {
 export async function exitApp() {
   if (isTauri()) return invoke<void>("exit_app");
 }
+
+/** Open the `index`th entry of File → Open Recent (Tauri only). */
+export async function openRecent(index: number): Promise<OpenedFile | null> {
+  if (!isTauri()) return null;
+  const f = await invoke<{ path: string; name: string; bytes: number[] } | null>("open_recent", { index });
+  return f && { path: f.path, name: f.name, bytes: Uint8Array.from(f.bytes) };
+}
+
+export async function clearRecent() {
+  if (isTauri()) return invoke<void>("clear_recent");
+}
+
+/** A two-button question; true for `ok`. */
+export async function ask(title: string, message: string, ok: string, cancel: string): Promise<boolean> {
+  if (isTauri()) return invoke<boolean>("ask", { title, message, ok, cancel });
+  return window.confirm(`${title}\n\n${message}`);
+}
+
+// ── Crash recovery: a copy of the unsaved project, kept until it's saved or discarded ──
+
+export interface Recovered {
+  name: string;
+  /** The project's file, if it had one. */
+  path: string | null;
+  /** When the copy was made (ms since 1970). */
+  savedAt: number;
+  bytes: Uint8Array;
+}
+
+const RECOVERY_KEY = "loops-recovery";
+
+export async function writeRecovery(name: string, path: string | null, bytes: Uint8Array) {
+  if (isTauri()) return invoke<void>("write_recovery", { name, path, bytes: Array.from(bytes) });
+  try {
+    localStorage.setItem(RECOVERY_KEY, JSON.stringify({ name, path: null, savedAt: Date.now(), text: new TextDecoder().decode(bytes) }));
+  } catch {
+    // Storage full or unavailable: the preview just won't recover.
+  }
+}
+
+export async function clearRecovery() {
+  if (isTauri()) return invoke<void>("clear_recovery");
+  localStorage.removeItem(RECOVERY_KEY);
+}
+
+export async function takeRecovery(): Promise<Recovered | null> {
+  if (isTauri()) {
+    const r = await invoke<{ name: string; path: string | null; savedAt: number; bytes: number[] } | null>("take_recovery");
+    return r && { ...r, bytes: Uint8Array.from(r.bytes) };
+  }
+  try {
+    const r = JSON.parse(localStorage.getItem(RECOVERY_KEY) ?? "null");
+    return r && { name: r.name, path: null, savedAt: r.savedAt, bytes: new TextEncoder().encode(r.text) };
+  } catch {
+    return null;
+  }
+}

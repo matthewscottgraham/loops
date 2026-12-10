@@ -3,7 +3,7 @@
 
 import { MAX_MELODIC_TRACKS, TRACK_COLORS } from "../model/actions";
 import { barToTick, tickToBar } from "../model/time";
-import { PPQ, newId, type MeterChange, type Note, type Project, type TempoChange } from "../model/types";
+import { DEFAULT_REVERB, PPQ, newId, type MeterChange, type Note, type Project, type TempoChange } from "../model/types";
 import { emptyProject } from "./projectFile";
 
 export interface ImportResult {
@@ -20,6 +20,9 @@ export interface ImportedTrack {
   pan: number;
   mute?: boolean;
   solo?: boolean;
+  /** Effect sends, 0-1; the default reverb when the file doesn't say. */
+  reverb?: number;
+  chorus?: number;
   /** Absolute ticks at PPQ 960. */
   notes: Omit<Note, "id">[];
 }
@@ -70,6 +73,8 @@ export function buildImportedProject(song: ImportedSong, sources: ImportedTrack[
       pan: src.pan,
       mute: !!src.mute,
       solo: !!src.solo,
+      reverb: src.reverb ?? DEFAULT_REVERB,
+      chorus: src.chorus ?? 0,
     });
     const patId = newId("pat");
     project.patterns[patId] = {

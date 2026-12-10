@@ -63,6 +63,8 @@ export function compileProject(project: Project): PlaybackModel {
       pan: t.pan,
       mute: t.mute,
       solo: t.solo,
+      reverb: t.reverb,
+      chorus: t.chorus,
       notes,
     };
   });
@@ -80,7 +82,7 @@ export function compileProject(project: Project): PlaybackModel {
 export function compileMixer(project: Project): MixerModel {
   return {
     masterVolume: project.master.volume,
-    tracks: project.tracks.map(({ volume, pan, mute, solo }) => ({ volume, pan, mute, solo })),
+    tracks: project.tracks.map(({ volume, pan, mute, solo, reverb, chorus }) => ({ volume, pan, mute, solo, reverb, chorus })),
   };
 }
 
@@ -132,6 +134,8 @@ export function compileAudition(project: Project, clipId: string): PlaybackModel
         pan: track.pan,
         mute: false,
         solo: false,
+        reverb: track.reverb,
+        chorus: track.chorus,
         notes,
       },
     ],

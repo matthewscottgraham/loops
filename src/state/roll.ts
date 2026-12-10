@@ -18,9 +18,11 @@ import {
 } from "../model/notes";
 import type { ArpPattern, ChordNote } from "../model/chords";
 import type { Key } from "../model/scales";
+import { humanizeNotes, strumNotes, transposeInScale } from "../model/groove";
+import { bpmAt } from "../model/time";
 import { newId, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
-import { stopAudition, useTransport } from "./transport";
+import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
 import { selectClips, setFocus } from "./view";
 
 export const MIN_ROLL_PX_PER_QUARTER = 12;
@@ -48,6 +50,25 @@ interface RollState {
   card: RollCard | null;
   /** Chord tool settings (kept between uses). */
   chord: ChordSettings;
+  /** Quantize swing: the share of each pair of grid steps the first takes (0.5 = straight). */
+  swing: number;
+  groove: GrooveSettings;
+  /** Draw other tracks' notes faintly behind this loop's. */
+  showOtherTracks: boolean;
+  /** Drum tracks: a step grid (one row per sound) or the full roll. */
+  drumView: "steps" | "roll";
+  /** Drum sounds added to the step grid by hand (MIDI notes). */
+  extraDrumRows: number[];
+}
+
+export interface GrooveSettings {
+  /** Humanize: largest timing change, in milliseconds. */
+  timingMs: number;
+  /** Humanize: largest velocity change. */
+  velocity: number;
+  /** Strum: gap between notes, in milliseconds. */
+  strumMs: number;
+  strumDirection: "up" | "down";
 }
 
 export interface ChordSettings {
@@ -82,13 +103,23 @@ export const useRoll = create<RollState>()(() => ({
   height: 340,
   card: null,
   chord: { mode: "chord", root: 0, typeId: "maj", octave: 4, inversion: 0, sevenths: false, length: "bar", pattern: "up", rate: "1/16", range: 1 },
+  swing: 0.5,
+  groove: { timingMs: 12, velocity: 12, strumMs: 25, strumDirection: "up" },
+  showOtherTracks: true,
+  drumView: "steps",
+  extraDrumRows: [],
 }));
 
-export type RollCard = "chord" | "quantize" | "key";
+export type RollCard = "chord" | "quantize" | "key" | "groove";
 /** Opens a tool card, or closes it if it's already open. */
 export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card ? null : card }));
 export const closeCard = () => set({ card: null });
 export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
+export const setGroove = (g: Partial<GrooveSettings>) => set((s) => ({ groove: { ...s.groove, ...g } }));
+export const setSwing = (swing: number) => set({ swing });
+export const toggleOtherTracks = () => set((s) => ({ showOtherTracks: !s.showOtherTracks }));
+export const setDrumView = (drumView: RollState["drumView"]) => set({ drumView, selectedNoteIds: [] });
+export const addDrumRow = (pitch: number) => set((s) => ({ extraDrumRows: s.extraDrumRows.includes(pitch) ? s.extraDrumRows : [...s.extraDrumRows, pitch] }));
 
 const set = useRoll.setState;
 const get = useRoll.getState;
@@ -140,6 +171,17 @@ export function rollTarget(project = useProject.getState().project, clipId = get
   return clip && pattern && track ? { project, clip, pattern, track } : null;
 }
 
+/** Where the audition, or the song playhead inside this clip, is in pattern ticks. */
+export function playheadInPattern(t: RollTarget): number | null {
+  const tr = useTransport.getState();
+  if (tr.auditionClipId === t.clip.id) return auditionDisplayTick();
+  if (!tr.playing) return null;
+  const tick = tr.displayTick;
+  const { clip, pattern } = t;
+  if (tick < clip.startTick || tick >= clip.startTick + clip.lengthTicks || pattern.lengthTicks <= 0) return null;
+  return (tick - clip.startTick + clip.offsetTicks) % pattern.lengthTicks;
+}
+
 export const gridTicksNow = () => rollGridTicks(useProject.getState().project.ppq, get().grid);
 
 /** Selected note ids that still exist in the edited pattern. */
@@ -160,6 +202,21 @@ const editPattern = (label: string, fn: (d: Project, patternId: string) => void,
 };
 
 const freshIds = (n: number) => Array.from({ length: n }, () => newId("note"));
+
+/** Selected notes, or every note in the loop when none are selected. */
+function targetNotes(): string[] {
+  const sel = selectedNotes();
+  return sel.length ? sel : (rollTarget()?.pattern.notes.map((n) => n.id) ?? []);
+}
+
+/** Swing only makes sense on straight grids. */
+export const swingApplies = (grid: RollGrid) => grid !== "off" && !grid.endsWith("T");
+
+/** Milliseconds to ticks at the tempo where the clip starts. */
+function msToTicks(t: RollTarget, ms: number): number {
+  const bpm = bpmAt(t.project.tempoMap, t.clip.startTick);
+  return Math.round((ms / 1000) * (bpm / 60) * t.project.ppq);
+}
 
 export const noteEdits = {
   deleteSelected() {
@@ -207,15 +264,41 @@ export const noteEdits = {
     selectNotes(created);
   },
 
-  /** Q: snap starts to the grid. With `lengths`, lengths too. Acts on all notes if none are selected. */
+  /** Q: snap starts to the grid (with swing, if set). With `lengths`, lengths too. Acts on all notes if none are selected. */
   quantize(lengths = false) {
     const t = rollTarget();
     if (!t) return;
-    const sel = selectedNotes();
-    const ids = sel.length ? sel : t.pattern.notes.map((n) => n.id);
     const grid = gridTicksNow();
     if (grid <= 1) return;
-    editPattern(lengths ? "Quantize starts and lengths" : "Quantize", (d, pid) => quantizeNotes(d, pid, ids, grid, { lengths }));
+    const swing = swingApplies(get().grid) ? get().swing : 0.5;
+    editPattern(lengths ? "Quantize starts and lengths" : "Quantize", (d, pid) => quantizeNotes(d, pid, targetNotes(), grid, { lengths, swing }));
+  },
+
+  /** Loosen timing and velocity by up to the Groove card's amounts. */
+  humanize() {
+    const t = rollTarget();
+    if (!t) return;
+    const { timingMs, velocity } = get().groove;
+    const timingTicks = msToTicks(t, timingMs);
+    editPattern("Humanize", (d, pid) => humanizeNotes(d, pid, targetNotes(), { timingTicks, velocity }));
+  },
+
+  /** Spread chords (notes starting together) by the Groove card's gap. */
+  strum() {
+    const t = rollTarget();
+    if (!t) return;
+    const { strumMs, strumDirection } = get().groove;
+    editPattern(strumDirection === "up" ? "Strum up" : "Strum down", (d, pid) => strumNotes(d, pid, targetNotes(), msToTicks(t, strumMs), strumDirection));
+  },
+
+  /** ⌥↑ / ⌥↓: move selected notes by steps of the key's scale. False if there's no key or selection. */
+  scaleStep(steps: number) {
+    const t = rollTarget();
+    const ids = selectedNotes();
+    const key = t?.project.key;
+    if (!t || !key || !ids.length || t.track.isDrum) return false;
+    editPattern("Transpose in key", (d, pid) => transposeInScale(d, pid, ids, steps, key), `scale:${ids.join(",")}`);
+    return true;
   },
 
   /** Arrow keys: semitones / grid steps. Repeated presses merge into one undo step. */

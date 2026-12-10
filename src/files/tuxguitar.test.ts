@@ -112,6 +112,8 @@ describe("TuxGuitar import", () => {
       program: 0,
       volume: 127,
       balance: 64,
+      chorus: 0,
+      reverb: 64,
       solo: false,
       mute: false,
       strings: STANDARD,

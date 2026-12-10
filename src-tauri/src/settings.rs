@@ -1,16 +1,30 @@
-//! App settings that outlive a project (currently: the chosen SoundFont),
-//! stored as JSON in the app's config folder.
+//! App settings that outlive a project (the chosen SoundFont and recently
+//! used projects), stored as JSON in the app's config folder.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+
+/// How many projects File → Open Recent lists.
+pub const MAX_RECENT: usize = 10;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     /// A SoundFont the user chose; None means the bundled one.
     pub soundfont: Option<PathBuf>,
+    /// Projects opened or saved lately, most recent first.
+    pub recent: Vec<PathBuf>,
+}
+
+impl Settings {
+    /// Put `path` at the top of the recent list.
+    pub fn add_recent(&mut self, path: &Path) {
+        self.recent.retain(|p| p != path);
+        self.recent.insert(0, path.to_path_buf());
+        self.recent.truncate(MAX_RECENT);
+    }
 }
 
 fn file(app: &AppHandle) -> Option<PathBuf> {
@@ -31,4 +45,30 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {
     }
     let json = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
     std::fs::write(f, json).map_err(|e| e.to_string())
+}
+
+/// Load, change and save the settings.
+pub fn update(app: &AppHandle, change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+    let mut s = load(app);
+    change(&mut s);
+    save(app, &s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recent_list_moves_to_top_and_is_capped() {
+        let mut s = Settings::default();
+        for i in 0..12 {
+            s.add_recent(Path::new(&format!("/p/{i}.loops")));
+        }
+        assert_eq!(s.recent.len(), MAX_RECENT);
+        assert_eq!(s.recent[0], PathBuf::from("/p/11.loops"));
+        s.add_recent(Path::new("/p/5.loops"));
+        assert_eq!(s.recent[0], PathBuf::from("/p/5.loops"));
+        assert_eq!(s.recent.iter().filter(|p| p.ends_with("5.loops")).count(), 1);
+        assert_eq!(s.recent.len(), MAX_RECENT);
+    }
 }

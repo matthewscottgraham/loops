@@ -5,7 +5,7 @@
 import { produce } from "immer";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../engine/api";
-import { assignChannels } from "../model/compile";
+import { assignChannels, clipNotes } from "../model/compile";
 import { GM_DRUM_NAMES } from "../model/gm";
 import {
   addNote,
@@ -26,8 +26,11 @@ import { useProject } from "../state/project";
 import {
   closeRoll,
   noteEdits,
+  playheadInPattern,
   rollTarget,
   selectNotes,
+  setDrumView,
+  toggleOtherTracks,
   setRollHeight,
   setRollZoom,
   useRoll,
@@ -35,11 +38,12 @@ import {
   zoomRollY,
   type RollTarget,
 } from "../state/roll";
-import { auditionDisplayTick, toggleAudition, useTransport } from "../state/transport";
+import { toggleAudition, useTransport } from "../state/transport";
 import { setFocus } from "../state/view";
 import { CloseIcon, LinkIcon, LoopIcon } from "./Icons";
 import { GridSelect, ToolCard, ToolShelf } from "./ToolShelf";
 import { InlineEdit } from "./InlineEdit";
+import { StepGrid } from "./StepGrid";
 import { ZoomControls } from "./ZoomControls";
 
 const RULER_H = 22;
@@ -50,6 +54,7 @@ const DOUBLE_CLICK_MS = 350;
 export function PianoRoll() {
   const clipId = useRoll((s) => s.clipId);
   const height = useRoll((s) => s.height);
+  const drumView = useRoll((s) => s.drumView);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
 
@@ -75,7 +80,7 @@ export function PianoRoll() {
       <div className="roll-main">
         <ToolShelf isDrum={target.track.isDrum} />
         <ToolCard target={target} />
-        <RollEditor target={target} />
+        {target.track.isDrum && drumView === "steps" ? <StepGrid target={target} /> : <RollEditor target={target} />}
       </div>
     </div>
   );
@@ -106,6 +111,8 @@ function RollToolbar({ target }: { target: RollTarget }) {
   const ready = useTransport((s) => s.status.state === "ready");
   const [renaming, setRenaming] = useState(false);
   const [editingLength, setEditingLength] = useState(false);
+  const drumView = useRoll((s) => s.drumView);
+  const showOthers = useRoll((s) => s.showOtherTracks);
 
   const linked = project.clips.filter((c) => c.patternId === pattern.id).length;
   const meter = tickToPosition(project.ppq, project.meterMap, clip.startTick).meter;
@@ -152,6 +159,23 @@ function RollToolbar({ target }: { target: RollTarget }) {
             Make unique
           </button>
         </span>
+      )}
+
+      {track.isDrum && (
+        <span className="segmented" role="group" aria-label="Drum view">
+          <button className={drumView === "steps" ? "on" : ""} onClick={() => setDrumView("steps")} title="A row per drum sound: click steps on and off">
+            Steps
+          </button>
+          <button className={drumView === "roll" ? "on" : ""} onClick={() => setDrumView("roll")} title="The full piano roll, with lengths and free timing">
+            Notes
+          </button>
+        </span>
+      )}
+      {(!track.isDrum || drumView === "roll") && (
+        <label className="roll-group" title="Draw the notes other tracks play here, faintly, for reference">
+          <input type="checkbox" checked={showOthers} onChange={toggleOtherTracks} />
+          Other tracks
+        </label>
       )}
 
       <label className="roll-group" title="Grid for drawing, moving and quantizing">
@@ -267,9 +291,15 @@ function RollEditor({ target }: { target: RollTarget }) {
     };
   }, [project.ppq, project.meterMap, clip.startTick, pattern, roll.pxPerQuarter, roll.rowHeight, roll.grid, size.w, isDrum]);
 
+  // Other tracks' notes under this loop's first pass, drawn faintly for reference.
+  const ghosts = useMemo(
+    () => (roll.showOtherTracks ? otherTrackNotes(project, clip.id, geo.L + geo.barT) : []),
+    [roll.showOtherTracks, project, clip.id, geo.L, geo.barT],
+  );
+
   // Everything draw() needs, refreshed every render so callbacks see current values.
-  const live = useRef({ target, geo, roll, key, size });
-  live.current = { target, geo, roll, key, size };
+  const live = useRef({ target, geo, roll, key, size, ghosts });
+  live.current = { target, geo, roll, key, size, ghosts };
 
   const channel = useMemo(() => assignChannels(project.tracks).get(track.id) ?? 0, [project.tracks, track.id]);
 
@@ -331,14 +361,14 @@ function RollEditor({ target }: { target: RollTarget }) {
     frame.current = 0;
     const el = scrollRef.current;
     if (!el) return;
-    const { target: t, geo: g, roll: r, key: k, size: s } = live.current;
+    const { target: t, geo: g, roll: r, key: k, size: s, ghosts: gh } = live.current;
     const sx = el.scrollLeft;
     const sy = el.scrollTop;
     const drag = dragRef.current;
     const notes = displayNotes(t.project, t.pattern.id, drag);
     const selected = selectionWithDrag(r.selectedNoteIds, drag);
     const playTick = playheadInPattern(t);
-    drawGrid(gridRef.current, s, sx, sy, g, t, notes, selected, k, drag, playTick, r.insertTick);
+    drawGrid(gridRef.current, s, sx, sy, g, t, notes, selected, k, drag, playTick, r.insertTick, gh);
     drawKeys(keysRef.current, g.keysW, s.h, sy, g, k, t.track.isDrum, previewPitch.current);
     drawRuler(rulerRef.current, s.w, sx, g, drag?.kind === "length" ? drag.tick : g.L, r.insertTick, playTick);
     drawVelocity(velRef.current, s.w, sx, g, notes, selected, t.track.color);
@@ -701,6 +731,41 @@ function RollEditor({ target }: { target: RollTarget }) {
 
 // ── Pure helpers ─────────────────────────────────────────────────────────
 
+interface GhostNote {
+  startTick: number;
+  durationTicks: number;
+  pitch: number;
+  color: string;
+}
+
+/**
+ * Notes other tracks play while this clip's loop plays its first pass (and
+ * `spanTicks` on), in pattern ticks. Drum loops see other drum tracks;
+ * instrument loops see other instruments. Muted tracks are left out.
+ */
+function otherTrackNotes(project: Project, clipId: string, spanTicks: number): GhostNote[] {
+  const clip = project.clips.find((c) => c.id === clipId);
+  const pattern = clip && project.patterns[clip.patternId];
+  const self = clip && project.tracks.find((t) => t.id === clip.trackId);
+  if (!clip || !pattern || !self || pattern.lengthTicks <= 0) return [];
+  const passStart = clip.startTick - (clip.offsetTicks % pattern.lengthTicks);
+  const out: GhostNote[] = [];
+  for (const t of project.tracks) {
+    if (t.id === self.id || t.mute || t.isDrum !== self.isDrum) continue;
+    for (const c of project.clips) {
+      if (c.trackId !== t.id || c.startTick >= passStart + spanTicks || c.startTick + c.lengthTicks <= passStart) continue;
+      const pat = project.patterns[c.patternId];
+      if (!pat) continue;
+      for (const n of clipNotes(c, pat)) {
+        const rel = n.tick - passStart;
+        if (rel + n.duration <= 0 || rel >= spanTicks) continue;
+        out.push({ startTick: rel, durationTicks: n.duration, pitch: n.pitch, color: t.color });
+      }
+    }
+  }
+  return out;
+}
+
 const minLength = (g: Geometry) => Math.max(10, Math.min(g.gridT, g.ppq / 8));
 
 /** The pattern's notes with an in-progress drag applied. */
@@ -742,17 +807,6 @@ function marqueeSelection(notes: Note[], m: { x0: number; y0: number; x1: number
     return x1 > l && x0 < r && y0 + g.rowH > t && y0 < b;
   });
   return [...new Set([...m.base, ...hits.map((n) => n.id)])];
-}
-
-/** Where the audition, or the song playhead inside this clip, is in pattern ticks. */
-function playheadInPattern(t: RollTarget): number | null {
-  const tr = useTransport.getState();
-  if (tr.auditionClipId === t.clip.id) return auditionDisplayTick();
-  if (!tr.playing) return null;
-  const tick = tr.displayTick;
-  const { clip, pattern } = t;
-  if (tick < clip.startTick || tick >= clip.startTick + clip.lengthTicks || pattern.lengthTicks <= 0) return null;
-  return (tick - clip.startTick + clip.offsetTicks) % pattern.lengthTicks;
 }
 
 function prepare(canvas: HTMLCanvasElement | null, w: number, h: number) {
@@ -823,6 +877,7 @@ function drawGrid(
   drag: Drag | null,
   playTick: number | null,
   insertTick: number,
+  ghosts: GhostNote[],
 ) {
   const ctx = prepare(canvas, s.w, s.h);
   if (!ctx) return;
@@ -852,6 +907,22 @@ function drawGrid(
     ctx.fillStyle = COLORS.accent;
     ctx.fillRect(Math.round(loopX) - 1, 0, 2, s.h);
   }
+
+  // Other tracks, faintly, behind this loop's notes.
+  for (const n of ghosts) {
+    const x = n.startTick * g.ppt - sx;
+    const w = Math.max(2, n.durationTicks * g.ppt - 1);
+    if (x > s.w || x + w < 0) continue;
+    const y = (127 - n.pitch) * g.rowH - sy;
+    if (y > s.h || y + g.rowH < 0) continue;
+    ctx.globalAlpha = 0.22;
+    ctx.fillStyle = n.color;
+    ctx.fillRect(x, y + 2, w, g.rowH - 4);
+    ctx.globalAlpha = 0.5;
+    ctx.strokeStyle = n.color;
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y + 2) + 0.5, Math.max(1, Math.round(w) - 1), g.rowH - 5);
+  }
+  ctx.globalAlpha = 1;
 
   // Notes.
   const color = t.track.color;

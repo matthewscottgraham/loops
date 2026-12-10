@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
+
+use crate::settings;
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 #[derive(Default)]
@@ -18,6 +20,18 @@ pub struct Files {
     pub dirty: AtomicBool,
     /// Files opened from Finder, waiting for the UI to load them.
     opened: Mutex<Vec<PathBuf>>,
+    app: std::sync::OnceLock<AppHandle>,
+}
+
+impl Files {
+    /// Called once at start-up, so commands can update the settings and menu.
+    pub fn set_app(&self, app: AppHandle) {
+        let _ = self.app.set(app);
+    }
+
+    fn app(&self) -> Option<&AppHandle> {
+        self.app.get()
+    }
 }
 
 /// A file was opened from Finder (double-click, Open With, or dropped on the
@@ -36,13 +50,59 @@ pub fn take_opened_file(files: State<'_, Files>) -> Result<Option<OpenedFile>, S
         if queue.is_empty() { None } else { Some(queue.remove(0)) }
     };
     let Some(path) = next else { return Ok(None) };
+    if is_project(&path) {
+        remember(files.app(), &path);
+    }
+    read_opened(&files, path).map(Some)
+}
+
+/// Read a file the user picked (or opened from Finder or Open Recent) and
+/// allow it to be saved back.
+fn read_opened(files: &Files, path: PathBuf) -> Result<OpenedFile, String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
     files.approved.lock().unwrap().insert(path.clone());
-    Ok(Some(OpenedFile {
+    Ok(OpenedFile {
         name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         path: path.to_string_lossy().into_owned(),
         bytes,
-    }))
+    })
+}
+
+fn is_project(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("loops") || e.eq_ignore_ascii_case("17t"))
+}
+
+/// Add a project to File → Open Recent.
+fn remember(app: Option<&AppHandle>, path: &std::path::Path) {
+    let Some(app) = app else { return };
+    if settings::update(app, |s| s.add_recent(path)).is_ok() {
+        crate::refresh_menu(app);
+    }
+}
+
+/// Open the `index`th project in File → Open Recent. A file that's gone is
+/// taken off the list.
+#[tauri::command]
+pub fn open_recent(app: AppHandle, files: State<'_, Files>, index: usize) -> Result<Option<OpenedFile>, String> {
+    let Some(path) = settings::load(&app).recent.get(index).cloned() else { return Ok(None) };
+    match read_opened(&files, path.clone()) {
+        Ok(f) => {
+            remember(Some(&app), &path);
+            Ok(Some(f))
+        }
+        Err(e) => {
+            let _ = settings::update(&app, |s| s.recent.retain(|p| p != &path));
+            crate::refresh_menu(&app);
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn clear_recent(app: AppHandle) -> Result<(), String> {
+    settings::update(&app, |s| s.recent.clear())?;
+    crate::refresh_menu(&app);
+    Ok(())
 }
 
 #[derive(Serialize)]
@@ -74,13 +134,10 @@ pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) ->
         return Ok(None);
     };
     let path = to_path(picked)?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
-    files.approved.lock().unwrap().insert(path.clone());
-    Ok(Some(OpenedFile {
-        name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
-        path: path.to_string_lossy().into_owned(),
-        bytes,
-    }))
+    if kind == "project" {
+        remember(Some(&app), &path);
+    }
+    read_opened(&files, path).map(Some)
 }
 
 /// Write `bytes` to `path` if the user chose it earlier, otherwise ask where
@@ -114,6 +171,9 @@ pub async fn save_file(
     std::fs::write(&tmp, &bytes).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
     std::fs::rename(&tmp, &target).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
     files.approved.lock().unwrap().insert(target.clone());
+    if kind == "project" {
+        remember(Some(&app), &target);
+    }
     Ok(Some(target.to_string_lossy().into_owned()))
 }
 
@@ -160,9 +220,88 @@ pub fn set_document(app: AppHandle, files: State<'_, Files>, title: String, dirt
 #[tauri::command]
 pub fn exit_app(app: AppHandle, files: State<'_, Files>) {
     files.dirty.store(false, Ordering::Relaxed);
+    // Unsaved changes were saved or deliberately discarded: nothing to recover.
+    let _ = clear_recovery(app.clone());
     app.exit(0);
 }
 
 pub fn is_dirty(app: &AppHandle) -> bool {
     app.try_state::<Files>().is_some_and(|f| f.dirty.load(Ordering::Relaxed))
+}
+
+// ── Crash recovery ──────────────────────────────────────────────────────
+//
+// While a project has unsaved changes the UI keeps a copy in the app's data
+// folder. It's removed once the changes are saved or discarded, so finding
+// one at start-up means the app didn't quit normally.
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecoveryInfo {
+    name: String,
+    /// The project's file, if it had one (only ever a path the user chose).
+    path: Option<PathBuf>,
+    /// When the copy was written, in milliseconds since 1970.
+    saved_at: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recovered {
+    name: String,
+    path: Option<String>,
+    saved_at: u64,
+    bytes: Vec<u8>,
+}
+
+fn recovery_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path().app_data_dir().map(|d| d.join("Recovery")).map_err(|e| e.to_string())
+}
+
+/// Keep a copy of the unsaved project.
+#[tauri::command]
+pub fn write_recovery(app: AppHandle, files: State<'_, Files>, name: String, path: Option<String>, bytes: Vec<u8>) -> Result<(), String> {
+    let dir = recovery_dir(&app)?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
+    let saved_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let info = serde_json::to_vec(&RecoveryInfo { name, path, saved_at }).map_err(|e| e.to_string())?;
+    // Project first, then the info that marks it complete.
+    let tmp = dir.join("project.saving");
+    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join("project.loops")).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("info.json"), info).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn clear_recovery(app: AppHandle) -> Result<(), String> {
+    let dir = recovery_dir(&app)?;
+    for f in ["info.json", "project.loops", "project.saving"] {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    Ok(())
+}
+
+/// The copy left by a session that didn't end normally, if any. Its file
+/// (if it had one) may be saved to again without asking.
+#[tauri::command]
+pub fn take_recovery(app: AppHandle, files: State<'_, Files>) -> Option<Recovered> {
+    let dir = recovery_dir(&app).ok()?;
+    let info: RecoveryInfo = serde_json::from_slice(&std::fs::read(dir.join("info.json")).ok()?).ok()?;
+    let bytes = std::fs::read(dir.join("project.loops")).ok()?;
+    if let Some(p) = &info.path {
+        files.approved.lock().unwrap().insert(p.clone());
+    }
+    Some(Recovered { name: info.name, path: info.path.map(|p| p.to_string_lossy().into_owned()), saved_at: info.saved_at, bytes })
+}
+
+/// A two-button question. Returns true for `ok`.
+#[tauri::command]
+pub async fn ask(app: AppHandle, title: String, message: String, ok: String, cancel: String) -> bool {
+    app.dialog()
+        .message(message)
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(ok, cancel))
+        .blocking_show()
 }
