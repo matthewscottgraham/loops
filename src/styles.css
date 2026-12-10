@@ -433,16 +433,11 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 .shelf-sep { width: 20px; height: 1px; margin: 3px 0; background: var(--line); }
 
 .tool-card {
-  position: absolute;
-  top: 8px;
-  z-index: 7;
-  width: 300px;
-  max-height: calc(100% - 16px);
+  width: 290px;
+  flex-shrink: 0;
   overflow-y: auto;
   background: #26272b;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  border-right: 1px solid var(--line);
   font-size: 12px;
 }
 .tool-card header { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 5px 12px; }

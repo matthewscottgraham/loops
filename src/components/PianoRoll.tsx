@@ -74,6 +74,7 @@ export function PianoRoll() {
       <RollToolbar target={target} />
       <div className="roll-main">
         <ToolShelf isDrum={target.track.isDrum} />
+        <ToolCard target={target} />
         <RollEditor target={target} />
       </div>
     </div>
@@ -692,7 +693,6 @@ function RollEditor({ target }: { target: RollTarget }) {
           if (scrollRef.current) scrollRef.current.scrollLeft = 0;
         }}
       />
-      <ToolCard target={target} left={geo.keysW + 8} />
       <div className="roll-vel-label">Velocity</div>
       <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(VEL_H) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />
     </div>

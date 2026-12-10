@@ -1,6 +1,6 @@
 // The piano roll's tool shelf (left edge) and the cards its tools open.
 // Select and Draw are modes; Chord, Quantize and Key & scale open a card
-// with their controls, docked beside the shelf until closed.
+// with their controls, docked beside the shelf (the grid narrows) until closed.
 
 import type { ReactNode } from "react";
 import { ROLL_GRIDS, type RollGrid } from "../model/notes";
@@ -48,12 +48,12 @@ function ShelfButton({ label, hint, active, onClick, children }: { label: string
   );
 }
 
-/** The open tool's card, if any (drum tracks have no chord or key tools). */
-export function ToolCard({ target, left }: { target: RollTarget; left: number }) {
+/** The open tool's card, docked between the shelf and the keyboard (drum tracks have no chord or key tools). */
+export function ToolCard({ target }: { target: RollTarget }) {
   const card = useRoll((s) => s.card);
   if (!card || (target.track.isDrum && card !== "quantize")) return null;
   return (
-    <section className="tool-card" style={{ left }} aria-label={CARD_TITLES[card]}>
+    <section className="tool-card" aria-label={CARD_TITLES[card]}>
       <header>
         <h3>{CARD_TITLES[card]}</h3>
         <button className="small ghost" onClick={closeCard} title="Close (Esc)" aria-label="Close">
