@@ -16,7 +16,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     title: "Timeline",
     rows: [
       ["Drag in bar numbers", "Move the playhead"],
-      ["Double-click lane", "New loop"],
+      ["Double-click lane", "New loop (opens it in the editor)"],
       ["Drag · ⌥ drag", "Move clips · linked copy"],
       ["Drag right edge", "Repeat the loop"],
       ["⌘T", "Split at the playhead"],

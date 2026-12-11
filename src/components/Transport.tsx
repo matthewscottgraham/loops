@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { setMasterVolume, setMeterAt, toggleLoop } from "../model/actions";
 import { formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
 import { useProject } from "../state/project";
@@ -102,11 +102,15 @@ function ShareButton() {
   // Read when the menu opens (that re-renders): the clip open in the piano roll, else the selection.
   const hasLoop = !!useRoll.getState().clipId || selectedClips().length > 0;
   const close = () => setAt(null);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
+        ref={button}
         className="icon ghost"
         aria-label="Share"
+        aria-haspopup="menu"
+        aria-expanded={!!at}
         title="Send the project or a MIDI file to another device"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -116,7 +120,7 @@ function ShareButton() {
         <ShareIcon />
       </button>
       {at && (
-        <Popover at={at} onClose={close}>
+        <Popover at={at} onClose={close} anchor={button.current}>
           <Menu
             onClose={close}
             items={[

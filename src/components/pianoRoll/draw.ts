@@ -130,7 +130,7 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
 
   // Notes.
   const color = t.track.color;
-  ctx.font = "10px -apple-system, system-ui, sans-serif";
+  ctx.font = "11px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "middle";
   const L = drag?.kind === "length" ? drag.tick : g.L;
   for (const n of notes) {
@@ -147,7 +147,7 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
     ctx.globalAlpha = 1;
     ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.45)";
     ctx.strokeRect(Math.round(x) + 0.5, Math.round(y + 1) + 0.5, Math.max(1, Math.round(w) - 1), g.rowH - 3);
-    if (w > 30 && g.rowH >= 10) {
+    if (w > 30 && g.rowH >= 12) {
       ctx.fillStyle = "rgba(0,0,0,0.7)";
       ctx.fillText(t.track.isDrum ? (GM_DRUM_NAMES[n.pitch] ?? pitchName(n.pitch)) : pitchName(n.pitch), x + 3, y + g.rowH / 2, w - 5);
     }
@@ -181,7 +181,7 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
 export function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number, sy: number, g: Geometry, key: Key | null, isDrum: boolean, sounding: number | null) {
   const ctx = prepare(canvas, w, h);
   if (!ctx) return;
-  ctx.font = "9px -apple-system, system-ui, sans-serif";
+  ctx.font = "11px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "middle";
   const top = Math.max(0, Math.floor(sy / g.rowH));
   const bottom = Math.min(127, Math.ceil((sy + h) / g.rowH));
@@ -194,7 +194,7 @@ export function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number,
       ctx.fillRect(0, y, w, g.rowH);
       ctx.fillStyle = "rgba(0,0,0,0.35)";
       ctx.fillRect(0, y + g.rowH - 1, w, 1);
-      if (g.rowH >= 9 && GM_DRUM_NAMES[pitch]) {
+      if (g.rowH >= 11 && GM_DRUM_NAMES[pitch]) {
         ctx.fillStyle = COLORS.text;
         ctx.fillText(GM_DRUM_NAMES[pitch], 4, y + g.rowH / 2, w - 8);
       }
@@ -208,7 +208,7 @@ export function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number,
     }
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.fillRect(0, y + g.rowH - 1, w, 1);
-    if (pitch % 12 === 0 && g.rowH >= 8) {
+    if (pitch % 12 === 0 && g.rowH >= 11) {
       ctx.fillStyle = COLORS.keyBlack;
       ctx.fillText(pitchName(pitch), w - 26, y + g.rowH / 2);
     }
@@ -220,7 +220,7 @@ export function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: numbe
   if (!ctx) return;
   ctx.fillStyle = COLORS.rulerBg;
   ctx.fillRect(0, 0, w, RULER_H);
-  ctx.font = "10px -apple-system, system-ui, sans-serif";
+  ctx.font = "11px -apple-system, system-ui, sans-serif";
   ctx.textBaseline = "top";
   const beatPx = g.beatT * g.ppt;
   const step = beatPx >= 6 ? g.beatT : g.barT;

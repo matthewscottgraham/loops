@@ -1,7 +1,7 @@
 // Stand-ins for the Mac's menu bar and keyboard on iPhone/iPad: a File menu in
 // the transport, and an edit bar that floats up while clips or notes are
 // selected (there's no ⌘C, ⌫ or right-click to reach those otherwise).
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { headerWidth, isCompact, useCompact } from "../compact";
 import { MenuIcon } from "./Icons";
 import { clipEdits } from "../state/clipEdits";
@@ -18,11 +18,15 @@ export function FileMenuButton() {
   // Phones: a menu icon, as there's little room in the transport.
   const phone = useCompact();
   const close = () => setAt(null);
+  const button = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button
+        ref={button}
         className={`file-menu-button ${phone ? "icon" : ""} ${at ? "on" : ""}`}
         aria-label="File"
+        aria-haspopup="menu"
+        aria-expanded={!!at}
         title="New, open, save and import"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -32,7 +36,7 @@ export function FileMenuButton() {
         {phone ? <MenuIcon size={18} /> : "File"}
       </button>
       {at && (
-        <Popover at={at} onClose={close}>
+        <Popover at={at} onClose={close} anchor={button.current}>
           <Menu
             onClose={close}
             items={[

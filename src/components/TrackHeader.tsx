@@ -53,7 +53,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
             {track.name}
           </div>
         )}
-        <button className="more ghost" onClick={(e) => openAt("menu", e)} title="Track options" aria-label="Track options">
+        <button className="more ghost" onClick={(e) => openAt("menu", e)} title="Track options" aria-label={`Options for ${track.name}`} aria-haspopup="menu" aria-expanded={open?.kind === "menu"}>
           <MoreIcon />
         </button>
       </div>
@@ -63,14 +63,17 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         <CaretIcon />
       </button>
       <div className="controls">
-        <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => trackEdits.toggleMute(track)} title="Mute">
+        <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => trackEdits.toggleMute(track)} title="Mute" aria-label={`Mute ${track.name}`} aria-pressed={track.mute}>
           M
         </button>
-        <button className={`ms solo ${track.solo ? "on" : ""}`} onClick={() => trackEdits.toggleSolo(track)} title="Solo">
+        <button className={`ms solo ${track.solo ? "on" : ""}`} onClick={() => trackEdits.toggleSolo(track)} title="Solo" aria-label={`Solo ${track.name}`} aria-pressed={track.solo}>
           S
         </button>
         <button
           className={`ms fx ${fxChanged(track) ? "on" : ""}`}
+          aria-label={`Effects for ${track.name}`}
+          aria-haspopup="dialog"
+          aria-expanded={open?.kind === "fx"}
           onClick={(e) => openAt("fx", e)}
           title={`Effects: reverb ${pct(track.reverb)}, chorus ${pct(track.chorus)}${compact ? `, pan ${formatPan(track.pan)}` : ""}`}
         >
@@ -79,7 +82,8 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         <input
           type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
           style={levelFill(track.volume)}
-          aria-label="Volume"
+          aria-label={`${track.name} volume`}
+          aria-valuetext={formatDb(track.volume)}
           title={`Volume ${formatDb(track.volume)} (double-click to reset)`}
           onChange={(e) => trackEdits.volume(track, Number(e.target.value))}
           onDoubleClick={() => trackEdits.volume(track, DEFAULT_VOLUME)}
@@ -87,7 +91,8 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         {!compact && <input
           type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
           style={panFill(track.pan)}
-          aria-label="Pan"
+          aria-label={`${track.name} pan`}
+          aria-valuetext={formatPan(track.pan)}
           title={`Pan ${formatPan(track.pan)} (double-click to centre)`}
           onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
           onDoubleClick={() => trackEdits.pan(track, 0)}

@@ -4,7 +4,7 @@
 // the piano roll, ready for notes.
 
 import { barTicksFor, barToTick, meterAtBar, tickToBar } from "../../model/time";
-import { clipEdits, selectedClips } from "../../state/clipEdits";
+import { clipEdits } from "../../state/clipEdits";
 import { useProject } from "../../state/project";
 import { openRoll } from "../../state/roll";
 import { useTransport } from "../../state/transport";
@@ -27,9 +27,7 @@ export function NewLoopButton({ trackId, k, hint }: Props) {
   const start = barToTick(ppq, meterMap, bar);
 
   const create = () => {
-    clipEdits.create(trackId, start, barTicksFor(ppq, meterAtBar(meterMap, bar)));
-    const [id] = selectedClips();
-    if (id) openRoll(id);
+    openRoll(clipEdits.create(trackId, start, barTicksFor(ppq, meterAtBar(meterMap, bar))));
   };
 
   return (

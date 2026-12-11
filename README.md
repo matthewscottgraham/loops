@@ -53,7 +53,7 @@ Timeline editing:
 |---|---|
 | Add a track | + Instrument or + Drums under the tracks: choose the instrument (or kit) first; the track is named after it |
 | Move the playhead | Click or drag in the bar numbers (⌘ ignores the beat grid) |
-| New loop | Double-click an empty lane, or right-click → New loop here |
+| New loop | + New loop in an empty lane, double-click an empty lane, or right-click → New loop here; the loop opens in the editor |
 | Select | Click; Shift-click to add; drag on empty space for a box; ⌘A for all |
 | Move / linked copy | Drag; hold Alt (⌥) while dragging to copy |
 | Repeat / trim | Drag a clip's right edge past the loop end / drag its left edge |

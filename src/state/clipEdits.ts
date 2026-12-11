@@ -38,11 +38,13 @@ export function playheadTick(): number {
 const freshIds = (n: number) => Array.from({ length: n }, () => newId("clip"));
 
 export const clipEdits = {
-  create(trackId: string, startTick: number, lengthTicks: number) {
+  /** Make an empty loop on a track and select it; returns the new clip's id. */
+  create(trackId: string, startTick: number, lengthTicks: number): string {
     const id = newId("clip");
     edit("New loop", (d) => void createClip(d, trackId, startTick, lengthTicks, { clip: id }));
     selectClips([id]);
     selectTrack(trackId);
+    return id;
   },
 
   deleteSelected() {

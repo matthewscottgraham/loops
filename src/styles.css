@@ -9,7 +9,7 @@
   --line-soft: #242528;
   --text: #e6e6e8;
   --muted: #94959b;
-  --faint: #66676d;
+  --faint: #8d8e94;      /* 4.5:1 on --bg, --panel and popovers (WCAG AA) */
   --accent: #f0883e;
   --accent-ink: #1c1206;  /* text on the accent */
   --accent-soft: rgba(240, 136, 62, 0.16);
@@ -318,14 +318,14 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
   width: 22px;
   height: 18px;
   padding: 0;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   border-radius: 3px;
   color: var(--muted);
 }
 .ms.mute.on, .ms.mute.on:hover:not(:disabled) { background: var(--mute); border-color: var(--mute); color: #1d1704; }
 .ms.solo.on, .ms.solo.on:hover:not(:disabled) { background: var(--solo); border-color: var(--solo); color: #06121f; }
-.ms.fx { width: 24px; font-size: 9px; letter-spacing: 0.02em; }
+.ms.fx { width: 24px; font-size: 11px; }
 .ms.fx.on { color: var(--accent); border-color: var(--accent); }
 .fx-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; width: 230px; }
 .fx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
@@ -361,7 +361,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 
 .clip { position: absolute; top: 5px; bottom: 5px; border: 1px solid; border-radius: 4px; overflow: hidden; z-index: 1; }
 .clip.dim { opacity: 0.4; }
-.clip-label { display: flex; align-items: center; gap: 3px; font-size: 10px; font-weight: 500; padding: 1px 5px; height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4f4f5; }
+.clip-label { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; padding: 1px 5px; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4f4f5; }
 .clip-label .link { opacity: 0.8; }
 .clip svg.notes { position: absolute; top: 16px; left: 0; width: 100%; height: calc(100% - 18px); }
 .repeat-line { stroke: rgba(255, 255, 255, 0.25); stroke-width: 1; stroke-dasharray: 3 3; }
@@ -389,7 +389,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 }
 .track-header button.instrument:hover { background: var(--panel-3); color: var(--text); }
 .track-header button.instrument .label { overflow: hidden; text-overflow: ellipsis; }
-.kind-tag { font-size: 9px; font-weight: 700; letter-spacing: 0.02em; padding: 0 3px; border-radius: 2px; border: 1px solid var(--line); color: var(--muted); line-height: 12px; }
+.kind-tag { font-size: 11px; font-weight: 600; padding: 0 3px; border-radius: 2px; border: 1px solid var(--line); color: var(--muted); line-height: 14px; }
 
 .add-track-row { height: 40px; border-bottom: none; }
 .add-track { display: flex; gap: 6px; align-items: center; padding: 0 10px; background: var(--bg); }
@@ -454,7 +454,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .clip .edge-start { left: 0; }
 .clip .edge-end { right: 0; }
 .clip .edge:hover { background: rgba(255, 255, 255, 0.18); }
-.clip-label .inline-edit { padding: 0 3px; font-size: 10px; }
+.clip-label .inline-edit { padding: 0 3px; font-size: 11px; }
 .marquee { position: fixed; z-index: 50; border: 1px solid var(--accent); background: rgba(240, 136, 62, 0.1); pointer-events: none; }
 
 /* ── Piano roll ─────────────────────────────────────────────────────── */
@@ -491,7 +491,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .roll-body { position: relative; flex: 1; display: grid; min-height: 0; overflow: hidden; }
 .roll-keys { min-height: 0; }
 .roll-corner, .roll-vel-label { background: var(--panel); border-right: 1px solid var(--line); }
-.roll-vel-label { font-size: 10px; color: var(--muted); padding: 5px 7px; border-top: 1px solid var(--line); }
+.roll-vel-label { font-size: 11px; color: var(--muted); padding: 5px 7px; border-top: 1px solid var(--line); }
 .roll-ruler { display: block; border-bottom: 1px solid var(--line); }
 .roll-keys { display: block; cursor: pointer; border-right: 1px solid var(--line); }
 .roll-scroll { position: relative; overflow: auto; min-height: 0; min-width: 0; }
@@ -574,7 +574,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .card-footer .chord-notes { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
 .inline-check { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
 .inline-check.disabled { opacity: 0.5; }
-kbd { font: inherit; font-size: 10px; color: var(--faint); margin-left: 2px; }
+kbd { font: inherit; font-size: 11px; color: var(--faint); margin-left: 2px; }
 button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
 .segmented { display: inline-flex; }
@@ -605,7 +605,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .step-grid { flex: 1; overflow: auto; display: grid; grid-auto-rows: 22px; align-content: start; padding-bottom: 6px; }
 .step-corner, .step-num { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); height: 22px; }
 .step-corner { left: 0; z-index: 3; border-right: 1px solid var(--line); }
-.step-num { font-size: 10px; color: var(--faint); display: flex; align-items: center; padding-left: 3px; font-variant-numeric: tabular-nums; }
+.step-num { font-size: 11px; color: var(--faint); display: flex; align-items: center; padding-left: 3px; font-variant-numeric: tabular-nums; }
 .step-num.bar { color: var(--muted); border-left: 1px solid var(--line); }
 .step-num.now { color: var(--accent-ink); background: var(--accent); }
 .step-label {
@@ -683,7 +683,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   button.tempo-menu { width: 30px; }
   input[type="range"] { height: 30px; }
   input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8.5px; }
-  .ms { width: 28px; height: 26px; font-size: 11px; }
+  .ms { width: 28px; height: 26px; }
   .ms.fx { width: 30px; }
   /* Three lines in an 84px row: name, instrument, M/S/FX + volume. */
   .track-row { height: 84px; }
@@ -826,7 +826,7 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
 .cv-chord.preview { opacity: 0.6; border-style: dashed; pointer-events: none; }
 .cv-chord.outside { opacity: 0.35; }
 .cv-chord-name { font-weight: 600; font-size: 14px; white-space: nowrap; }
-.cv-chord-oct { font-size: 10px; color: var(--muted); margin-top: 3px; }
+.cv-chord-oct { font-size: 11px; color: var(--muted); margin-top: 3px; }
 .cv-edge { position: absolute; top: 0; bottom: 0; right: 0; width: 10px; cursor: ew-resize; }
 .cv-hint { position: absolute; left: 10px; top: 22px; color: var(--faint); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .cv-hits { height: 40px; }

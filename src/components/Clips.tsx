@@ -42,9 +42,10 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
     return snapAtOrBefore(useProject.getState().project, raw, useView.getState().snap);
   };
 
+  /** Make a one-bar loop and open it, ready for notes (as the New loop button does). */
   const newLoop = (trackId: string, start: number) => {
     const p = useProject.getState().project;
-    clipEdits.create(trackId, start, barTicksFor(p.ppq, tickToPosition(p.ppq, p.meterMap, start).meter));
+    openRoll(clipEdits.create(trackId, start, barTicksFor(p.ppq, tickToPosition(p.ppq, p.meterMap, start).meter)));
   };
 
   const onLaneDoubleClick = (e: React.MouseEvent, trackId: string) => {
