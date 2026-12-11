@@ -1,0 +1,442 @@
+// The piano roll's Chords view (instrument tracks): the loop's chord part.
+// The top lane lays chords out in time; the Rhythm lane below sets when
+// they're struck (none: each chord is held). The Notes strip shows what that
+// plays. Chords come from the Chord tool beside it: tap Add, or drag one in.
+//
+// Navigation matches the other editors: with the Pan tool a finger scrolls,
+// a tap selects a chord (or sets a hit) and a selected chord drags.
+
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { chordName, chordType } from "../model/chords";
+import { chordPartNotes, setChordRhythm, setHit, updateChordPart, DEFAULT_RHYTHM } from "../model/chordParts";
+import { floorToGrid, rollGridTicks, snapToGrid } from "../model/notes";
+import { NOTE_NAMES } from "../model/scales";
+import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
+import type { ChordPart } from "../model/types";
+import { useProject } from "../state/project";
+import { chordEdits, playheadInPattern, selectChords, setChord, setRollZoom, useRoll, type RollTarget } from "../state/roll";
+import { useTransport } from "../state/transport";
+import { coarsePointer } from "../compact";
+import { dropTargets } from "../dragOut";
+import { holdTouchScroll, registerPinch } from "../touch";
+import { zoomRollX } from "../state/roll";
+
+const LABEL_W = 64;
+const DRAG_PX = 5;
+/** Hit strengths a long press (or right-click) steps through. */
+const NEXT_VELOCITY: Record<number, number> = { 100: 127, 127: 64, 64: 100 };
+
+const label = (c: { root: number; typeId: string; inversion: number }) => {
+  const name = chordName(c.root, c.typeId);
+  if (!c.inversion) return name;
+  const iv = chordType(c.typeId).intervals;
+  return `${name}/${NOTE_NAMES[(c.root + iv[c.inversion % iv.length]) % 12]}`;
+};
+
+type Drag = { id: string; startTick: number; lengthTicks: number };
+
+export function ChordView({ target }: { target: RollTarget }) {
+  const { project, pattern, clip, track } = target;
+  const ppq = project.ppq;
+  const tool = useRoll((s) => s.tool);
+  const grid = useRoll((s) => s.grid);
+  const pxPerQuarter = useRoll((s) => s.pxPerQuarter);
+  const insertTick = useRoll((s) => s.insertTick);
+  const selected = useRoll((s) => s.selectedChordIds);
+  const chordSettings = useRoll((s) => s.chord);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [dropPreview, setDropPreview] = useState<ChordPart | null>(null);
+  const playTick = usePlayhead(target);
+
+  const meter = tickToPosition(ppq, project.meterMap, clip.startTick).meter;
+  const barT = barTicksFor(ppq, meter);
+  const beatT = beatTicks(ppq, meter.den);
+  const gridT = Math.max(rollGridTicks(ppq, grid), 1) > 1 ? rollGridTicks(ppq, grid) : ppq / 4;
+  const L = pattern.lengthTicks;
+  const k = pxPerQuarter / ppq;
+  const contentW = Math.max(width - LABEL_W, (L + barT) * k);
+  const rhythm = pattern.chordRhythm ?? DEFAULT_RHYTHM;
+  const hits = useMemo(() => new Map(rhythm.hits.map((h) => [h.tick, h.velocity])), [rhythm.hits]);
+  const parts = useMemo(() => {
+    const list = (pattern.chords ?? []).map((c) => (drag?.id === c.id ? { ...c, startTick: drag.startTick, lengthTicks: drag.lengthTicks } : c));
+    return dropPreview ? [...list, dropPreview] : list;
+  }, [pattern.chords, drag, dropPreview]);
+  const played = useMemo(() => chordPartNotes(pattern), [pattern]);
+  const edit = useProject((s) => s.edit);
+
+  // ── Size, fit and zoom ──
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+    ro.observe(el);
+    setWidth(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  const fitted = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!width || fitted.current === clip.id) return;
+    fitted.current = clip.id;
+    setRollZoom((width - LABEL_W - 24) / Math.max(L / ppq, 1));
+  }, [width, clip.id, L, ppq]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    return registerPinch(el, (factor) => zoomRollX(factor));
+  }, []);
+
+  // ── Geometry ──
+  const tickAt = (clientX: number) => {
+    const el = scrollRef.current!;
+    return (clientX - el.getBoundingClientRect().left + el.scrollLeft - LABEL_W) / k;
+  };
+  const floorTick = (clientX: number) => Math.max(0, Math.min(L - 1, floorToGrid(tickAt(clientX), gridT)));
+
+  // Chords dragged in from the Chord tool land in the chord lane.
+  useEffect(() => {
+    dropTargets.chordPart = {
+      at(x, y) {
+        const lane = scrollRef.current?.querySelector(".cv-chords");
+        const r = lane?.getBoundingClientRect();
+        if (!r || x < r.left + LABEL_W || x > r.right || y < r.top - 20 || y > r.bottom + 60) return null;
+        return Math.max(0, Math.min(L - 1, floorToGrid(tickAt(x), gridT)));
+      },
+      preview(part) {
+        setDropPreview(part ? { ...part, id: "drop~preview" } : null);
+      },
+    };
+    return () => {
+      dropTargets.chordPart = null;
+    };
+  });
+
+  /** Scroll with the pointer; `onTap` if it never moved. */
+  const pan = (e: React.PointerEvent, onTap: () => void) => {
+    const el = scrollRef.current!;
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const left = el.scrollLeft;
+    const top = el.scrollTop;
+    let moved = false;
+    const target = e.currentTarget as HTMLElement;
+    target.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_PX) return;
+      moved = true;
+      el.scrollLeft = left - (ev.clientX - x0);
+      el.scrollTop = top - (ev.clientY - y0);
+    };
+    const up = (ev: PointerEvent) => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      target.removeEventListener("pointercancel", up);
+      if (!moved && ev.type === "pointerup") onTap();
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
+    target.addEventListener("pointercancel", up);
+  };
+
+  /** Wait for a tap (touch with the Pan tool: anything else is a scroll the system takes). */
+  const onTap = (e: React.PointerEvent, then: () => void) => {
+    const el = e.currentTarget as HTMLElement;
+    const end = (ev: PointerEvent) => {
+      el.removeEventListener("pointerup", end);
+      el.removeEventListener("pointercancel", end);
+      if (ev.type === "pointerup") then();
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  };
+
+  const pick = (c: ChordPart) => {
+    selectChords([c.id]);
+    setChord({ root: c.root, typeId: c.typeId, inversion: c.inversion, octave: c.octave });
+  };
+
+  const addHere = (tick: number) => {
+    const { root, typeId, inversion, octave, length } = chordSettings;
+    const len = { beat: beatT, "2beats": 2 * beatT, bar: barT, "2bars": 2 * barT, "4bars": 4 * barT }[length];
+    chordEdits.add({ root, typeId, inversion, octave }, tick, len, `Add ${chordName(root, typeId)}`);
+  };
+
+  // ── Chord lane ──
+  const lastDown = useRef({ t: 0, x: 0 });
+  const onChordLaneDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const now = performance.now();
+    const double = now - lastDown.current.t < 350 && Math.abs(e.clientX - lastDown.current.x) < 20;
+    lastDown.current = { t: double ? 0 : now, x: e.clientX };
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chord-id]");
+    const c = el && pattern.chords?.find((x) => x.id === el.dataset.chordId);
+    const touchPan = e.pointerType === "touch" && tool === "pan";
+
+    if (!c) {
+      const tick = floorTick(e.clientX);
+      const empty = () => {
+        useRoll.setState({ insertTick: tick });
+        selectChords([]);
+      };
+      if (double || tool === "draw") {
+        addHere(tick);
+        return;
+      }
+      if (touchPan) return onTap(e, empty);
+      if (tool === "pan") return pan(e, empty);
+      empty();
+      return;
+    }
+
+    const isSel = selected.includes(c.id);
+    if (touchPan && !isSel) return onTap(e, () => pick(c));
+    if (!isSel) pick(c);
+    const edge = (e.target as HTMLElement).classList.contains("cv-edge");
+    const x0 = e.clientX;
+    let moved = false;
+    const lane = e.currentTarget as HTMLElement;
+    lane.setPointerCapture(e.pointerId);
+    let last: Drag = { id: c.id, startTick: c.startTick, lengthTicks: c.lengthTicks };
+    const touch = e.pointerType === "touch";
+    if (touch) holdTouchScroll(true);
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientX - x0) < DRAG_PX) return;
+      moved = true;
+      const dx = (ev.clientX - x0) / k;
+      last = edge
+        ? { ...last, lengthTicks: Math.max(gridT, snapToGrid(c.startTick + c.lengthTicks + dx, gridT) - c.startTick) }
+        : { ...last, startTick: Math.max(0, Math.min(L - gridT, snapToGrid(c.startTick + dx, gridT))) };
+      setDrag(last);
+    };
+    const up = (ev: PointerEvent) => {
+      lane.removeEventListener("pointermove", move);
+      lane.removeEventListener("pointerup", up);
+      lane.removeEventListener("pointercancel", up);
+      if (touch) holdTouchScroll(false);
+      setDrag(null);
+      if (!moved || ev.type !== "pointerup") return;
+      if (last.startTick === c.startTick && last.lengthTicks === c.lengthTicks) return;
+      edit(edge ? "Resize chord" : "Move chord", (d) => updateChordPart(d, pattern.id, c.id, { startTick: last.startTick, lengthTicks: last.lengthTicks }));
+    };
+    lane.addEventListener("pointermove", move);
+    lane.addEventListener("pointerup", up);
+    lane.addEventListener("pointercancel", up);
+  };
+
+  // ── Rhythm lane: tap steps on and off; a drag paints (except a finger with Pan) ──
+  const steps = Math.ceil(L / gridT);
+  const paint = useRef<{ on: boolean; done: Set<number>; key: string } | null>(null);
+  const applyHit = (tick: number) => {
+    const p = paint.current;
+    if (!p || p.done.has(tick) || tick >= L) return;
+    p.done.add(tick);
+    if (p.on === hits.has(tick)) return;
+    edit(p.on ? "Set hits" : "Clear hits", (d) => setHit(d, pattern.id, tick, p.on ? 100 : null), { coalesceKey: p.key });
+  };
+  const stepAt = (clientX: number) => Math.floor(tickAt(clientX) / gridT) * gridT;
+  const onHitDown = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
+    const tick = stepAt(e.clientX);
+    if (tick < 0 || tick >= L) return;
+    const start = () => (paint.current = { on: !hits.has(tick), done: new Set(), key: `hits:${performance.now()}` });
+    if (e.pointerType === "touch" && tool === "pan") {
+      return onTap(e, () => {
+        start();
+        applyHit(tick);
+        paint.current = null;
+      });
+    }
+    start();
+    applyHit(tick);
+    const lane = e.currentTarget as HTMLElement;
+    lane.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => applyHit(stepAt(ev.clientX));
+    const up = () => {
+      paint.current = null;
+      lane.removeEventListener("pointermove", move);
+      lane.removeEventListener("pointerup", up);
+      lane.removeEventListener("pointercancel", up);
+    };
+    lane.addEventListener("pointermove", move);
+    lane.addEventListener("pointerup", up);
+    lane.addEventListener("pointercancel", up);
+  };
+  const onHitMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const tick = stepAt(e.clientX);
+    const v = hits.get(tick);
+    if (v === undefined) return;
+    edit("Change hit", (d) => setHit(d, pattern.id, tick, NEXT_VELOCITY[v] ?? 100));
+  };
+
+  // ── Drawing ──
+  const lines: { x: number; cls: string; label?: number }[] = [];
+  for (let t = 0; t * k <= contentW; t += gridT) {
+    lines.push({ x: t * k, cls: t % barT === 0 ? "bar" : t % beatT === 0 ? "beat" : "", label: t % barT === 0 ? t / barT + 1 : undefined });
+  }
+  const pitches = played.map((n) => n.pitch);
+  const lo = pitches.length ? Math.min(...pitches) : 48;
+  const hi = pitches.length ? Math.max(...pitches) : 72;
+  const span = Math.max(hi - lo + 1, 12);
+  const noteH = 70;
+  const emptyHint = !pattern.chords?.length;
+
+  return (
+    <div className="chord-view">
+      <div ref={scrollRef} className={`cv-scroll tool-${tool}`}>
+        <div className="cv-content" style={{ width: LABEL_W + contentW }}>
+          <div className="cv-grid" style={{ left: LABEL_W }}>
+            {lines.map((l) => (
+              <div key={l.x} className={`cv-line ${l.cls}`} style={{ left: l.x }} />
+            ))}
+            <div className="cv-outside" style={{ left: L * k }} />
+            <div className="cv-insert" style={{ left: insertTick * k }} />
+            {playTick !== null && <div className="cv-playhead" style={{ left: playTick * k }} />}
+          </div>
+
+          <div className="cv-row cv-ruler">
+            <div className="cv-label" />
+            <div className="cv-lane" onPointerDown={(e) => useRoll.setState({ insertTick: floorTick(e.clientX) })}>
+              {lines.filter((l) => l.label).map((l) => (
+                <span key={l.x} style={{ left: l.x }}>
+                  {l.label}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="cv-row cv-chords">
+            <div className="cv-label">Chords</div>
+            <div className="cv-lane" onPointerDown={onChordLaneDown} onContextMenu={(e) => e.preventDefault()}>
+              {emptyHint && (
+                <span className="cv-hint">{coarsePointer ? "Double-tap to add the chord from the Chord tool, or drag one in" : "Double-click to add the chord from the Chord tool, or drag one in"}</span>
+              )}
+              {parts.map((c) => (
+                <div
+                  key={c.id}
+                  data-chord-id={c.id === "drop~preview" ? undefined : c.id}
+                  className={`cv-chord ${selected.includes(c.id) ? "selected" : ""} ${c.id === "drop~preview" ? "preview" : ""} ${drag?.id === c.id ? "dragging" : ""} ${c.startTick >= L ? "outside" : ""}`}
+                  style={{ left: c.startTick * k, width: Math.max(8, c.lengthTicks * k - 2), borderColor: track.color, background: `${track.color}40` }}
+                >
+                  <span className="cv-chord-name">{label(c)}</span>
+                  <span className="cv-chord-oct">{c.octave}</span>
+                  <div className="cv-edge" />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="cv-row cv-hits">
+            <div className="cv-label" title="When the chords are struck. With no hits, each chord is held for its whole length.">
+              Rhythm
+            </div>
+            <div className="cv-lane" onPointerDown={onHitDown} onContextMenu={onHitMenu}>
+              {Array.from({ length: steps }, (_, i) => {
+                const t = i * gridT;
+                const v = hits.get(t);
+                return (
+                  <div
+                    key={t}
+                    className={`cv-step ${v !== undefined ? "on" : ""} ${t % beatT === 0 ? "beat" : ""}`}
+                    style={{ left: t * k + 1, width: Math.max(3, gridT * k - 2), ...(v !== undefined ? { background: track.color, opacity: 0.4 + (0.6 * v) / 127 } : {}) }}
+                  />
+                );
+              })}
+              {rhythm.hits
+                .filter((h) => h.tick % gridT !== 0)
+                .map((h) => (
+                  <div key={`off${h.tick}`} className="cv-step on offgrid" style={{ left: h.tick * k, background: track.color }} />
+                ))}
+            </div>
+          </div>
+
+          <div className="cv-row cv-notes">
+            <div className="cv-label">Notes</div>
+            <div className="cv-lane">
+              <svg width={contentW} height={noteH}>
+                {played.map((n, i) => (
+                  <rect
+                    key={i}
+                    x={n.startTick * k}
+                    y={noteH - 6 - ((n.pitch - lo) / span) * (noteH - 12)}
+                    width={Math.max(2, n.durationTicks * k - 1)}
+                    height={Math.max(3, (noteH - 12) / span)}
+                    fill={track.color}
+                    opacity={0.45 + (0.55 * n.velocity) / 127}
+                  />
+                ))}
+              </svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="cv-footer">
+        <span className="segmented" role="group" aria-label="How the chords are played">
+          <button className={rhythm.style === "block" ? "on" : ""} onClick={() => edit("Block chords", (d) => setChordRhythm(d, pattern.id, { style: "block" }))}>
+            Block
+          </button>
+          <button className={rhythm.style === "arp" ? "on" : ""} onClick={() => edit("Arpeggio", (d) => setChordRhythm(d, pattern.id, { style: "arp" }))}>
+            Arpeggio
+          </button>
+        </span>
+        {rhythm.style === "arp" && (
+          <>
+            <select value={rhythm.arpPattern} onChange={(e) => edit("Arpeggio pattern", (d) => setChordRhythm(d, pattern.id, { arpPattern: e.target.value as typeof rhythm.arpPattern }))} aria-label="Arpeggio pattern">
+              <option value="up">Up</option>
+              <option value="down">Down</option>
+              <option value="upDown">Up and down</option>
+              <option value="downUp">Down and up</option>
+            </select>
+            <select value={rhythm.arpRange} onChange={(e) => edit("Arpeggio range", (d) => setChordRhythm(d, pattern.id, { arpRange: Number(e.target.value) }))} aria-label="Arpeggio range">
+              {[1, 2, 3].map((r) => (
+                <option key={r} value={r}>
+                  {r} oct
+                </option>
+              ))}
+            </select>
+          </>
+        )}
+        <button onClick={() => edit("Every beat", (d) => setChordRhythm(d, pattern.id, { hits: everyStep(L, beatT) }))} title="A hit on every beat">
+          Beats
+        </button>
+        <button onClick={() => edit("Every step", (d) => setChordRhythm(d, pattern.id, { hits: everyStep(L, gridT) }))} title="A hit on every grid step (the Grid setting)">
+          Steps
+        </button>
+        <button disabled={!rhythm.hits.length} onClick={() => edit("Clear rhythm", (d) => setChordRhythm(d, pattern.id, { hits: [] }))} title="No hits: each chord is held">
+          Hold
+        </button>
+        <span className="cv-spacer" />
+        <button disabled={!pattern.chords?.length} onClick={chordEdits.toNotes} title="Write the chords out as notes to edit them one by one (the chord part is removed)">
+          To notes
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const everyStep = (L: number, step: number) => Array.from({ length: Math.ceil(L / step) }, (_, i) => ({ tick: i * step, velocity: i % 4 === 0 ? 112 : 96 }));
+
+/** Where the song or audition is in this loop, each frame while playing. */
+function usePlayhead(target: RollTarget): number | null {
+  const playing = useTransport((s) => s.playing);
+  const auditioning = useTransport((s) => s.auditionClipId === target.clip.id);
+  const [now, setNow] = useState<number | null>(null);
+  const live = useRef(target);
+  live.current = target;
+  useEffect(() => {
+    if (!playing && !auditioning) {
+      setNow(null);
+      return;
+    }
+    let id = 0;
+    const loop = () => {
+      setNow(playheadInPattern(live.current));
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [playing, auditioning]);
+  return now;
+}

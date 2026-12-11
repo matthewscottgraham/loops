@@ -625,6 +625,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .roll-toolbar { padding: 4px 6px; }
   .roll-toolbar-main { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; }
   .roll-toolbar-main::-webkit-scrollbar { display: none; }
+  .roll-toolbar-main > * { flex-shrink: 0; } /* it scrolls sideways instead */
   .roll-track, .roll-sep, .linked-word { display: none; }
   .roll-body .zoom-controls.floating { bottom: 54px; }
   /* The piano roll takes the whole screen: there's no room left for the arrangement too. */
@@ -750,3 +751,62 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
   right: calc(var(--safe-right, env(safe-area-inset-right)) + 12px);
   max-width: calc(100vw - 360px - var(--safe-left, env(safe-area-inset-left)) - var(--safe-right, env(safe-area-inset-right)));
 }
+/* Drum steps with the Pan tool: one finger scrolls the grid; a tap sets a step (StepGrid.tsx). */
+.step-grid.tool-pan .step { touch-action: pan-x pan-y; }
+
+/* ── Chords view (ChordView.tsx) ── */
+.chord-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.cv-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
+.cv-content { position: relative; min-height: 100%; }
+.cv-grid { position: absolute; top: 0; bottom: 0; right: 0; pointer-events: none; }
+.cv-line { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255, 255, 255, 0.035); }
+.cv-line.beat { background: rgba(255, 255, 255, 0.08); }
+.cv-line.bar { background: rgba(255, 255, 255, 0.19); }
+.cv-outside { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(8, 8, 10, 0.55); border-left: 2px solid var(--accent); }
+.cv-insert { position: absolute; top: 0; bottom: 0; border-left: 1px dashed rgba(240, 136, 62, 0.55); }
+.cv-playhead { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #fff; z-index: 4; }
+.cv-row { position: relative; display: flex; border-bottom: 1px solid var(--line-soft); }
+.cv-label {
+  position: sticky; left: 0; z-index: 3; width: 64px; flex-shrink: 0;
+  padding: 6px 8px; font-size: 11px; color: var(--muted);
+  background: var(--panel); border-right: 1px solid var(--line);
+}
+.cv-lane { position: relative; flex: 1; }
+.cv-ruler { height: 24px; position: sticky; top: 0; z-index: 4; background: var(--panel); border-bottom-color: var(--line); }
+.cv-ruler .cv-lane { cursor: pointer; }
+.cv-ruler span { position: absolute; top: 5px; padding-left: 4px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cv-chords { height: 64px; }
+.cv-chord {
+  position: absolute; top: 6px; bottom: 6px; z-index: 1;
+  border: 1.5px solid; border-radius: 5px; padding: 4px 8px; overflow: hidden;
+  display: flex; align-items: flex-start; gap: 4px; cursor: grab;
+}
+.cv-chord.selected { box-shadow: 0 0 0 1.5px #fff; z-index: 2; }
+.cv-chord.dragging { opacity: 0.8; cursor: grabbing; }
+.cv-chord.preview { opacity: 0.6; border-style: dashed; pointer-events: none; }
+.cv-chord.outside { opacity: 0.35; }
+.cv-chord-name { font-weight: 600; font-size: 14px; white-space: nowrap; }
+.cv-chord-oct { font-size: 10px; color: var(--muted); margin-top: 3px; }
+.cv-edge { position: absolute; top: 0; bottom: 0; right: 0; width: 10px; cursor: ew-resize; }
+.cv-hint { position: absolute; left: 10px; top: 22px; color: var(--faint); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.cv-hits { height: 40px; }
+.cv-step { position: absolute; top: 8px; bottom: 8px; border-radius: 3px; background: #26272b; cursor: pointer; }
+.cv-step.beat { background: #2c2d32; }
+.cv-step.offgrid { width: 4px; pointer-events: none; }
+.cv-notes { height: 72px; }
+.cv-notes svg { display: block; }
+.cv-footer { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; overflow-x: auto; }
+.cv-footer button { height: 24px; padding: 0 9px; }
+.cv-spacer { flex: 1; }
+/* Touch: one finger scrolls with Pan; a selected chord takes the touch so it drags. */
+.cv-scroll .cv-lane { touch-action: none; }
+.cv-scroll.tool-pan .cv-lane { touch-action: pan-x pan-y; }
+.cv-scroll.tool-pan .cv-chord.selected { touch-action: none; }
+@media (pointer: coarse) {
+  .cv-chords { height: 72px; }
+  .cv-hits { height: 48px; }
+  .cv-footer button, .cv-footer select { height: 32px; }
+  .cv-edge { width: 18px; }
+}
+/* Keep the edit bar clear of the Chords view's footer. */
+.app:has(.chord-view) .selection-bar.over-roll { bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 52px); }

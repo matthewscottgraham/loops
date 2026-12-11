@@ -23,7 +23,7 @@ import { NOTE_NAMES, keyName, pitchName } from "../model/scales";
 import { barTicksFor, beatTicks, bpmAt, tickToPosition } from "../model/time";
 import { keyAt } from "../model/keys";
 import type { ChordFavourite, Project } from "../model/types";
-import { CHORD_LENGTHS, noteEdits, sameChord, setChord, useRoll, type ChordLength, type ChordSettings, type RollTarget } from "../state/roll";
+import { CHORD_LENGTHS, chordEdits, noteEdits, sameChord, setChord, useRoll, type ChordLength, type ChordSettings, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
 import { coarsePointer } from "../compact";
 import { dropTargets, startDragOut } from "../dragOut";
@@ -65,6 +65,8 @@ export function ChordCard({ target }: { target: RollTarget }) {
   const c = useRoll((s) => s.chord);
   const insertTick = useRoll((s) => s.insertTick);
   const velocity = useRoll((s) => s.velocity);
+  const chordsView = useRoll((s) => s.chordView === "chords") && !track.isDrum;
+  const selectedChords = useRoll((s) => s.selectedChordIds.length);
 
   const at = clip.startTick + insertTick;
   const key = keyAt(project, at);
@@ -117,16 +119,52 @@ export function ChordCard({ target }: { target: RollTarget }) {
     const next = { ...c, ...patch };
     if (patch.typeId && next.inversion >= chordType(next.typeId).intervals.length) next.inversion = 0;
     setChord(next);
-    preview(chordNotes(next, length, project.ppq, velocity));
+    // Chords view: the card edits the selected chords.
+    if (chordsView && (patch.root !== undefined || patch.typeId || patch.inversion !== undefined || patch.octave !== undefined)) {
+      chordEdits.updateSelected({ root: next.root, typeId: next.typeId, inversion: next.inversion, octave: next.octave });
+    }
+    preview(chordsView ? blockChord(chordPitches(next.root, next.typeId, next.octave, next.inversion), project.ppq, velocity) : chordNotes(next, length, project.ppq, velocity));
   };
 
   const add = () => {
     silence();
+    if (chordsView) {
+      chordEdits.add({ root: c.root, typeId: c.typeId, inversion: c.inversion, octave: c.octave }, insertTick, length, `Add ${name}`);
+      return;
+    }
     noteEdits.insertChord(notes, length, c.mode === "chord" ? `Add ${name} chord` : `Add ${name} arpeggio`);
+  };
+
+  /** Chords view: drag a chord into the chord lane. */
+  const dragPart = (e: React.PointerEvent, f: ChordFavourite) => {
+    const spot = (x: number, y: number) => {
+      const tick = dropTargets.chordPart?.at(x, y);
+      if (tick == null) return null;
+      return { tick, len: lengthAt(project, c.length, clip.startTick + tick) };
+    };
+    startDragOut(e, {
+      label: chordLabel(f),
+      color: track.color,
+      onStart: () => {
+        silence();
+        setChord({ root: f.root, typeId: f.typeId, inversion: f.inversion });
+      },
+      onMove: (x, y) => {
+        const s = spot(x, y);
+        dropTargets.chordPart?.preview(s ? { id: "", ...f, octave: c.octave, startTick: s.tick, lengthTicks: s.len } : null);
+      },
+      onDrop: (x, y) => {
+        dropTargets.chordPart?.preview(null);
+        const s = spot(x, y);
+        if (s) chordEdits.add({ ...f, octave: c.octave }, s.tick, s.len, `Add ${chordName(f.root, f.typeId)}`);
+      },
+      onCancel: () => dropTargets.chordPart?.preview(null),
+    });
   };
 
   /** Drag a chord onto the grid: it lands where it's dropped, its root on the row under the pointer. */
   const drag = (e: React.PointerEvent, f: ChordFavourite) => {
+    if (chordsView) return dragPart(e, f);
     const label = chordLabel(f);
     let last: { tick: number; octave: number } | null = null;
     const build = (x: number, y: number) => {
@@ -172,18 +210,28 @@ export function ChordCard({ target }: { target: RollTarget }) {
       },
     });
   };
-  const dragHint = coarsePointer ? "drag sideways onto the grid to place it" : "drag onto the grid to place it";
+  const dragHint = chordsView
+    ? coarsePointer
+      ? "drag sideways into the chord lane to place it"
+      : "drag into the chord lane to place it"
+    : coarsePointer
+      ? "drag sideways onto the grid to place it"
+      : "drag onto the grid to place it";
 
   return (
     <div className="chord-card">
-      <div className="segmented full">
-        <button className={c.mode === "chord" ? "on" : ""} onClick={() => change({ mode: "chord" })}>
-          Chord
-        </button>
-        <button className={c.mode === "arp" ? "on" : ""} onClick={() => change({ mode: "arp" })}>
-          Arpeggio
-        </button>
-      </div>
+      {chordsView ? (
+        <p className="card-note">{selectedChords ? "Changes here apply to the selected chord." : "Add chords to the chord lane; select one to change it here."}</p>
+      ) : (
+        <div className="segmented full">
+          <button className={c.mode === "chord" ? "on" : ""} onClick={() => change({ mode: "chord" })}>
+            Chord
+          </button>
+          <button className={c.mode === "arp" ? "on" : ""} onClick={() => change({ mode: "arp" })}>
+            Arpeggio
+          </button>
+        </div>
+      )}
 
       <div className="card-section">
         <div className="card-label">Pinned for this song</div>
@@ -280,7 +328,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
           </label>
         </span>
 
-        {c.mode === "arp" && (
+        {c.mode === "arp" && !chordsView && (
           <>
             <span className="card-label">Pattern</span>
             <span className="card-controls">

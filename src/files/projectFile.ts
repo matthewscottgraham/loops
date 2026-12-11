@@ -2,7 +2,7 @@
 // on load so a damaged or foreign file gives a clear message.
 
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
-import { PPQ, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
+import { PPQ, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
 
 export const FILE_FORMAT = 1;
 const APP = "Loops";
@@ -74,7 +74,32 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
         durationTicks: Math.round(num(n.durationTicks, ppq / 4, 1)),
         velocity: Math.round(num(n.velocity, 100, 1, 127)),
       }));
+    const chords: ChordPart[] = arr(raw.chords)
+      .filter(isObj)
+      .filter((c) => typeof c.id === "string")
+      .map((c) => ({
+        id: c.id as string,
+        startTick: Math.round(num(c.startTick, 0, 0)),
+        lengthTicks: Math.round(num(c.lengthTicks, ppq * 4, 10)),
+        root: Math.round(num(c.root, 0, 0, 11)),
+        typeId: str(c.typeId, "maj"),
+        inversion: Math.round(num(c.inversion, 0, 0, 6)),
+        octave: Math.round(num(c.octave, 4, 0, 8)),
+      }));
+    const rr = isObj(raw.chordRhythm) ? raw.chordRhythm : null;
+    const chordRhythm: ChordRhythm | undefined = rr
+      ? {
+          hits: arr(rr.hits)
+            .filter(isObj)
+            .map((h) => ({ tick: Math.round(num(h.tick, 0, 0)), velocity: Math.round(num(h.velocity, 100, 1, 127)) })),
+          style: rr.style === "arp" ? "arp" : "block",
+          arpPattern: (["up", "down", "upDown", "downUp"] as const).find((x) => x === rr.arpPattern) ?? "up",
+          arpRange: Math.round(num(rr.arpRange, 1, 1, 3)),
+        }
+      : undefined;
     patterns[id] = { id, name: str(raw.name, "Loop"), lengthTicks: Math.round(num(raw.lengthTicks, ppq * 4, 1)), notes };
+    if (chords.length) patterns[id].chords = chords;
+    if (chordRhythm) patterns[id].chordRhythm = chordRhythm;
   }
 
   const clips: Clip[] = arr(p.clips)

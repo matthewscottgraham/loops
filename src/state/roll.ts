@@ -21,6 +21,7 @@ import type { ArpPattern, ChordNote } from "../model/chords";
 import type { Key } from "../model/scales";
 import { humanizeNotes, strumNotes, transposeInScale } from "../model/groove";
 import { keyAt, keyStartAt, setKeyAt } from "../model/keys";
+import { addChordPart, chordPartNotes, chordPartToNotes, deleteChordParts, duplicateChordParts, updateChordPart } from "../model/chordParts";
 import { bpmAt } from "../model/time";
 import { newId, type ChordFavourite, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
@@ -68,6 +69,10 @@ interface RollState {
   drumView: "steps" | "roll";
   /** Drum sounds added to the step grid by hand (MIDI notes). */
   extraDrumRows: number[];
+  /** Instrument tracks: the notes, or the chord part (chords and their rhythm). */
+  chordView: "notes" | "chords";
+  /** Chords selected in the Chords view. */
+  selectedChordIds: string[];
 }
 
 export interface GrooveSettings {
@@ -117,6 +122,8 @@ export const useRoll = create<RollState>()(() => ({
   showOtherTracks: true,
   drumView: "steps",
   extraDrumRows: [],
+  chordView: "notes",
+  selectedChordIds: [],
 }));
 
 export type RollCard = "chord" | "quantize" | "key" | "groove";
@@ -136,7 +143,7 @@ const get = useRoll.getState;
 export function openRoll(clipId: string) {
   if (get().clipId !== clipId) {
     if (useTransport.getState().auditionClipId) stopAudition();
-    set({ clipId, selectedNoteIds: [], insertTick: 0 });
+    set({ clipId, selectedNoteIds: [], selectedChordIds: [], insertTick: 0 });
   }
   selectClips([clipId]);
   setFocus("roll");
@@ -149,6 +156,15 @@ export function closeRoll() {
 }
 
 export const selectNotes = (ids: string[]) => set({ selectedNoteIds: ids });
+export const selectChords = (ids: string[]) => set({ selectedChordIds: ids });
+/** Switch between the notes and the chord part; the Chords view opens the Chord tool beside it. */
+export const setChordView = (chordView: RollState["chordView"]) =>
+  set((s) => ({ chordView, selectedNoteIds: [], selectedChordIds: [], card: chordView === "chords" ? "chord" : s.card === "chord" ? null : s.card }));
+/** The Chords view is showing (instrument tracks only). */
+export const chordViewActive = () => {
+  const t = rollTarget();
+  return !!t && !t.track.isDrum && get().chordView === "chords";
+};
 export const setGrid = (grid: RollGrid) => set({ grid });
 export const toggleDrawMode = () => set((s) => ({ tool: s.tool === "draw" ? DEFAULT_ROLL_TOOL : "draw" }));
 export const setRollTool = (tool: RollTool) => set({ tool });
@@ -229,8 +245,62 @@ function msToTicks(t: RollTarget, ms: number): number {
   return Math.round((ms / 1000) * (bpm / 60) * t.project.ppq);
 }
 
+/** Chord part edits for the Chords view (model/chordParts.ts). */
+export const chordEdits = {
+  /**
+   * Add a chord at `at` (pattern ticks) and move the insert marker past it.
+   * Nothing stays selected, so the Chord tool is ready for the next chord
+   * rather than changing this one.
+   */
+  add(chord: { root: number; typeId: string; inversion: number; octave: number }, at: number, lengthTicks: number, label: string) {
+    const t = rollTarget();
+    if (!t) return;
+    const id = newId("chord");
+    editPattern(label, (d, pid) => addChordPart(d, pid, { id, ...chord, startTick: at, lengthTicks }));
+    const next = at + Math.round(lengthTicks);
+    set({ selectedChordIds: [], insertTick: next >= t.pattern.lengthTicks ? 0 : next });
+  },
+  selected(): string[] {
+    const t = rollTarget();
+    const ids = new Set((t?.pattern.chords ?? []).map((c) => c.id));
+    return get().selectedChordIds.filter((id) => ids.has(id));
+  },
+  deleteSelected() {
+    const ids = chordEdits.selected();
+    if (!ids.length) return false;
+    editPattern(ids.length > 1 ? "Delete chords" : "Delete chord", (d, pid) => deleteChordParts(d, pid, ids));
+    set({ selectedChordIds: [] });
+    return true;
+  },
+  duplicateSelected() {
+    const ids = chordEdits.selected();
+    if (!ids.length) return;
+    const created = ids.map(() => newId("chord"));
+    editPattern(ids.length > 1 ? "Duplicate chords" : "Duplicate chord", (d, pid) => duplicateChordParts(d, pid, ids, created));
+    set({ selectedChordIds: created });
+  },
+  selectAll() {
+    set({ selectedChordIds: (rollTarget()?.pattern.chords ?? []).map((c) => c.id) });
+  },
+  /** Change the selected chords (root, type, voicing) from the Chord tool. */
+  updateSelected(patch: { root?: number; typeId?: string; inversion?: number; octave?: number }) {
+    const ids = chordEdits.selected();
+    if (!ids.length) return;
+    editPattern("Change chord", (d, pid) => ids.forEach((id) => updateChordPart(d, pid, id, patch)), `chord:${ids.join(",")}`);
+  },
+  /** Write the chord part out as ordinary notes (for editing note by note). */
+  toNotes() {
+    const t = rollTarget();
+    if (!t?.pattern.chords?.length) return;
+    const n = chordPartNotes(t.pattern).length;
+    editPattern("Chords to notes", (d, pid) => chordPartToNotes(d, pid, freshIds(n)));
+    set({ selectedChordIds: [], chordView: "notes" });
+  },
+};
+
 export const noteEdits = {
   deleteSelected() {
+    if (chordViewActive()) return chordEdits.deleteSelected();
     const ids = selectedNotes();
     if (!ids.length) return false;
     editPattern(ids.length > 1 ? "Delete notes" : "Delete note", (d, pid) => deleteNotes(d, pid, ids));
@@ -239,6 +309,7 @@ export const noteEdits = {
   },
 
   selectAll() {
+    if (chordViewActive()) return chordEdits.selectAll();
     const t = rollTarget();
     if (t) selectNotes(t.pattern.notes.map((n) => n.id));
   },
@@ -270,6 +341,7 @@ export const noteEdits = {
   },
 
   duplicate() {
+    if (chordViewActive()) return chordEdits.duplicateSelected();
     const ids = selectedNotes();
     if (!ids.length) return;
     const created = freshIds(ids.length);

@@ -113,7 +113,16 @@ export const dropTargets: {
   loop: LoopDropTarget | null;
   /** The piano roll's grid: a chord. */
   chord: ChordDropTarget | null;
-} = { loop: null, chord: null };
+  /** The Chords view's chord lane: a chord. */
+  chordPart: ChordPartDropTarget | null;
+} = { loop: null, chord: null, chordPart: null };
+
+export interface ChordPartDropTarget {
+  /** The tick (in the pattern) under the point, or null if it isn't over the chord lane. */
+  at(x: number, y: number): number | null;
+  /** Show where the chord would go, or clear it. */
+  preview(part: import("./model/types").ChordPart | null): void;
+}
 
 export interface LoopDropTarget {
   /** Show where the loop would land (null: not over a lane). Returns whether it's over one. */

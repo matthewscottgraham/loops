@@ -6,6 +6,7 @@ import { canAddMelodic } from "../model/actions";
 import { placePattern } from "../model/arrange";
 import { clampMove, copyClips, moveClips, resizeClip } from "../model/clips";
 import { clipNotes } from "../model/compile";
+import { patternNotes } from "../model/chordParts";
 import { barTicksFor, gridTicks, snapTick, tickToPosition } from "../model/time";
 import { newId, type Clip, type Pattern, type Project } from "../model/types";
 import { clipEdits, playheadTick } from "../state/clipEdits";
@@ -493,10 +494,11 @@ const ClipView = memo(
   function ClipView({ clip, pattern, k, color, linked, dim, selected, ghost, dragging, renaming, editing, onRenameDone }: ClipViewProps) {
     const notes = useMemo(() => clipNotes(clip, pattern), [clip, pattern]);
     const [lo, hi] = useMemo(() => {
-      if (!pattern.notes.length) return [60, 72];
-      const ps = pattern.notes.map((n) => n.pitch);
+      const all = patternNotes(pattern);
+      if (!all.length) return [60, 72];
+      const ps = all.map((n) => n.pitch);
       return [Math.min(...ps), Math.max(...ps)];
-    }, [pattern.notes]);
+    }, [pattern]);
     const span = Math.max(hi - lo + 1, 12);
     const repeats: number[] = [];
     const L = pattern.lengthTicks;

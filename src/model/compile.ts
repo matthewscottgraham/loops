@@ -3,6 +3,7 @@
 import type { MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
 import { barToTick, bpmAt, normalizeTempoMap, tickToBar } from "./time";
 import type { Clip, Pattern, Project, Track } from "./types";
+import { patternNotes } from "./chordParts";
 
 export const DRUM_CHANNEL = 9;
 
@@ -30,7 +31,7 @@ export function clipNotes(clip: Clip, pattern: Pattern): PlaybackNote[] {
   const clipEnd = clip.startTick + clip.lengthTicks;
   const offset = ((clip.offsetTicks % L) + L) % L;
   for (let repStart = clip.startTick - offset; repStart < clipEnd; repStart += L) {
-    for (const n of pattern.notes) {
+    for (const n of patternNotes(pattern)) {
       if (n.startTick < 0 || n.startTick >= L) continue;
       const tick = repStart + n.startTick;
       if (tick < clip.startTick || tick >= clipEnd) continue;

@@ -25,12 +25,35 @@ export interface Note {
   velocity: number;
 }
 
+/** A chord in a loop's chord part (the Chords view), in pattern ticks. */
+export interface ChordPart {
+  id: Id;
+  startTick: number;
+  lengthTicks: number;
+  root: number;
+  typeId: string;
+  inversion: number;
+  /** Octave of the root (4 is middle C's). */
+  octave: number;
+}
+
+/** How a loop's chords are played: hits (pattern ticks) and a style. */
+export interface ChordRhythm {
+  hits: { tick: number; velocity: number }[];
+  style: "block" | "arp";
+  arpPattern: "up" | "down" | "upDown" | "downUp";
+  arpRange: number;
+}
+
 /** A loop. Clips that share a pattern are linked instances. */
 export interface Pattern {
   id: Id;
   name: string;
   lengthTicks: number;
   notes: Note[];
+  /** The chord part (model/chordParts.ts); its notes are made at playback. */
+  chords?: ChordPart[];
+  chordRhythm?: ChordRhythm;
 }
 
 export interface Clip {

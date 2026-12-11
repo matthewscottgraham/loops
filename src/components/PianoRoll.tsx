@@ -30,6 +30,7 @@ import {
   playheadInPattern,
   rollTarget,
   selectNotes,
+  setChordView,
   setDrumView,
   toggleOtherTracks,
   setRollHeight,
@@ -45,6 +46,8 @@ import { CloseIcon, LinkIcon, LoopIcon } from "./Icons";
 import { GridSelect, ToolCard, ToolShelf } from "./ToolShelf";
 import { InlineEdit } from "./InlineEdit";
 import { StepGrid } from "./StepGrid";
+import { ChordView } from "./ChordView";
+import { chordPartNotes } from "../model/chordParts";
 import { ZoomControls } from "./ZoomControls";
 import { registerPinch } from "../touch";
 import { dropTargets } from "../dragOut";
@@ -61,6 +64,7 @@ export function PianoRoll() {
   const height = useRoll((s) => s.height);
   const compact = useCompact();
   const drumView = useRoll((s) => s.drumView);
+  const chordView = useRoll((s) => s.chordView);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
 
@@ -87,7 +91,13 @@ export function PianoRoll() {
       <div className="roll-main">
         <ToolShelf isDrum={target.track.isDrum} />
         <ToolCard target={target} />
-        {target.track.isDrum && drumView === "steps" ? <StepGrid target={target} /> : <RollEditor target={target} />}
+        {target.track.isDrum && drumView === "steps" ? (
+          <StepGrid target={target} />
+        ) : !target.track.isDrum && chordView === "chords" ? (
+          <ChordView target={target} />
+        ) : (
+          <RollEditor target={target} />
+        )}
       </div>
     </div>
   );
@@ -119,6 +129,7 @@ function RollToolbar({ target }: { target: RollTarget }) {
   const [renaming, setRenaming] = useState(false);
   const [editingLength, setEditingLength] = useState(false);
   const drumView = useRoll((s) => s.drumView);
+  const chordView = useRoll((s) => s.chordView);
   const showOthers = useRoll((s) => s.showOtherTracks);
 
   const linked = project.clips.filter((c) => c.patternId === pattern.id).length;
@@ -178,7 +189,17 @@ function RollToolbar({ target }: { target: RollTarget }) {
           </button>
         </span>
       )}
-      {(!track.isDrum || drumView === "roll") && (
+      {!track.isDrum && (
+        <span className="segmented" role="group" aria-label="Editor view">
+          <button className={chordView === "notes" ? "on" : ""} onClick={() => setChordView("notes")} title="Edit the loop note by note">
+            Notes
+          </button>
+          <button className={chordView === "chords" ? "on" : ""} onClick={() => setChordView("chords")} title="Lay out chords and set their rhythm">
+            Chords
+          </button>
+        </span>
+      )}
+      {(track.isDrum ? drumView === "roll" : chordView === "notes") && (
         <label className="roll-group" title="Draw the notes other tracks play here, faintly, for reference">
           <input type="checkbox" checked={showOthers} onChange={toggleOtherTracks} />
           Other tracks
@@ -301,9 +322,13 @@ function RollEditor({ target }: { target: RollTarget }) {
   }, [project.ppq, project.meterMap, clip.startTick, pattern, roll.pxPerQuarter, roll.rowHeight, roll.grid, size.w, isDrum]);
 
   // Other tracks' notes under this loop's first pass, drawn faintly for reference.
+  // The chord part plays here too (it's edited in the Chords view), so it's drawn the same way.
   const ghosts = useMemo(
-    () => (roll.showOtherTracks ? otherTrackNotes(project, clip.id, geo.L + geo.barT) : []),
-    [roll.showOtherTracks, project, clip.id, geo.L, geo.barT],
+    () => [
+      ...(roll.showOtherTracks ? otherTrackNotes(project, clip.id, geo.L + geo.barT) : []),
+      ...chordPartNotes(pattern).map((n) => ({ startTick: n.startTick, durationTicks: n.durationTicks, pitch: n.pitch, color: track.color })),
+    ],
+    [roll.showOtherTracks, project, clip.id, geo.L, geo.barT, pattern, track.color],
   );
 
   // Everything draw() needs, refreshed every render so callbacks see current values.

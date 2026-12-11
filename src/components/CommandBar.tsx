@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { clipEdits } from "../state/clipEdits";
 import { fileCommands } from "../state/document";
-import { noteEdits, useRoll } from "../state/roll";
+import { chordEdits, noteEdits, useRoll } from "../state/roll";
 import { soundfontCommands } from "../state/soundfont";
 import { useView } from "../state/view";
 import { useProject } from "../state/project";
@@ -63,6 +63,8 @@ export function SelectionBar() {
   const clipIds = useView((s) => s.selectedClipIds);
   const rollClip = useRoll((s) => s.clipId);
   const noteIds = useRoll((s) => s.selectedNoteIds);
+  const chordIds = useRoll((s) => s.selectedChordIds);
+  const chordView = useRoll((s) => s.chordView);
   const clips = useProject((s) => s.project.clips);
   // Copying changes no selection, but Paste should appear straight after it.
   const [, bump] = useState(0);
@@ -74,7 +76,13 @@ export function SelectionBar() {
   const inRoll = focus === "roll" && rollClip !== null;
   let actions: Action[] = [];
   let what = "";
-  if (inRoll && noteIds.length) {
+  if (inRoll && chordView === "chords" && chordIds.length) {
+    what = chordIds.length === 1 ? "1 chord" : `${chordIds.length} chords`;
+    actions = [
+      { label: "Duplicate", run: chordEdits.duplicateSelected },
+      { label: "Delete", run: chordEdits.deleteSelected, danger: true },
+    ];
+  } else if (inRoll && noteIds.length) {
     what = noteIds.length === 1 ? "1 note" : `${noteIds.length} notes`;
     actions = [
       { label: "Copy", run: noteEdits.copy },
