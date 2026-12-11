@@ -195,7 +195,7 @@ fn ios_adopt(app: &AppHandle, picked: PathBuf) -> Result<PathBuf, String> {
         same
     } else {
         let t = ios_save_target(app, "project", &name)?;
-        std::fs::write(&t, &bytes).map_err(|e| format!("Couldn't copy {name} to Loops: {e}"))?;
+        crate::atomic::write(&t, &bytes).map_err(|e| format!("Couldn't copy {name} to Loops: {e}"))?;
         t
     };
     // The temporary copy isn't needed any more.
@@ -242,10 +242,8 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
             p
         }
     };
-    // Write to a temporary file first so a failed save never truncates the original.
-    let tmp = target.with_extension("saving");
-    std::fs::write(&tmp, bytes).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
-    std::fs::rename(&tmp, &target).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
+    // All at once, so a failed save never truncates the original.
+    crate::atomic::write(&target, bytes).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
     files.approved.lock().unwrap().insert(target.clone());
     if kind == "project" {
         remember(Some(&app), &target);
@@ -382,15 +380,14 @@ pub fn write_recovery(app: AppHandle, files: State<'_, Files>, request: Request<
     let saved_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let info = serde_json::to_vec(&RecoveryInfo { name, path, saved_at }).map_err(|e| e.to_string())?;
     // Project first, then the info that marks it complete.
-    let tmp = dir.join("project.saving");
-    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dir.join("project.loops")).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("info.json"), info).map_err(|e| e.to_string())
+    crate::atomic::write(&dir.join("project.loops"), bytes).map_err(|e| e.to_string())?;
+    crate::atomic::write(&dir.join("info.json"), &info).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn clear_recovery(app: AppHandle) -> Result<(), String> {
     let dir = recovery_dir(&app)?;
+    // project.saving: left by versions before atomic writes.
     for f in ["info.json", "project.loops", "project.saving"] {
         let _ = std::fs::remove_file(dir.join(f));
     }
@@ -408,10 +405,18 @@ fn load_recovery(app: &AppHandle, files: &Files) -> Option<Recovered> {
     let dir = recovery_dir(app).ok()?;
     let info: RecoveryInfo = serde_json::from_slice(&std::fs::read(dir.join("info.json")).ok()?).ok()?;
     let bytes = std::fs::read(dir.join("project.loops")).ok()?;
-    if let Some(p) = &info.path {
+    // The path in info.json may be saved over without asking, so only trust
+    // one that is still a project file; otherwise the copy comes back untitled.
+    let path = info.path.filter(|p| trusted_recovery_path(p));
+    if let Some(p) = &path {
         files.approved.lock().unwrap().insert(p.clone());
     }
-    Some(Recovered { name: info.name, path: info.path.map(|p| p.to_string_lossy().into_owned()), saved_at: info.saved_at, bytes })
+    Some(Recovered { name: info.name, path: path.map(|p| p.to_string_lossy().into_owned()), saved_at: info.saved_at, bytes })
+}
+
+/// A recovered project's file may be saved to again only if it's still an existing project file.
+fn trusted_recovery_path(p: &std::path::Path) -> bool {
+    p.is_absolute() && is_project(p) && p.is_file()
 }
 
 /// A two-button question. Returns true for `ok`.
@@ -427,4 +432,26 @@ pub async fn ask(app: AppHandle, title: String, message: String, ok: String, can
     })
     .await
     .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_existing_project_files_are_trusted_after_a_crash() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/recovery-tests");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let project = dir.join("song.loops");
+        std::fs::write(&project, b"{}").unwrap();
+        let other = dir.join("notes.txt");
+        std::fs::write(&other, b"x").unwrap();
+        assert!(trusted_recovery_path(&project));
+        assert!(!trusted_recovery_path(&other), "not a project file");
+        assert!(!trusted_recovery_path(&dir.join("gone.loops")), "no longer there");
+        assert!(!trusted_recovery_path(std::path::Path::new("song.loops")), "relative");
+        std::fs::create_dir_all(dir.join("folder.loops")).unwrap();
+        assert!(!trusted_recovery_path(&dir.join("folder.loops")), "a folder");
+    }
 }

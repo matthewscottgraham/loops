@@ -1,3 +1,4 @@
+mod atomic;
 mod engine;
 mod files;
 mod frame;

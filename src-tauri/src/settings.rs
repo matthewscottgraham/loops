@@ -44,7 +44,7 @@ pub fn save(app: &AppHandle, settings: &Settings) -> Result<(), String> {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
     let json = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
-    std::fs::write(f, json).map_err(|e| e.to_string())
+    crate::atomic::write(&f, &json).map_err(|e| e.to_string())
 }
 
 /// Load, change and save the settings.
