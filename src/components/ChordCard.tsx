@@ -67,9 +67,9 @@ function lengthAt(project: Project, length: ChordLength, at: number) {
   return lengthTicks(length, beatTicks(project.ppq, meter.den), barTicksFor(project.ppq, meter));
 }
 
-/** Notes for the current settings, starting at 0. */
-function chordNotes(c: ChordSettings, length: number, ppq: number, velocity: number): ChordNote[] {
-  const pitches = chordPitches(c.root, c.typeId, c.octave, c.inversion);
+/** Notes for the current settings with the chord `root` and `typeId`, starting at 0. */
+function chordNotes(c: ChordSettings, root: number, typeId: string, length: number, ppq: number, velocity: number): ChordNote[] {
+  const pitches = chordPitches(root, typeId, c.octave, c.inversion);
   if (c.mode === "chord") return blockChord(pitches, length, velocity);
   return arpeggio(arpSequence(pitches, c.pattern, c.range), rollGridTicks(ppq, c.rate), length, velocity);
 }
@@ -81,14 +81,16 @@ export function ChordCard({ target }: { target: RollTarget }) {
   const insertTick = useRoll((s) => s.insertTick);
   const velocity = useRoll((s) => s.velocity);
   const chordsView = useRoll((s) => s.chordView === "chords") && !track.isDrum;
+  // The Chords view and arpeggios pick from the key's chords (degrees); block chords from any root and type.
+  const byDegree = chordsView || c.mode === "arp";
   const selectedChords = useRoll((s) => s.selectedChordIds.length);
 
   const at = clip.startTick + insertTick;
   const key = keyAt(project, at);
-  // The Chords view works in degrees; the notes it shows are the key's at the marker.
-  const resolved = chordsView ? resolveDegree(key, degreeOf(c)) : { root: c.root, typeId: c.typeId };
+  // Degrees take their notes from the key at the marker.
+  const resolved = byDegree ? resolveDegree(key, degreeOf(c)) : { root: c.root, typeId: c.typeId };
   const length = lengthAt(project, c.length, at);
-  const notes = useMemo(() => chordNotes(c, length, project.ppq, velocity), [c, length, project.ppq, velocity]);
+  const notes = useMemo(() => chordNotes(c, resolved.root, resolved.typeId, length, project.ppq, velocity), [c, resolved.root, resolved.typeId, length, project.ppq, velocity]);
   const pinned = project.chordFavourites ?? [];
   const current: ChordFavourite = {
     root: resolved.root,
@@ -100,9 +102,9 @@ export function ChordCard({ target }: { target: RollTarget }) {
     f: ChordFavourite;
     at: { x: number; y: number };
   } | null>(null);
-  const degreeKey = chordsView ? heptatonicKey(key) : key;
+  const degreeKey = byDegree ? heptatonicKey(key) : key;
   const degrees = useMemo(() => (degreeKey ? diatonicChords(degreeKey, c.sevenths) : []), [degreeKey, c.sevenths]);
-  const name = chordsView ? degreeLabel(key, degreeOf(c)) : chordName(c.root, c.typeId);
+  const name = byDegree ? degreeLabel(key, degreeOf(c)) : chordName(c.root, c.typeId);
   const pitches = chordPitches(resolved.root, resolved.typeId, c.octave, c.inversion);
   const inversions = chordType(resolved.typeId).intervals.length;
 
@@ -145,18 +147,18 @@ export function ChordCard({ target }: { target: RollTarget }) {
 
   const change = (patch: Partial<ChordSettings>) => {
     const next = { ...c, ...patch };
-    const type = chordsView ? resolveDegree(key, degreeOf(next)).typeId : next.typeId;
-    if (next.inversion >= chordType(type).intervals.length) next.inversion = 0;
+    const nextByDegree = chordsView || next.mode === "arp";
+    const r = nextByDegree ? resolveDegree(key, degreeOf(next)) : { root: next.root, typeId: next.typeId };
+    if (next.inversion >= chordType(r.typeId).intervals.length) next.inversion = 0;
     setChord(next);
     if (chordsView) {
       // The card edits the selected chords.
       const keys: (keyof ChordSettings)[] = ["degree", "shift", "quality", "sevenths", "inversion", "octave"];
       if (keys.some((k) => patch[k] !== undefined)) chordEdits.updateSelected(partFields(next));
-      const r = resolveDegree(key, degreeOf(next));
       preview(blockChord(chordPitches(r.root, r.typeId, next.octave, next.inversion), project.ppq, velocity));
       return;
     }
-    preview(chordNotes(next, length, project.ppq, velocity));
+    preview(chordNotes(next, r.root, r.typeId, length, project.ppq, velocity));
   };
 
   const add = () => {
@@ -206,19 +208,21 @@ export function ChordCard({ target }: { target: RollTarget }) {
   /** Drag a chord onto the grid: it lands where it's dropped, its root on the row under the pointer. */
   const drag = (e: React.PointerEvent, f: ChordFavourite) => {
     if (chordsView) return dragPart(e, f);
-    const label = chordLabel(f);
+    const label = byDegree ? degreeLabel(key, toDegreeChord(key, f.root, f.typeId)) : chordLabel(f);
     let last: { tick: number; octave: number } | null = null;
     const build = (x: number, y: number) => {
       const spot = dropTargets.chord?.at(x, y);
       if (!spot) return null;
       const octave = Math.max(0, Math.min(8, Math.floor(spot.pitch / 12) - 1));
       const len = lengthAt(project, c.length, clip.startTick + spot.tick);
-      const settings = { ...c, ...f, octave };
+      const settings = { ...c, inversion: f.inversion, octave };
+      // An arpeggio is a degree: its notes come from the key where it's dropped.
+      const r = byDegree ? resolveDegree(keyAt(project, clip.startTick + spot.tick), toDegreeChord(key, f.root, f.typeId)) : f;
       return {
         tick: spot.tick,
         octave,
         len,
-        notes: chordNotes(settings, len, project.ppq, velocity).map((n) => ({
+        notes: chordNotes(settings, r.root, r.typeId, len, project.ppq, velocity).map((n) => ({
           ...n,
           startTick: n.startTick + spot.tick,
         })),
@@ -229,7 +233,9 @@ export function ChordCard({ target }: { target: RollTarget }) {
       color: track.color,
       onStart: () => {
         silence();
-        setChord({ root: f.root, typeId: f.typeId, inversion: f.inversion });
+        if (!byDegree) return setChord({ root: f.root, typeId: f.typeId, inversion: f.inversion });
+        const d = toDegreeChord(key, f.root, f.typeId);
+        setChord({ degree: d.degree, shift: d.shift, quality: d.quality, sevenths: d.seventh, inversion: f.inversion });
       },
       onMove: (x, y) => {
         const b = build(x, y);
@@ -249,7 +255,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
         noteEdits.insertChord(
           b.notes.map((n) => ({ ...n, startTick: n.startTick - b.tick })),
           b.len,
-          `Add ${chordName(f.root, f.typeId)} ${word}`,
+          `Add ${label} ${word}`,
           b.tick,
         );
       },
@@ -282,7 +288,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
         </div>
       )}
 
-      {!chordsView && (
+      {!byDegree && (
         <div className="card-section">
           <div className="card-label">Pinned for this song</div>
           {pinned.length ? (
@@ -313,9 +319,9 @@ export function ChordCard({ target }: { target: RollTarget }) {
       {degrees.length > 0 && degreeKey && (
         <div className="card-section" title={`Chords in ${keyName(degreeKey)}. Click to choose, double-click to add, ${dragHint}`}>
           <div className="card-label">
-            {chordsView ? (key ? `In ${keyName(key)} at the marker` : "No key chosen: notes shown in C major") : `In ${keyName(degreeKey)}`}
+            {byDegree ? (key ? `In ${keyName(key)} at the marker` : "No key chosen: notes shown in C major") : `In ${keyName(degreeKey)}`}
             <label className="inline-check" title="Use seventh chords for the key's chords">
-              <input type="checkbox" checked={c.sevenths} onChange={(e) => (chordsView ? change({ sevenths: e.target.checked }) : setChord({ sevenths: e.target.checked }))} />
+              <input type="checkbox" checked={c.sevenths} onChange={(e) => (byDegree ? change({ sevenths: e.target.checked }) : setChord({ sevenths: e.target.checked }))} />
               7ths
             </label>
           </div>
@@ -323,11 +329,11 @@ export function ChordCard({ target }: { target: RollTarget }) {
             {degrees.map((d) => (
               <button
                 key={d.degree}
-                className={(chordsView ? c.degree === d.degree && !c.shift && c.quality === null : d.root === c.root && d.typeId === c.typeId) ? "on" : ""}
+                className={(byDegree ? c.degree === d.degree && !c.shift && c.quality === null : d.root === c.root && d.typeId === c.typeId) ? "on" : ""}
                 title={chordName(d.root, d.typeId)}
                 onPointerDown={(e) => drag(e, { root: d.root, typeId: d.typeId, inversion: 0 })}
                 onClick={() =>
-                  chordsView
+                  byDegree
                     ? change({
                         degree: d.degree,
                         shift: 0,
@@ -346,7 +352,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
       )}
 
       <div className="card-grid">
-        {!chordsView && (
+        {!byDegree && (
           <>
             <span className="card-label">Chord</span>
             <span className="card-controls">
@@ -440,10 +446,10 @@ export function ChordCard({ target }: { target: RollTarget }) {
       </div>
 
       <div className="card-footer">
-        <span className="chord-notes" title={chordsView ? `Notes in the chord: ${chordName(resolved.root, resolved.typeId)} at the marker` : "Notes in the chord"}>
+        <span className="chord-notes" title={byDegree ? `Notes in the chord: ${chordName(resolved.root, resolved.typeId)} at the marker` : "Notes in the chord"}>
           {pitches.map(pitchName).join(" ")}
         </span>
-        {!chordsView && (
+        {!byDegree && (
           <button
             className={`small pin ${isPinned ? "pinned" : ""}`}
             onClick={() => noteEdits.togglePinnedChord(current)}
@@ -463,7 +469,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
           onClick={add}
           title={`Add at the dashed marker (the marker then moves past it, ready for the next chord), or ${dragHint}`}
         >
-          Add {chordsView ? name : chordLabel(current)}
+          Add {byDegree ? name : chordLabel(current)}
         </button>
       </div>
       {pinMenu && (
