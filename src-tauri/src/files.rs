@@ -135,10 +135,40 @@ pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) ->
         return Ok(None);
     };
     let path = to_path(picked)?;
+    #[cfg(target_os = "ios")]
+    let path = if kind == "project" { ios_adopt(&app, path)? } else { path };
     if kind == "project" {
         remember(Some(&app), &path);
     }
     read_opened(&files, path).map(Some)
+}
+
+/// iOS: the picker hands over a temporary copy (in tmp/…-Inbox), which Save
+/// can't write back to. Use the project's file in Documents instead: the one
+/// it was copied from if that's where it came from (same name and contents),
+/// otherwise a copy of it there, so Save overwrites the project the user sees
+/// in Files (On My iPhone → Loops) rather than making "Name 2".
+#[cfg(target_os = "ios")]
+fn ios_adopt(app: &AppHandle, picked: PathBuf) -> Result<PathBuf, String> {
+    let dir = app.path().document_dir().map_err(|e| e.to_string())?;
+    if picked.starts_with(&dir) {
+        return Ok(picked);
+    }
+    let bytes = std::fs::read(&picked).map_err(|e| format!("Couldn't read {}: {e}", picked.display()))?;
+    let name = picked.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let same = dir.join(&name);
+    let target = if std::fs::read(&same).is_ok_and(|b| b == bytes) {
+        same
+    } else {
+        let t = ios_save_target(app, "project", &name)?;
+        std::fs::write(&t, &bytes).map_err(|e| format!("Couldn't copy {name} to Loops: {e}"))?;
+        t
+    };
+    // The temporary copy isn't needed any more.
+    if picked.parent().and_then(|d| d.file_name()).is_some_and(|d| d.to_string_lossy().ends_with("-Inbox")) {
+        let _ = std::fs::remove_file(&picked);
+    }
+    Ok(target)
 }
 
 /// Write `bytes` to `path` if the user chose it earlier, otherwise ask where
@@ -153,8 +183,8 @@ pub async fn save_file(
     bytes: Vec<u8>,
 ) -> Result<Option<String>, String> {
     let known = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
-    // iOS: files opened from the picker are temporary copies, so only write
-    // back to ones in the app's own Documents folder.
+    // iOS: only write back to files in the app's own Documents folder (picked
+    // projects are moved there on opening; see ios_adopt).
     #[cfg(target_os = "ios")]
     let known = known.filter(|p| app.path().document_dir().is_ok_and(|d| p.starts_with(d)));
     let target = match known {
