@@ -23,7 +23,7 @@ import { humanizeNotes, strumNotes, transposeInScale } from "../model/groove";
 import { keyAt, keyStartAt, setKeyAt } from "../model/keys";
 import { addChordPart, chordPartNotes, chordPartToNotes, deleteChordParts, duplicateChordParts, loopKeyAt, updateChordPart } from "../model/chordParts";
 import { bpmAt } from "../model/time";
-import { newId, type ChordFavourite, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
+import { newId, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
 import { selectClips, setFocus } from "./view";
@@ -87,13 +87,11 @@ export interface GrooveSettings {
 
 export interface ChordSettings {
   mode: "chord" | "arp";
-  root: number;
-  typeId: string;
   octave: number;
   inversion: number;
-  /** Use seventh chords for the key's degree buttons (and the Chords view's key chords). */
+  /** The key's seventh chords rather than its triads. */
   sevenths: boolean;
-  /** The Chords view's chord, as a scale degree (0 = I): its notes come from the key. */
+  /** The chord, as a scale degree (0 = I): its notes come from the key. */
   degree: number;
   /** −1 flat, +1 sharp: a degree off the scale (♭VII). */
   shift: number;
@@ -122,7 +120,7 @@ export const useRoll = create<RollState>()(() => ({
   insertTick: 0,
   height: 340,
   card: null,
-  chord: { mode: "chord", root: 0, typeId: "maj", octave: 4, inversion: 0, sevenths: false, degree: 0, shift: 0, quality: null, length: "bar", pattern: "up", rate: "1/16", range: 1 },
+  chord: { mode: "chord", octave: 4, inversion: 0, sevenths: false, degree: 0, shift: 0, quality: null, length: "bar", pattern: "up", rate: "1/16", range: 1 },
   swing: 0.5,
   groove: { timingMs: 12, velocity: 12, strumMs: 25, strumDirection: "up" },
   showOtherTracks: true,
@@ -252,7 +250,6 @@ function targetNotes(): string[] {
 }
 
 /** Swing only makes sense on straight grids. */
-export const sameChord = (a: ChordFavourite, b: ChordFavourite) => a.root === b.root && a.typeId === b.typeId && a.inversion === b.inversion;
 
 export const swingApplies = (grid: RollGrid) => grid !== "off" && !grid.endsWith("T");
 
@@ -454,15 +451,6 @@ export const noteEdits = {
     editPattern(label, (d, pid) => void pasteNotes(d, pid, { notes }, at, created));
     const next = at + Math.round(lengthTicks);
     set({ selectedNoteIds: created, insertTick: next >= t.pattern.lengthTicks ? 0 : next });
-  },
-
-  /** Pin a chord to the Chord tool for this song, or unpin it if it's pinned. */
-  togglePinnedChord(f: ChordFavourite) {
-    const pinned = (useProject.getState().project.chordFavourites ?? []).some((x) => sameChord(x, f));
-    useProject.getState().edit(pinned ? "Unpin chord" : "Pin chord", (d) => {
-      const list = d.chordFavourites ?? [];
-      d.chordFavourites = pinned ? list.filter((x) => !sameChord(x, f)) : [...list, { root: f.root, typeId: f.typeId, inversion: f.inversion }];
-    });
   },
 
   /** Change the key in effect where the edited clip starts (the song's key, or the key change before it). */

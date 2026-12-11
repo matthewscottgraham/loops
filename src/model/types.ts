@@ -107,13 +107,6 @@ export interface KeyChange {
   scale: string;
 }
 
-/** A chord pinned in the Chord tool for this song. */
-export interface ChordFavourite {
-  root: number;
-  typeId: string;
-  inversion: number;
-}
-
 export interface LoopRegionState {
   startTick: number;
   endTick: number;
@@ -135,8 +128,6 @@ export interface Project {
   key: { root: number; scale: string } | null;
   /** Sorted by tick. Missing in older files. */
   keyChanges?: KeyChange[];
-  /** Chords pinned in the Chord tool. Missing in older files. */
-  chordFavourites?: ChordFavourite[];
   /** Sorted by tick. */
   sections: Section[];
 }

@@ -149,9 +149,6 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     const at = (Number.isFinite(first) ? first : 0) + part.startTick;
     Object.assign(part, toDegreeChord(keyAt({ key, keyChanges }, at), root, typeId));
   }
-  const chordFavourites = arr(p.chordFavourites)
-    .filter(isObj)
-    .map((c) => ({ root: Math.round(num(c.root, 0, 0, 11)), typeId: str(c.typeId, "maj"), inversion: Math.round(num(c.inversion, 0, 0, 6)) }));
 
   const sections = arr(p.sections)
     .filter(isObj)
@@ -173,7 +170,6 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     loopRegion: lr ? { startTick: Math.round(num(lr.startTick, 0, 0)), endTick: Math.round(num(lr.endTick, 0, 0)), enabled: bool(lr.enabled) } : null,
     key,
     keyChanges,
-    chordFavourites,
     sections,
   };
 }
@@ -193,7 +189,6 @@ export function emptyProject(name = "Untitled"): Project {
     loopRegion: null,
     key: null,
     keyChanges: [],
-    chordFavourites: [],
     sections: [],
   };
 }

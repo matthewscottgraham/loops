@@ -776,12 +776,9 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
 .loop-item { touch-action: pan-y; }
 
 /* Chord tool: chords pinned for the song (ChordCard.tsx). Chips drag onto the grid. */
-.pinned-chords { display: flex; flex-wrap: wrap; gap: 4px; }
-.chord-chip { padding: 0 9px; font-variant-numeric: tabular-nums; }
-.chord-chip, .chord-card .degrees button, .chord-add { touch-action: pan-y; cursor: grab; }
-.tool-card button.pin.pinned { color: var(--accent); }
+.chord-card .degrees button, .chord-add { touch-action: pan-y; cursor: grab; }
 @media (pointer: coarse) {
-  .tool-card button, .chord-chip { height: 32px; }
+  .tool-card button { height: 32px; }
   .tool-card button.small { width: 32px; }
 }
 /* With a tool card open, keep the edit bar clear of the card (its Add button sits at the bottom). */

@@ -156,8 +156,3 @@ export const MenuIcon = (p: P) => (
     <path d="M2.5 4h11M2.5 8h11M2.5 12h11" strokeWidth={1.5} strokeLinecap="round" />
   </Icon>
 );
-export const StarIcon = ({ filled, ...p }: P & { filled?: boolean }) => (
-  <Icon {...p}>
-    <path d="M8 2.3l1.7 3.6 3.9.5-2.9 2.7.7 3.9L8 11.1 4.6 13l.7-3.9-2.9-2.7 3.9-.5z" fill={filled ? "currentColor" : "none"} strokeWidth={1.2} />
-  </Icon>
-);
