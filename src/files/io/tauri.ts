@@ -10,6 +10,7 @@ const fromWire = <T extends { bytes: Uint8Array }>(w: Wire<T> | null): T | null 
 const opened = async (cmd: string, args?: Record<string, unknown>) => fromWire<OpenedFile>(await invoke<Wire<OpenedFile> | null>(cmd, args));
 
 export const tauriFileIO: FileIO = {
+  canSaveInPlace: true,
   openFile: (kind) => opened("open_file", { kind }),
   takeOpenedFile: () => opened("take_opened_file"),
   saveFile: (kind, path, suggestedName, bytes) => invoke<string | null>("save_file", { kind, path, suggestedName, bytes: Array.from(bytes) }),

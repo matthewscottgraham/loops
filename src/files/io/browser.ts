@@ -8,6 +8,7 @@ const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", midi: ".mid,.
 const RECOVERY_KEY = "loops-recovery";
 
 export const browserFileIO: FileIO = {
+  canSaveInPlace: false,
   openFile: (kind) =>
     new Promise((resolve) => {
       const input = document.createElement("input");

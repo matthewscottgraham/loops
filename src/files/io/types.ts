@@ -25,6 +25,12 @@ export interface Recovered {
 }
 
 export interface FileIO {
+  /**
+   * Whether a save writes a real file that later saves overwrite (the app).
+   * False in the browser preview, where every save downloads a new copy.
+   */
+  readonly canSaveInPlace: boolean;
+
   /** Ask for a file to open; null if cancelled. */
   openFile(kind: FileKind): Promise<OpenedFile | null>;
   /** The next file opened from Finder, if any (always null in the browser). */

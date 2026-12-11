@@ -1,7 +1,6 @@
 // The open document: where it lives on disk, whether it has unsaved
 // changes, and the File menu commands.
 
-import { isTauri } from "@tauri-apps/api/core";
 import { create } from "zustand";
 import { exportLoopMidi, exportMidi } from "../files/midiExport";
 import type { ImportResult } from "../files/importCommon";
@@ -79,7 +78,7 @@ async function saveTo(path: string | null): Promise<boolean> {
   let { name } = useDocument.getState();
   // The iOS app saves into its own Documents folder with no system dialog
   // (files.rs), so the name is asked for here.
-  if (!path && isTauri() && shareInsteadOfSave) {
+  if (!path && fileIO.canSaveInPlace && shareInsteadOfSave) {
     const picked = await askName("Save As", name);
     if (!picked) return false;
     name = safeName(picked);
@@ -88,7 +87,7 @@ async function saveTo(path: string | null): Promise<boolean> {
   const written = await fileIO.saveFile("project", path, `${name}.loops`, new TextEncoder().encode(serializeProject(project)));
   if (!written) {
     // The browser preview downloads a copy; count that as saved.
-    if (!path && !isTauri()) useDocument.setState({ saved: project });
+    if (!path && !fileIO.canSaveInPlace) useDocument.setState({ saved: project });
     return false;
   }
   const fileName = written.split("/").pop()!.replace(/\.(loops|17t)$/i, "");
