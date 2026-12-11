@@ -562,7 +562,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .card-body, .chord-card { display: flex; flex-direction: column; gap: 10px; padding: 2px 12px 12px; }
 .card-grid { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 7px 8px; }
 .card-label { color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.card-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.card-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .card-controls label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .card-controls select.grow { flex: 1; min-width: 0; }
 .card-controls input[type="range"] { flex: 1; min-width: 0; }
