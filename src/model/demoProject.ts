@@ -1,7 +1,7 @@
 // The demo song shown on first launch: 8 bars built from 4 patterns,
 // including linked clip instances and a clip that repeats its pattern.
 
-import { DEFAULT_REVERB, PPQ, newId, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
+import { DEFAULT_REVERB, PPQ, newId, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
 
 const BAR = PPQ * 4;
 
@@ -16,12 +16,6 @@ const n = (bar: number, beat: number, beats: number, pitch: number, velocity = 1
 
 const four = [0, 1, 2, 3];
 const roots = [45, 41, 48, 43]; // Am F C G
-const chords = [
-  [57, 60, 64],
-  [57, 60, 65],
-  [55, 60, 64],
-  [55, 59, 62],
-];
 
 const drumNotes: Note[] = [
   n(0, 0, 0.25, 36, 115),
@@ -37,9 +31,24 @@ const bassNotes: Note[] = four.flatMap((b) => {
   return [n(b, 0, 0.9, r, 110), n(b, 1.5, 0.4, r, 90), n(b, 2, 0.9, r, 105), n(b, 3, 0.4, r + 12, 85), n(b, 3.5, 0.4, r + 7, 85)];
 });
 
-const keyNotes: Note[] = four.flatMap((b) =>
-  chords[b].flatMap((p) => [n(b, 0, 1.4, p, 80), n(b, 1.5, 0.4, p, 70), n(b, 2.5, 1.4, p, 75)]),
-);
+// The Keys loop is a chord part (the piano roll's Chords view): Am F C G,
+// voiced in the same register as the bass, struck on beat 1, the "and" of 2, and 3½.
+const keyChords: ChordPart[] = [
+  { root: 9, typeId: "min", inversion: 0 },
+  { root: 5, typeId: "maj", inversion: 1 },
+  { root: 0, typeId: "maj", inversion: 2 },
+  { root: 7, typeId: "maj", inversion: 0 },
+].map((c, b) => ({ id: newId("chord"), ...c, octave: 3, startTick: b * BAR, lengthTicks: BAR }));
+const keyRhythm: ChordRhythm = {
+  hits: four.flatMap((b) => [
+    { tick: b * BAR, velocity: 80 },
+    { tick: b * BAR + 1.5 * PPQ, velocity: 70 },
+    { tick: b * BAR + 2.5 * PPQ, velocity: 75 },
+  ]),
+  style: "block",
+  arpPattern: "up",
+  arpRange: 1,
+};
 
 const leadNotes: Note[] = [
   n(0, 0, 1, 76), n(0, 1, 0.5, 72), n(0, 1.5, 0.5, 74), n(0, 2, 1.5, 76), n(0, 3.5, 0.5, 69),
@@ -60,7 +69,7 @@ export function createDemoProject(): Project {
   const pattern = (name: string, bars: number, notes: Note[]): Pattern => ({ id: newId("pat"), name, lengthTicks: bars * BAR, notes });
   const pDrums = pattern("Beat", 1, drumNotes);
   const pBass = pattern("Bass line", 4, bassNotes);
-  const pKeys = pattern("Chords", 4, keyNotes);
+  const pKeys: Pattern = { ...pattern("Chords", 4, []), chords: keyChords.map((c) => ({ ...c, id: newId("chord") })), chordRhythm: structuredClone(keyRhythm) };
   const pLead = pattern("Melody", 4, leadNotes);
 
   const clip = (t: Track, p: Pattern, startBar: number, bars: number): Clip => ({
@@ -86,7 +95,7 @@ export function createDemoProject(): Project {
     loopRegion: { startTick: 0, endTick: 8 * BAR, enabled: true },
     key: { root: 9, scale: "minor" },
     keyChanges: [],
-    chordFavourites: [],
+    chordFavourites: keyChords.map(({ root, typeId, inversion }) => ({ root, typeId, inversion })),
     sections: [
       { id: newId("sec"), tick: 0, name: "Intro" },
       { id: newId("sec"), tick: 4 * BAR, name: "Theme" },

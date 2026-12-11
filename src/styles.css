@@ -810,3 +810,13 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
 }
 /* Keep the edit bar clear of the Chords view's footer. */
 .app:has(.chord-view) .selection-bar.over-roll { bottom: calc(var(--safe-bottom, env(safe-area-inset-bottom)) + 52px); }
+/* Phones and tablets: room below the last track to scroll it clear of the floating edit bar. */
+@media (pointer: coarse) {
+  .timeline-content { padding-bottom: 72px; }
+}
+.file-menu-button.icon { padding: 0; width: 40px; display: inline-flex; align-items: center; justify-content: center; }
+@media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 700px) {
+  .selection-bar { gap: 0; }
+  .selection-bar button { padding: 0 9px; }
+  .selection-count { padding: 0 4px 0 6px; }
+}

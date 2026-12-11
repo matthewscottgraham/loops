@@ -1,10 +1,12 @@
 // Stand-ins for the Mac's menu bar and keyboard on iPhone/iPad: a File menu in
 // the transport, and an edit bar that floats up while clips or notes are
 // selected (there's no ⌘C, ⌫ or right-click to reach those otherwise).
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
+import { headerWidth, isCompact, useCompact } from "../compact";
+import { MenuIcon } from "./Icons";
 import { clipEdits } from "../state/clipEdits";
 import { fileCommands } from "../state/document";
-import { chordEdits, noteEdits, useRoll } from "../state/roll";
+import { chordEdits, noteEdits, openRoll, useRoll } from "../state/roll";
 import { soundfontCommands } from "../state/soundfont";
 import { useView } from "../state/view";
 import { useProject } from "../state/project";
@@ -13,18 +15,21 @@ import { Menu, Popover } from "./Popover";
 /** File menu: what the Mac app's File menu (and SoundFont items) do. */
 export function FileMenuButton() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  // Phones: a menu icon, as there's little room in the transport.
+  const phone = useCompact();
   const close = () => setAt(null);
   return (
     <>
       <button
-        className={`file-menu-button ${at ? "on" : ""}`}
+        className={`file-menu-button ${phone ? "icon" : ""} ${at ? "on" : ""}`}
+        aria-label="File"
         title="New, open, save and import"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: r.left, y: r.bottom + 4 });
         }}
       >
-        File
+        {phone ? <MenuIcon size={18} /> : "File"}
       </button>
       {at && (
         <Popover at={at} onClose={close}>
@@ -95,6 +100,7 @@ export function SelectionBar() {
     const linked = clips.some((c) => clipIds.includes(c.id) && clips.some((o) => o.id !== c.id && o.patternId === c.patternId));
     what = clipIds.length === 1 ? "1 clip" : `${clipIds.length} clips`;
     actions = [
+      ...(clipIds.length === 1 ? [{ label: "Edit", run: () => openRoll(clipIds[0]), title: "Open the clip in the piano roll" }] : []),
       { label: "Copy", run: clipEdits.copy },
       { label: "Cut", run: clipEdits.cut },
       { label: "Duplicate", run: clipEdits.duplicateSelected },
@@ -103,10 +109,16 @@ export function SelectionBar() {
       { label: "Delete", run: clipEdits.deleteSelected, danger: true },
     ];
   }
+  const lanes = useLanesBox(!inRoll && actions.length > 0);
   if (!actions.length) return null;
 
   return (
-    <div className={`selection-bar ${inRoll ? "over-roll" : ""}`} role="toolbar" aria-label={`Edit ${what}`}>
+    <div
+      className={`selection-bar ${inRoll ? "over-roll" : ""}`}
+      role="toolbar"
+      aria-label={`Edit ${what}`}
+      style={lanes ? { left: lanes.left + lanes.width / 2, maxWidth: lanes.width - 16 } : undefined}
+    >
       <span className="selection-count">{what}</span>
       {actions.map((a) => (
         <button key={a.label} className={a.danger ? "danger" : ""} disabled={a.disabled} title={a.title} onClick={after(a.run)}>
@@ -115,4 +127,28 @@ export function SelectionBar() {
       ))}
     </div>
   );
+}
+
+/** Where the arrangement's clip lanes are on screen (right of the track headers), so the clip bar sits over them. */
+function useLanesBox(on: boolean) {
+  const [box, setBox] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!on) return;
+    const el = document.querySelector<HTMLElement>(".timeline");
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const left = r.left + headerWidth(isCompact());
+      setBox({ left, width: Math.max(0, r.right - left) });
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [on]);
+  return on ? box : null;
 }

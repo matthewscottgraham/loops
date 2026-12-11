@@ -143,7 +143,18 @@ const get = useRoll.getState;
 export function openRoll(clipId: string) {
   if (get().clipId !== clipId) {
     if (useTransport.getState().auditionClipId) stopAudition();
-    set({ clipId, selectedNoteIds: [], selectedChordIds: [], insertTick: 0 });
+    // A loop that's only chords opens in the Chords view; one that's only notes, in Notes.
+    const p = useProject.getState().project;
+    const pat = p.patterns[p.clips.find((c) => c.id === clipId)?.patternId ?? ""];
+    const chordView = !pat ? get().chordView : pat.chords?.length && !pat.notes.length ? "chords" : pat.notes.length && !pat.chords?.length ? "notes" : get().chordView;
+    set((s) => ({
+      clipId,
+      selectedNoteIds: [],
+      selectedChordIds: [],
+      insertTick: 0,
+      chordView,
+      card: chordView === "chords" ? "chord" : s.chordView === "chords" && s.card === "chord" ? null : s.card,
+    }));
   }
   selectClips([clipId]);
   setFocus("roll");
