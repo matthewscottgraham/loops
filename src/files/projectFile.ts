@@ -20,6 +20,8 @@ const num = (v: unknown, fallback: number, min = -Infinity, max = Infinity) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
 const str = (v: unknown, fallback: string) => (typeof v === "string" ? v : fallback);
 const bool = (v: unknown) => v === true;
+/** Only `#rrggbb`: colours end up in CSS and canvas styles, so nothing else gets through. */
+const color = (v: unknown, fallback: string) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : fallback);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 export function parseProject(text: string, fallbackName = "Untitled"): Project {
@@ -48,7 +50,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     .map((t) => ({
       id: t.id as string,
       name: str(t.name, "Track"),
-      color: str(t.color, "#38b8a8"),
+      color: color(t.color, "#38b8a8"),
       program: Math.round(num(t.program, 0, 0, 127)),
       isDrum: bool(t.isDrum),
       volume: num(t.volume, 0.8, 0, 1),
@@ -63,7 +65,8 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
 
   const patterns: Record<string, Pattern> = {};
   for (const [id, raw] of Object.entries(isObj(p.patterns) ? p.patterns : {})) {
-    if (!isObj(raw)) continue;
+    // Assigning "__proto__" would replace the object's prototype, not add a pattern.
+    if (!isObj(raw) || id === "__proto__") continue;
     const notes: Note[] = arr(raw.notes)
       .filter(isObj)
       .filter((n) => typeof n.id === "string")
@@ -104,7 +107,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
 
   const clips: Clip[] = arr(p.clips)
     .filter(isObj)
-    .filter((c) => typeof c.id === "string" && trackIds.has(c.trackId as string) && typeof c.patternId === "string" && patterns[c.patternId as string])
+    .filter((c) => typeof c.id === "string" && trackIds.has(c.trackId as string) && typeof c.patternId === "string" && Object.prototype.hasOwnProperty.call(patterns, c.patternId))
     .map((c) => ({
       id: c.id as string,
       trackId: c.trackId as string,

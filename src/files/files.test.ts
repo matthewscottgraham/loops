@@ -80,6 +80,27 @@ describe("project file", () => {
     expect(back.clips.some((c) => c.id === "orphan")).toBe(false);
     expect(back.tracks[0].volume).toBe(1);
   });
+
+  it("ignores pattern ids that name built-in object properties", () => {
+    const raw = JSON.parse(serializeProject(createDemoProject()));
+    const trackId = raw.project.tracks[0].id;
+    raw.project.clips.push({ id: "inherited", trackId, patternId: "toString" }, { id: "proto", trackId, patternId: "__proto__" });
+    // JSON.parse makes "__proto__" an ordinary own key, as a crafted file would.
+    const text = JSON.stringify(raw).replace('"patterns":{', '"patterns":{"__proto__":{"name":"evil","notes":[]},');
+    const back = parseProject(text);
+    expect(back.clips.map((c) => c.id)).not.toContain("inherited");
+    expect(back.clips.map((c) => c.id)).not.toContain("proto");
+    expect(Object.getPrototypeOf(back.patterns)).toBe(Object.prototype);
+  });
+
+  it("keeps only #rrggbb track colours", () => {
+    const raw = JSON.parse(serializeProject(createDemoProject()));
+    raw.project.tracks[0].color = "url(https://example.com/beacon)";
+    raw.project.tracks[1].color = "#ABCDEF";
+    const back = parseProject(JSON.stringify(raw));
+    expect(back.tracks[0].color).toBe("#38b8a8");
+    expect(back.tracks[1].color).toBe("#ABCDEF");
+  });
 });
 
 describe("MIDI export and import", () => {

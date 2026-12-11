@@ -271,6 +271,19 @@ mod tests {
         assert_eq!(log.notes(), vec!["on 0 60 100", "off 0 60", "on 0 62 100"]);
     }
 
+    /// Values from the page that would overflow are clamped, not wrapped (or a panic).
+    #[test]
+    fn compile_survives_extreme_input() {
+        let (song, _) = CompiledSong::compile(&model(vec![track(0, vec![note(u64::MAX - 10, u64::MAX, 60)])], None, 0));
+        assert_eq!(song.events.iter().map(|e| e.tick).max(), Some(u64::MAX), "note-off saturates at the end of time");
+        assert!(song.events.iter().all(|e| e.tick >= u64::MAX - 10), "no note-off wrapped round to the start");
+
+        let many: Vec<TrackIn> = (0..MAX_TRACKS + 5).map(|_| track(0, vec![])).collect();
+        let (song, mix) = CompiledSong::compile(&model(many, None, 0));
+        assert_eq!(song.tracks.len(), MAX_TRACKS);
+        assert_eq!(mix.audible.len(), MAX_TRACKS);
+    }
+
     #[test]
     fn loop_region_wraps_and_releases_notes() {
         let mut seq = Sequencer::new();

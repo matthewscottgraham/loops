@@ -107,7 +107,9 @@ fn stop(engine: State<Engine>) {
 
 #[tauri::command]
 fn seek(engine: State<Engine>, tick: f64) {
-    engine.send(Command::Seek(tick));
+    if tick.is_finite() {
+        engine.send(Command::Seek(tick));
+    }
 }
 
 /// Rebuild the menu bar (after the recent-projects list changes).

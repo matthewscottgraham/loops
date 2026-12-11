@@ -7,6 +7,9 @@ use serde::Deserialize;
 /// The synth has 16 MIDI channels; channel 10 (index 9) is percussion.
 pub const NUM_CHANNELS: usize = 16;
 
+/// Events store their track index as a u16; tracks past this are ignored.
+pub const MAX_TRACKS: usize = u16::MAX as usize + 1;
+
 /// A tempo change at an absolute tick.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -219,7 +222,8 @@ impl CompiledSong {
         let mut events = Vec::new();
         let mut tracks = Vec::new();
 
-        for (ti, track) in model.tracks.iter().enumerate() {
+        // The model comes from the web page: don't let its numbers wrap.
+        for (ti, track) in model.tracks.iter().enumerate().take(MAX_TRACKS) {
             let channel = track.channel.min(15);
             tracks.push((channel, track.program.min(127)));
             for n in &track.notes {
@@ -228,7 +232,7 @@ impl CompiledSong {
                 }
                 let base = Event { tick: n.tick, track: ti as u16, channel, key: n.pitch, kind: EventKind::NoteOff };
                 events.push(Event { kind: EventKind::NoteOn { velocity: n.velocity.min(127) }, ..base });
-                events.push(Event { tick: n.tick + n.duration, ..base });
+                events.push(Event { tick: n.tick.saturating_add(n.duration), ..base });
             }
         }
 
