@@ -24,6 +24,9 @@ use sequencer::{MidiSink, Sequencer};
 /// (~1.3 ms at 48 kHz).
 const SUB_BLOCK: usize = 64;
 
+/// Old songs/mixes/synths waiting to be freed off the audio thread.
+const GARBAGE_CAPACITY: usize = 256;
+
 pub enum Command {
     SetSong(Arc<CompiledSong>, Arc<ResolvedMix>),
     SetMix(Arc<ResolvedMix>),
@@ -108,7 +111,10 @@ impl Engine {
     /// Start with the first SoundFont in `soundfonts` that loads.
     pub fn start(soundfonts: Vec<PathBuf>) -> Engine {
         let (tx, rx) = crossbeam_channel::unbounded::<Command>();
-        let (garbage_tx, garbage_rx) = crossbeam_channel::unbounded();
+        // Bounded so the audio thread never allocates to send (an unbounded
+        // channel grows in blocks). It's drained before every command; if a
+        // backlog ever overflows it, the extra is simply freed where it is.
+        let (garbage_tx, garbage_rx) = crossbeam_channel::bounded(GARBAGE_CAPACITY);
         let shared = Arc::new(Shared {
             playing: AtomicBool::new(false),
             tick_bits: AtomicU64::new(0f64.to_bits()),
@@ -170,7 +176,6 @@ impl Engine {
         self.send(Command::AuditionUpdate(Arc::new(song), Arc::new(mix)));
     }
 
-    /// Fast path for fader/mute/solo changes: no recompilation.
     /// Load another SoundFont and switch to it without stopping playback.
     /// Blocks while the file loads; call off the main thread.
     pub fn load_soundfont(&self, path: &Path) -> Result<(), String> {
@@ -189,6 +194,7 @@ impl Engine {
         Ok(())
     }
 
+    /// Fast path for fader/mute/solo changes: no recompilation.
     pub fn set_mixer(&self, mixer: &MixerModel) {
         let mix = self.current.lock().unwrap().resolve_mix(mixer);
         self.send(Command::SetMix(Arc::new(mix)));
@@ -345,9 +351,10 @@ impl Renderer {
                         self.seq.resync(&mut sink);
                     }
                 }
-                Command::SetSynth(synth) => {
-                    let old = std::mem::replace(&mut self.synth, *synth);
-                    let _ = self.garbage_tx.try_send(Garbage::Synth(Box::new(old)));
+                Command::SetSynth(mut synth) => {
+                    // Swap through the box it came in, so nothing is allocated here.
+                    std::mem::swap(&mut self.synth, &mut *synth);
+                    let _ = self.garbage_tx.try_send(Garbage::Synth(synth));
                     // The new synth starts blank: restore instruments and mixer settings.
                     let mut sink = SynthSink(&mut self.synth);
                     self.seq.resync(&mut sink);
@@ -410,7 +417,7 @@ fn build<T: SizedSample + FromSample<f32>>(
     }
     device
         .build_output_stream(
-            config.clone(),
+            *config,
             move |data: &mut [T], _| render.fill(data, channels),
             |err| eprintln!("audio stream error: {err}"),
             None,
@@ -443,7 +450,7 @@ mod tests {
     #[test]
     fn rejects_non_soundfonts() {
         let bad = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
-        let err = read_soundfont(&bad).err().expect("refused");
+        let Err(err) = read_soundfont(&bad) else { panic!("a non-SoundFont was accepted") };
         assert!(err.contains("isn't a usable SoundFont"), "{err}");
         let (_, presets) = read_soundfont(&sf2()).unwrap();
         assert!(presets.len() > 100);

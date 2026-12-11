@@ -242,9 +242,6 @@ export function holdTouchScroll(on: boolean) {
 
 /** Install once at start-up. Does nothing until a finger touches the screen. */
 export function initTouch() {
-  const w = window as unknown as { __loopsTouch?: boolean };
-  if (w.__loopsTouch) return;
-  w.__loopsTouch = true;
   const opts = { capture: true, passive: false } as const;
   window.addEventListener("pointerdown", onPointerDown, opts);
   window.addEventListener("pointermove", onPointerMove, opts);

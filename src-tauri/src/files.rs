@@ -7,10 +7,24 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
+use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
+
+use crate::frame;
 
 use crate::settings;
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+
+/// Show a callback-style dialog and wait for its answer without holding a
+/// runtime thread (as the `blocking_*` dialog methods do). `open` gets the
+/// callback to hand to the dialog.
+pub async fn answer<T: Send + 'static>(open: impl FnOnce(Box<dyn FnOnce(T) + Send>)) -> Option<T> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    open(Box::new(move |v| {
+        let _ = tx.send(v);
+    }));
+    rx.await.ok()
+}
 
 #[derive(Default)]
 pub struct Files {
@@ -45,16 +59,16 @@ pub fn file_opened(app: &AppHandle, path: PathBuf) {
 
 /// The next file opened from Finder, if any.
 #[tauri::command]
-pub fn take_opened_file(files: State<'_, Files>) -> Result<Option<OpenedFile>, String> {
+pub fn take_opened_file(files: State<'_, Files>) -> Result<Response, String> {
     let next = {
         let mut queue = files.opened.lock().unwrap();
         if queue.is_empty() { None } else { Some(queue.remove(0)) }
     };
-    let Some(path) = next else { return Ok(None) };
+    let Some(path) = next else { return reply::<OpenedFile>(None) };
     if is_project(&path) {
         remember(files.app(), &path);
     }
-    read_opened(&files, path).map(Some)
+    reply(Some(read_opened(&files, path)?))
 }
 
 /// Read a file the user picked (or opened from Finder or Open Recent) and
@@ -84,12 +98,12 @@ fn remember(app: Option<&AppHandle>, path: &std::path::Path) {
 /// Open the `index`th project in File → Open Recent. A file that's gone is
 /// taken off the list.
 #[tauri::command]
-pub fn open_recent(app: AppHandle, files: State<'_, Files>, index: usize) -> Result<Option<OpenedFile>, String> {
-    let Some(path) = settings::load(&app).recent.get(index).cloned() else { return Ok(None) };
+pub fn open_recent(app: AppHandle, files: State<'_, Files>, index: usize) -> Result<Response, String> {
+    let Some(path) = settings::load(&app).recent.get(index).cloned() else { return reply::<OpenedFile>(None) };
     match read_opened(&files, path.clone()) {
         Ok(f) => {
             remember(Some(&app), &path);
-            Ok(Some(f))
+            reply(Some(f))
         }
         Err(e) => {
             let _ = settings::update(&app, |s| s.recent.retain(|p| p != &path));
@@ -111,7 +125,27 @@ pub fn clear_recent(app: AppHandle) -> Result<(), String> {
 pub struct OpenedFile {
     path: String,
     name: String,
+    #[serde(skip)]
     bytes: Vec<u8>,
+}
+
+/// Something sent to the UI with a file's bytes (see frame.rs).
+trait WithBytes: Serialize {
+    fn bytes(&self) -> &[u8];
+}
+
+impl WithBytes for OpenedFile {
+    fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+/// `item` as one binary frame for the UI; an empty one if there's nothing.
+fn reply<T: WithBytes>(item: Option<T>) -> Result<Response, String> {
+    Ok(Response::new(match item {
+        Some(f) => frame::pack(&f, f.bytes())?,
+        None => Vec::new(),
+    }))
 }
 
 fn filter(kind: &str) -> (&'static str, &'static [&'static str]) {
@@ -129,10 +163,10 @@ fn to_path(p: FilePath) -> Result<PathBuf, String> {
 
 /// Ask for a file to open and return its contents (None if cancelled).
 #[tauri::command]
-pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) -> Result<Option<OpenedFile>, String> {
+pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) -> Result<Response, String> {
     let (name, exts) = filter(&kind);
-    let Some(picked) = app.dialog().file().add_filter(name, exts).blocking_pick_file() else {
-        return Ok(None);
+    let Some(picked) = answer(|done| app.dialog().file().add_filter(name, exts).pick_file(done)).await.flatten() else {
+        return reply::<OpenedFile>(None);
     };
     let path = to_path(picked)?;
     #[cfg(target_os = "ios")]
@@ -140,7 +174,7 @@ pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) ->
     if kind == "project" {
         remember(Some(&app), &path);
     }
-    read_opened(&files, path).map(Some)
+    reply(Some(read_opened(&files, path)?))
 }
 
 /// iOS: the picker hands over a temporary copy (in tmp/…-Inbox), which Save
@@ -171,17 +205,21 @@ fn ios_adopt(app: &AppHandle, picked: PathBuf) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-/// Write `bytes` to `path` if the user chose it earlier, otherwise ask where
-/// (suggesting `suggested_name`). Returns the path written, or None if cancelled.
-#[tauri::command]
-pub async fn save_file(
-    app: AppHandle,
-    files: State<'_, Files>,
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveRequest {
     kind: String,
     path: Option<String>,
     suggested_name: String,
-    bytes: Vec<u8>,
-) -> Result<Option<String>, String> {
+}
+
+/// Write the file's bytes to `path` if the user chose it earlier, otherwise
+/// ask where (suggesting `suggested_name`). The call's body is a frame (see
+/// frame.rs) of a SaveRequest and the bytes. Returns the path written, or
+/// None if cancelled.
+#[tauri::command]
+pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<Option<String>, String> {
+    let (SaveRequest { kind, path, suggested_name }, bytes) = frame::unpack(frame::request_body(&request)?)?;
     let known = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
     // iOS: only write back to files in the app's own Documents folder (picked
     // projects are moved there on opening; see ios_adopt).
@@ -194,7 +232,7 @@ pub async fn save_file(
         #[cfg(not(target_os = "ios"))]
         None => {
             let (name, exts) = filter(&kind);
-            let Some(picked) = app.dialog().file().add_filter(name, exts).set_file_name(suggested_name).blocking_save_file() else {
+            let Some(picked) = answer(|done| app.dialog().file().add_filter(name, exts).set_file_name(suggested_name).save_file(done)).await.flatten() else {
                 return Ok(None);
             };
             let mut p = to_path(picked)?;
@@ -206,7 +244,7 @@ pub async fn save_file(
     };
     // Write to a temporary file first so a failed save never truncates the original.
     let tmp = target.with_extension("saving");
-    std::fs::write(&tmp, &bytes).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
+    std::fs::write(&tmp, bytes).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
     std::fs::rename(&tmp, &target).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
     files.approved.lock().unwrap().insert(target.clone());
     if kind == "project" {
@@ -237,14 +275,16 @@ fn ios_save_target(app: &AppHandle, kind: &str, suggested_name: &str) -> Result<
 /// "Save changes?" Returns "save", "discard" or "cancel".
 #[tauri::command]
 pub async fn ask_unsaved(app: AppHandle, name: String, action: String) -> String {
-    let result = app
-        .dialog()
-        .message(format!("Your changes will be lost if you don't save them before you {action}."))
-        .title(format!("Save changes to \u{201c}{name}\u{201d}?"))
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::YesNoCancelCustom("Save".into(), "Don't Save".into(), "Cancel".into()))
-        .blocking_show_with_result();
-    match result {
+    let result = answer(|done| {
+        app.dialog()
+            .message(format!("Your changes will be lost if you don't save them before you {action}."))
+            .title(format!("Save changes to \u{201c}{name}\u{201d}?"))
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::YesNoCancelCustom("Save".into(), "Don't Save".into(), "Cancel".into()))
+            .show_with_result(done)
+    })
+    .await;
+    match result.unwrap_or(MessageDialogResult::Cancel) {
         MessageDialogResult::Yes | MessageDialogResult::Ok => "save",
         MessageDialogResult::No => "discard",
         MessageDialogResult::Custom(s) if s == "Save" => "save",
@@ -257,11 +297,14 @@ pub async fn ask_unsaved(app: AppHandle, name: String, action: String) -> String
 /// Show an error or notice.
 #[tauri::command]
 pub async fn show_message(app: AppHandle, title: String, message: String, error: bool) {
-    app.dialog()
-        .message(message)
-        .title(title)
-        .kind(if error { MessageDialogKind::Error } else { MessageDialogKind::Info })
-        .blocking_show();
+    answer(|done| {
+        app.dialog()
+            .message(message)
+            .title(title)
+            .kind(if error { MessageDialogKind::Error } else { MessageDialogKind::Info })
+            .show(done)
+    })
+    .await;
 }
 
 /// Window title and unsaved-changes flag.
@@ -308,16 +351,31 @@ pub struct Recovered {
     name: String,
     path: Option<String>,
     saved_at: u64,
+    #[serde(skip)]
     bytes: Vec<u8>,
+}
+
+impl WithBytes for Recovered {
+    fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+#[derive(Deserialize)]
+struct RecoveryRequest {
+    name: String,
+    path: Option<String>,
 }
 
 fn recovery_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path().app_data_dir().map(|d| d.join("Recovery")).map_err(|e| e.to_string())
 }
 
-/// Keep a copy of the unsaved project.
+/// Keep a copy of the unsaved project. The call's body is a frame (see
+/// frame.rs) of a RecoveryRequest and the project's bytes.
 #[tauri::command]
-pub fn write_recovery(app: AppHandle, files: State<'_, Files>, name: String, path: Option<String>, bytes: Vec<u8>) -> Result<(), String> {
+pub fn write_recovery(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<(), String> {
+    let (RecoveryRequest { name, path }, bytes) = frame::unpack(frame::request_body(&request)?)?;
     let dir = recovery_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
@@ -325,7 +383,7 @@ pub fn write_recovery(app: AppHandle, files: State<'_, Files>, name: String, pat
     let info = serde_json::to_vec(&RecoveryInfo { name, path, saved_at }).map_err(|e| e.to_string())?;
     // Project first, then the info that marks it complete.
     let tmp = dir.join("project.saving");
-    std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, dir.join("project.loops")).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("info.json"), info).map_err(|e| e.to_string())
 }
@@ -342,8 +400,12 @@ pub fn clear_recovery(app: AppHandle) -> Result<(), String> {
 /// The copy left by a session that didn't end normally, if any. Its file
 /// (if it had one) may be saved to again without asking.
 #[tauri::command]
-pub fn take_recovery(app: AppHandle, files: State<'_, Files>) -> Option<Recovered> {
-    let dir = recovery_dir(&app).ok()?;
+pub fn take_recovery(app: AppHandle, files: State<'_, Files>) -> Result<Response, String> {
+    reply(load_recovery(&app, &files))
+}
+
+fn load_recovery(app: &AppHandle, files: &Files) -> Option<Recovered> {
+    let dir = recovery_dir(app).ok()?;
     let info: RecoveryInfo = serde_json::from_slice(&std::fs::read(dir.join("info.json")).ok()?).ok()?;
     let bytes = std::fs::read(dir.join("project.loops")).ok()?;
     if let Some(p) = &info.path {
@@ -355,10 +417,14 @@ pub fn take_recovery(app: AppHandle, files: State<'_, Files>) -> Option<Recovere
 /// A two-button question. Returns true for `ok`.
 #[tauri::command]
 pub async fn ask(app: AppHandle, title: String, message: String, ok: String, cancel: String) -> bool {
-    app.dialog()
-        .message(message)
-        .title(title)
-        .kind(MessageDialogKind::Warning)
-        .buttons(MessageDialogButtons::OkCancelCustom(ok, cancel))
-        .blocking_show()
+    answer(|done| {
+        app.dialog()
+            .message(message)
+            .title(title)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(ok, cancel))
+            .show(done)
+    })
+    .await
+    .unwrap_or(false)
 }

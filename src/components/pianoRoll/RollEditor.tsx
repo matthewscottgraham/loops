@@ -126,7 +126,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
     const notes = displayNotes(t.project, t.pattern.id, drag);
     const selected = selectionWithDrag(r.selectedNoteIds, drag);
     const playTick = playheadInPattern(t);
-    drawGrid(gridRef.current, s, sx, sy, g, t, notes, selected, k, drag, playTick, r.insertTick, gh);
+    drawGrid(gridRef.current, { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key: k, drag, playTick, insertTick: r.insertTick, ghosts: gh });
     drawKeys(keysRef.current, g.keysW, s.h, sy, g, k, t.track.isDrum, sounding.current);
     drawRuler(rulerRef.current, s.w, sx, g, drag?.kind === "length" ? drag.tick : g.L, r.insertTick, playTick);
     drawVelocity(velRef.current, s.w, sx, g, notes, selected, t.track.color);

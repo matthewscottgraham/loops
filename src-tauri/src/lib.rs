@@ -1,5 +1,6 @@
 mod engine;
 mod files;
+mod frame;
 mod settings;
 
 use std::time::Duration;
@@ -78,7 +79,7 @@ fn bundled_soundfont(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf
 #[tauri::command]
 async fn choose_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>) -> Result<bool, String> {
     use tauri_plugin_dialog::DialogExt;
-    let Some(picked) = app.dialog().file().add_filter("SoundFont", &["sf2"]).blocking_pick_file() else {
+    let Some(picked) = files::answer(|done| app.dialog().file().add_filter("SoundFont", &["sf2"]).pick_file(done)).await.flatten() else {
         return Ok(false);
     };
     let path = picked.into_path().map_err(|e| e.to_string())?;
@@ -332,12 +333,11 @@ pub fn run() {
         .manage(files::Files::default())
         .on_window_event(|window, event| {
             // Closing the window with unsaved changes: let the UI ask first.
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                if files::is_dirty(window.app_handle()) {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && files::is_dirty(window.app_handle()) {
                     api.prevent_close();
                     let _ = window.emit("menu", "close-requested");
                 }
-            }
         })
         .setup(|app| {
             app.state::<files::Files>().set_app(app.handle().clone());

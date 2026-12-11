@@ -246,7 +246,7 @@ impl CompiledSong {
             .filter(|t| t.bpm.is_finite() && t.bpm > 0.0)
             .collect();
         tempo_map.sort_by_key(|t| t.tick);
-        if tempo_map.first().map_or(true, |t| t.tick != 0) {
+        if tempo_map.first().is_none_or(|t| t.tick != 0) {
             let bpm = tempo_map.first().map_or(120.0, |t| t.bpm);
             tempo_map.insert(0, TempoPoint { tick: 0, bpm });
         }

@@ -26,7 +26,9 @@ const tauriEngine = {
 /** The audio engine; a silent mock when running outside Tauri (browser preview). */
 export const engine: typeof tauriEngine = isTauri() ? tauriEngine : mockEngine;
 
-/** Native menu commands (Undo/Redo). No-op outside Tauri. */
-export function onMenu(cb: (id: string) => void) {
-  if (isTauri()) listen<string>("menu", (e) => cb(e.payload));
+/** Native menu commands. Returns a function that stops listening. No-op outside Tauri. */
+export function onMenu(cb: (id: string) => void): () => void {
+  if (!isTauri()) return () => {};
+  const unlisten = listen<string>("menu", (e) => cb(e.payload));
+  return () => void unlisten.then((stop) => stop());
 }

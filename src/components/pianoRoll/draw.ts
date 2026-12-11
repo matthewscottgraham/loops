@@ -62,21 +62,27 @@ function verticalLines(ctx: CanvasRenderingContext2D, w: number, h: number, sx: 
   }
 }
 
-export function drawGrid(
-  canvas: HTMLCanvasElement | null,
-  s: { w: number; h: number },
-  sx: number,
-  sy: number,
-  g: Geometry,
-  t: RollTarget,
-  notes: Note[],
-  selected: Set<string>,
-  key: Key | null,
-  drag: Drag | null,
-  playTick: number | null,
-  insertTick: number,
-  ghosts: GhostNote[],
-) {
+/** Everything the note grid shows in one frame. */
+export interface GridScene {
+  /** Canvas size in CSS pixels. */
+  size: { w: number; h: number };
+  scrollX: number;
+  scrollY: number;
+  geo: Geometry;
+  target: RollTarget;
+  /** The pattern's notes, with any drag applied. */
+  notes: Note[];
+  selected: Set<string>;
+  key: Key | null;
+  drag: Drag | null;
+  playTick: number | null;
+  insertTick: number;
+  /** Other tracks' notes, drawn faintly behind. */
+  ghosts: GhostNote[];
+}
+
+export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
+  const { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key, drag, playTick, insertTick, ghosts } = scene;
   const ctx = prepare(canvas, s.w, s.h);
   if (!ctx) return;
   const top = Math.max(0, Math.floor(sy / g.rowH));

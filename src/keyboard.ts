@@ -1,0 +1,131 @@
+// Keyboard shortcuts. In the app, ⌘-keys with a menu item are handled by the
+// native menu; the browser preview has no menu, so they're mapped here.
+
+import { isTauri } from "@tauri-apps/api/core";
+import { editor, isTyping, rollFocused, runCommand, type CommandId } from "./commands";
+import { toggleShortcuts } from "./components/Shortcuts";
+import { toggleLoop } from "./model/actions";
+import { selectedClips } from "./state/clipEdits";
+import { useProject } from "./state/project";
+import { closeCard, closeRoll, gridTicksNow, noteEdits, openRoll, selectedNotes, selectNotes, toggleDrawMode, useRoll } from "./state/roll";
+import { seek, stop, togglePlay, useTransport } from "./state/transport";
+import { selectClips, useView } from "./state/view";
+
+// ⌘-shortcuts match the typed letter (as macOS does), so they follow the keyboard layout.
+const META_COMMANDS: Record<string, CommandId> = {
+  d: "duplicate",
+  t: "split",
+  u: "make-unique",
+  a: "select-all",
+  z: "undo",
+  e: "extract-loop",
+  o: "open",
+  s: "save",
+  i: "import-midi",
+  "/": "shortcuts",
+};
+const SHIFT_META_COMMANDS: Record<string, CommandId> = { z: "redo", s: "save-as", e: "export-midi", i: "import-tuxguitar" };
+
+/** Keys that only mean something in the piano roll. Returns true if handled. */
+function rollKey(e: KeyboardEvent): boolean {
+  const step = e.shiftKey ? 12 : 1;
+  switch (e.code) {
+    case "KeyQ":
+      noteEdits.quantize(e.shiftKey);
+      return true;
+    case "KeyB":
+      toggleDrawMode();
+      return true;
+    case "ArrowUp":
+      noteEdits.nudge(0, step);
+      return selectedNotes().length > 0;
+    case "ArrowDown":
+      noteEdits.nudge(0, -step);
+      return selectedNotes().length > 0;
+    case "ArrowLeft":
+    case "ArrowRight": {
+      const g = Math.max(gridTicksNow(), 1) * (e.shiftKey ? 4 : 1);
+      noteEdits.nudge(e.code === "ArrowLeft" ? -g : g, 0);
+      return selectedNotes().length > 0;
+    }
+    case "Escape":
+      if (selectedNotes().length) selectNotes([]);
+      else if (useRoll.getState().card) closeCard();
+      else closeRoll();
+      return true;
+  }
+  return false;
+}
+
+function onKey(e: KeyboardEvent) {
+  if (isTyping(e.target)) return;
+  if (e.metaKey || e.ctrlKey) {
+    // Clip copy/paste. If the native Edit menu takes the key instead, the
+    // DOM clipboard listeners (startup.ts) handle it; handling it here cancels
+    // the clipboard event, so it never runs twice.
+    const letter = e.key.length === 1 ? e.key.toLowerCase() : "";
+    const ed = editor();
+    const clip = !e.shiftKey && { c: ed.copy, x: ed.cut, v: ed.paste }[letter];
+    if (clip) {
+      if (clip()) e.preventDefault();
+      return;
+    }
+    // In the app the native menu handles these; the browser preview has no menu.
+    if (isTauri()) return;
+    const cmd = e.shiftKey ? SHIFT_META_COMMANDS[letter] : META_COMMANDS[letter];
+    if (cmd) {
+      e.preventDefault();
+      runCommand(cmd);
+    }
+    return;
+  }
+  if (e.altKey) {
+    // ⌥↑ / ⌥↓ in the piano roll: move by steps of the key's scale.
+    if (rollFocused() && (e.code === "ArrowUp" || e.code === "ArrowDown") && noteEdits.scaleStep(e.code === "ArrowUp" ? 1 : -1)) e.preventDefault();
+    return;
+  }
+  if (e.key === "?") {
+    toggleShortcuts();
+    return;
+  }
+  if (useView.getState().shortcutsOpen) return;
+  if (rollFocused() && rollKey(e)) {
+    e.preventDefault();
+    return;
+  }
+  switch (e.code) {
+    case "Space":
+      e.preventDefault();
+      togglePlay();
+      break;
+    case "KeyL":
+      useProject.getState().edit("Toggle loop", toggleLoop);
+      break;
+    case "Backspace":
+    case "Delete":
+      if (editor().deleteSelected()) e.preventDefault();
+      break;
+    case "Escape":
+      selectClips([]);
+      break;
+    case "KeyE": {
+      // Open the selected clip in the piano roll (or close it).
+      const [first] = selectedClips();
+      if (useRoll.getState().clipId) closeRoll();
+      else if (first) openRoll(first);
+      break;
+    }
+    case "Home":
+    case "Enter":
+      e.preventDefault();
+      if (useTransport.getState().playing) stop().then(() => seek(0));
+      else seek(0);
+      break;
+  }
+}
+
+/** Start handling shortcuts; returns a function that stops. */
+export function installKeyboard(): () => void {
+  window.addEventListener("keydown", onKey);
+  return () => window.removeEventListener("keydown", onKey);
+}

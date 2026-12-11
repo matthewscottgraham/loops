@@ -1,11 +1,9 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
-import { trackSafeArea } from "./safeArea";
-import { initTouch } from "./touch";
+import { startApp } from "./startup";
 
-trackSafeArea();
-initTouch();
+startApp();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

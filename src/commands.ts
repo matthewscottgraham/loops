@@ -1,0 +1,98 @@
+// App commands: what the native menu sends (src-tauri/src/lib.rs, build_menu),
+// what ⌘-keys run in the browser preview, and the Editor that edit commands
+// act on (notes when the piano roll has focus, otherwise clips).
+
+import type { CommandId } from "./commandIds";
+import { toggleShortcuts } from "./components/Shortcuts";
+import { clipEdits } from "./state/clipEdits";
+import { fileCommands } from "./state/document";
+import { useProject } from "./state/project";
+import { noteEdits, useRoll } from "./state/roll";
+import { soundfontCommands } from "./state/soundfont";
+import { useView } from "./state/view";
+
+export { COMMAND_IDS, type CommandId } from "./commandIds";
+
+/** File → Open Recent items are "recent:<index>". */
+const RECENT_PREFIX = "recent:";
+
+/** Selection editing, the same for notes and clips. Each returns whether it did anything. */
+export interface Editor {
+  copy(): boolean;
+  cut(): boolean;
+  paste(): boolean;
+  deleteSelected(): boolean;
+  selectAll(): void;
+  duplicate(): void;
+  makeUnique(): void;
+}
+
+const noteEditor: Editor = {
+  copy: noteEdits.copy,
+  cut: noteEdits.cut,
+  paste: noteEdits.paste,
+  deleteSelected: noteEdits.deleteSelected,
+  selectAll: noteEdits.selectAll,
+  duplicate: noteEdits.duplicate,
+  makeUnique: noteEdits.makeUnique,
+};
+
+const clipEditor: Editor = {
+  copy: clipEdits.copy,
+  cut: clipEdits.cut,
+  paste: () => clipEdits.paste(),
+  deleteSelected: clipEdits.deleteSelected,
+  selectAll: clipEdits.selectAll,
+  duplicate: clipEdits.duplicateSelected,
+  makeUnique: clipEdits.makeUniqueSelected,
+};
+
+export const rollFocused = () => useView.getState().focus === "roll" && useRoll.getState().clipId !== null;
+
+/** What edit commands act on right now. */
+export const editor = (): Editor => (rollFocused() ? noteEditor : clipEditor);
+
+// Sliders keep focus after a drag; only text entry should swallow shortcuts.
+export const isTyping = (t: EventTarget | null) =>
+  (t instanceof HTMLInputElement && t.type !== "range" && t.type !== "checkbox") ||
+  t instanceof HTMLTextAreaElement ||
+  t instanceof HTMLSelectElement ||
+  (t instanceof HTMLElement && t.isContentEditable);
+
+const COMMANDS: Record<CommandId, () => unknown> = {
+  undo: () => useProject.getState().undo(),
+  redo: () => useProject.getState().redo(),
+  duplicate: () => editor().duplicate(),
+  split: clipEdits.splitSelected,
+  "make-unique": () => editor().makeUnique(),
+  "extract-loop": fileCommands.extractLoop,
+  "select-all": () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLInputElement && isTyping(el)) el.select();
+    else editor().selectAll();
+  },
+  new: fileCommands.newProject,
+  open: fileCommands.open,
+  save: fileCommands.save,
+  "save-as": fileCommands.saveAs,
+  "import-midi": fileCommands.importMidi,
+  "import-tuxguitar": fileCommands.importTuxGuitar,
+  "export-midi": fileCommands.exportMidi,
+  "export-loop": () => fileCommands.exportLoop(),
+  "export-region": fileCommands.exportRegion,
+  "clear-recent": fileCommands.clearRecent,
+  "choose-soundfont": soundfontCommands.choose,
+  "bundled-soundfont": soundfontCommands.useBundled,
+  shortcuts: toggleShortcuts,
+  quit: fileCommands.quit,
+  "close-requested": fileCommands.quit,
+  "open-pending": fileCommands.openPending,
+};
+
+const isCommandId = (id: string): id is CommandId => Object.prototype.hasOwnProperty.call(COMMANDS, id);
+
+/** Run a command from the native menu (or a ⌘-key in the browser preview). Unknown ids are ignored. */
+export function runCommand(id: string) {
+  if (id.startsWith(RECENT_PREFIX)) return fileCommands.openRecent(Number(id.slice(RECENT_PREFIX.length)));
+  if (isCommandId(id)) return COMMANDS[id]();
+}

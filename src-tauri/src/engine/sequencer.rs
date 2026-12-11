@@ -83,12 +83,11 @@ impl Sequencer {
     pub fn set_mix(&mut self, mix: Arc<ResolvedMix>, sink: &mut impl MidiSink) -> Arc<ResolvedMix> {
         for ch in 0..NUM_CHANNELS {
             for (slot, (cc, value)) in mix.channel_ccs(ch).into_iter().enumerate() {
-                if let Some(v) = value {
-                    if self.sent[ch][slot] != Some(v) {
+                if let Some(v) = value
+                    && self.sent[ch][slot] != Some(v) {
                         sink.control_change(ch as u8, cc, v);
                         self.sent[ch][slot] = Some(v);
                     }
-                }
             }
         }
         let mut i = 0;
