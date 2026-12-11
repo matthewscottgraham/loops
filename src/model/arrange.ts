@@ -3,6 +3,7 @@
 
 import { prunePatterns, resolveOverlaps, splitClips } from "./clips";
 import { songEndTick } from "./compile";
+import { deleteKeyRange, duplicateKeyRange } from "./keys";
 import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "./time";
 import { newId, type MeterChange, type Project, type TempoChange } from "./types";
 
@@ -112,6 +113,8 @@ export function duplicateSection(p: Project, id: string, newSectionId = newId("s
   for (const m of oldMeter) if (m.bar >= eb) meter.set(m.bar + nb, { num: m.num, den: m.den });
   p.meterMap = tidyMeter(meter);
 
+  duplicateKeyRange(p, s, e, L);
+
   for (const x of p.sections) if (x.tick >= e) x.tick += L;
   p.sections.push({ id: newSectionId, tick: e, name: copyName(p, sec.name) });
   sortSections(p);
@@ -159,6 +162,8 @@ export function deleteSection(p: Project, id: string) {
   meter.set(sb, meterAtBar(oldMeter, eb));
   for (const m of oldMeter) if (m.bar > eb) meter.set(m.bar - nb, { num: m.num, den: m.den });
   p.meterMap = tidyMeter(meter);
+
+  deleteKeyRange(p, s, e);
 
   for (const x of p.sections) if (x.tick >= e) x.tick -= L;
 

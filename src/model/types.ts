@@ -72,6 +72,21 @@ export interface Section {
   name: string;
 }
 
+/** A change of key at the start of a bar (the Key lane). */
+export interface KeyChange {
+  /** Always on a bar line, after the song's start. */
+  tick: number;
+  root: number;
+  scale: string;
+}
+
+/** A chord pinned in the Chord tool for this song. */
+export interface ChordFavourite {
+  root: number;
+  typeId: string;
+  inversion: number;
+}
+
 export interface LoopRegionState {
   startTick: number;
   endTick: number;
@@ -89,7 +104,12 @@ export interface Project {
   patterns: Record<Id, Pattern>;
   clips: Clip[];
   loopRegion: LoopRegionState | null;
+  /** The song's key from the start (later changes are in keyChanges). */
   key: { root: number; scale: string } | null;
+  /** Sorted by tick. Missing in older files. */
+  keyChanges?: KeyChange[];
+  /** Chords pinned in the Chord tool. Missing in older files. */
+  chordFavourites?: ChordFavourite[];
   /** Sorted by tick. */
   sections: Section[];
 }

@@ -99,6 +99,15 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const lr = isObj(p.loopRegion) ? p.loopRegion : null;
   const key = isObj(p.key) ? { root: Math.round(num(p.key.root, 0, 0, 11)), scale: str(p.key.scale, "major") } : null;
 
+  const keyChanges = arr(p.keyChanges)
+    .filter(isObj)
+    .map((c) => ({ tick: Math.round(num(c.tick, 0, 0)), root: Math.round(num(c.root, 0, 0, 11)), scale: str(c.scale, "major") }))
+    .filter((c) => c.tick > 0)
+    .sort((a, b) => a.tick - b.tick);
+  const chordFavourites = arr(p.chordFavourites)
+    .filter(isObj)
+    .map((c) => ({ root: Math.round(num(c.root, 0, 0, 11)), typeId: str(c.typeId, "maj"), inversion: Math.round(num(c.inversion, 0, 0, 6)) }));
+
   const sections = arr(p.sections)
     .filter(isObj)
     .filter((s) => typeof s.id === "string")
@@ -118,6 +127,8 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     clips,
     loopRegion: lr ? { startTick: Math.round(num(lr.startTick, 0, 0)), endTick: Math.round(num(lr.endTick, 0, 0)), enabled: bool(lr.enabled) } : null,
     key,
+    keyChanges,
+    chordFavourites,
     sections,
   };
 }
@@ -136,6 +147,8 @@ export function emptyProject(name = "Untitled"): Project {
     clips: [],
     loopRegion: null,
     key: null,
+    keyChanges: [],
+    chordFavourites: [],
     sections: [],
   };
 }

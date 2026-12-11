@@ -2,6 +2,7 @@
 // (or drag across) steps to turn them on and off; ⇧-click a lit step to
 // change how hard it's hit. It edits the same notes as the piano roll.
 
+import { coarsePointer } from "../compact";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../engine/api";
 import { assignChannels } from "../model/compile";
@@ -181,7 +182,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
             </option>
           ))}
         </select>
-        <span className="step-hint">Click or drag to set steps · ⇧-click a step for accent / soft · steps follow the Grid setting</span>
+        <span className="step-hint">{coarsePointer ? "Tap or drag to set steps · steps follow the Grid setting" : "Click or drag to set steps · ⇧-click a step for accent / soft · steps follow the Grid setting"}</span>
       </div>
     </div>
   );

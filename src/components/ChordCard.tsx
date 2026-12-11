@@ -1,7 +1,8 @@
-// The piano roll's Chord panel: build a chord (or pick one from the key),
-// then add it at the insert marker as a block chord or an arpeggio.
+// The piano roll's Chord panel: build a chord (or pick one from the key, or
+// from the chords pinned for this song), then add it at the insert marker as
+// a block chord or an arpeggio, or drag it onto the grid where it should go.
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { engine } from "../engine/api";
 import {
   ARP_PATTERNS,
@@ -20,9 +21,14 @@ import { assignChannels } from "../model/compile";
 import { ROLL_GRIDS, rollGridTicks, type RollGrid } from "../model/notes";
 import { NOTE_NAMES, keyName, pitchName } from "../model/scales";
 import { barTicksFor, beatTicks, bpmAt, tickToPosition } from "../model/time";
-import { CHORD_LENGTHS, noteEdits, setChord, useRoll, type ChordLength, type ChordSettings, type RollTarget } from "../state/roll";
+import { keyAt } from "../model/keys";
+import type { ChordFavourite, Project } from "../model/types";
+import { CHORD_LENGTHS, noteEdits, sameChord, setChord, useRoll, type ChordLength, type ChordSettings, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
-import { PlayIcon } from "./Icons";
+import { coarsePointer } from "../compact";
+import { dropTargets, startDragOut } from "../dragOut";
+import { PlayIcon, StarIcon } from "./Icons";
+import { Menu, Popover } from "./Popover";
 
 const ARP_RATES = ROLL_GRIDS.filter((g): g is Exclude<RollGrid, "off"> => g !== "off");
 /** Longest a preview plays for. */
@@ -30,6 +36,20 @@ const MAX_PREVIEW_MS = 2500;
 
 function lengthTicks(length: ChordLength, beat: number, bar: number) {
   return { beat, "2beats": 2 * beat, bar, "2bars": 2 * bar, "4bars": 4 * bar }[length];
+}
+
+/** "C", "Am/C": the chord's name, with its bass note when inverted. */
+function chordLabel(f: ChordFavourite): string {
+  const name = chordName(f.root, f.typeId);
+  if (!f.inversion) return name;
+  const intervals = chordType(f.typeId).intervals;
+  return `${name}/${NOTE_NAMES[(f.root + intervals[f.inversion % intervals.length]) % 12]}`;
+}
+
+/** The chord's length (from the card's Length setting) where it starts, `at` ticks into the song. */
+function lengthAt(project: Project, length: ChordLength, at: number) {
+  const meter = tickToPosition(project.ppq, project.meterMap, at).meter;
+  return lengthTicks(length, beatTicks(project.ppq, meter.den), barTicksFor(project.ppq, meter));
 }
 
 /** Notes for the current settings, starting at 0. */
@@ -45,12 +65,15 @@ export function ChordCard({ target }: { target: RollTarget }) {
   const c = useRoll((s) => s.chord);
   const insertTick = useRoll((s) => s.insertTick);
   const velocity = useRoll((s) => s.velocity);
-  const key = project.key;
 
   const at = clip.startTick + insertTick;
-  const meter = tickToPosition(project.ppq, project.meterMap, at).meter;
-  const length = lengthTicks(c.length, beatTicks(project.ppq, meter.den), barTicksFor(project.ppq, meter));
+  const key = keyAt(project, at);
+  const length = lengthAt(project, c.length, at);
   const notes = useMemo(() => chordNotes(c, length, project.ppq, velocity), [c, length, project.ppq, velocity]);
+  const pinned = project.chordFavourites ?? [];
+  const current: ChordFavourite = { root: c.root, typeId: c.typeId, inversion: c.inversion };
+  const isPinned = pinned.some((f) => sameChord(f, current));
+  const [pinMenu, setPinMenu] = useState<{ f: ChordFavourite; at: { x: number; y: number } } | null>(null);
   const degrees = useMemo(() => (key ? diatonicChords(key, c.sevenths) : []), [key, c.sevenths]);
   const name = chordName(c.root, c.typeId);
   const pitches = chordPitches(c.root, c.typeId, c.octave, c.inversion);
@@ -102,6 +125,55 @@ export function ChordCard({ target }: { target: RollTarget }) {
     noteEdits.insertChord(notes, length, c.mode === "chord" ? `Add ${name} chord` : `Add ${name} arpeggio`);
   };
 
+  /** Drag a chord onto the grid: it lands where it's dropped, its root on the row under the pointer. */
+  const drag = (e: React.PointerEvent, f: ChordFavourite) => {
+    const label = chordLabel(f);
+    let last: { tick: number; octave: number } | null = null;
+    const build = (x: number, y: number) => {
+      const spot = dropTargets.chord?.at(x, y);
+      if (!spot) return null;
+      const octave = Math.max(0, Math.min(8, Math.floor(spot.pitch / 12) - 1));
+      const len = lengthAt(project, c.length, clip.startTick + spot.tick);
+      const settings = { ...c, ...f, octave };
+      return { tick: spot.tick, octave, len, notes: chordNotes(settings, len, project.ppq, velocity).map((n) => ({ ...n, startTick: n.startTick + spot.tick })) };
+    };
+    startDragOut(e, {
+      label,
+      color: track.color,
+      onStart: () => {
+        silence();
+        setChord({ root: f.root, typeId: f.typeId, inversion: f.inversion });
+      },
+      onMove: (x, y) => {
+        const b = build(x, y);
+        dropTargets.chord?.preview(b?.notes ?? null);
+        if (b && (b.tick !== last?.tick || b.octave !== last?.octave)) {
+          last = { tick: b.tick, octave: b.octave };
+          preview(b.notes.map((n) => ({ ...n, startTick: n.startTick - b.tick })));
+        }
+      },
+      onDrop: (x, y) => {
+        dropTargets.chord?.preview(null);
+        const b = build(x, y);
+        if (!b) return;
+        silence();
+        setChord({ octave: b.octave });
+        const word = c.mode === "chord" ? "chord" : "arpeggio";
+        noteEdits.insertChord(
+          b.notes.map((n) => ({ ...n, startTick: n.startTick - b.tick })),
+          b.len,
+          `Add ${chordName(f.root, f.typeId)} ${word}`,
+          b.tick,
+        );
+      },
+      onCancel: () => {
+        dropTargets.chord?.preview(null);
+        silence();
+      },
+    });
+  };
+  const dragHint = coarsePointer ? "drag sideways onto the grid to place it" : "drag onto the grid to place it";
+
   return (
     <div className="chord-card">
       <div className="segmented full">
@@ -113,8 +185,34 @@ export function ChordCard({ target }: { target: RollTarget }) {
         </button>
       </div>
 
+      <div className="card-section">
+        <div className="card-label">Pinned for this song</div>
+        {pinned.length ? (
+          <div className="pinned-chords">
+            {pinned.map((f) => (
+              <button
+                key={`${f.root}:${f.typeId}:${f.inversion}`}
+                className={`chord-chip ${sameChord(f, current) ? "on" : ""}`}
+                title={`${chordLabel(f)}: tap to choose, double-tap to add at the marker, ${dragHint}. ${coarsePointer ? "Press and hold" : "Right-click"} to unpin.`}
+                onPointerDown={(e) => drag(e, f)}
+                onClick={() => change({ root: f.root, typeId: f.typeId, inversion: f.inversion })}
+                onDoubleClick={add}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setPinMenu({ f, at: { x: e.clientX, y: e.clientY } });
+                }}
+              >
+                {chordLabel(f)}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <p className="card-note">Pin chords you use in this song with the star below to keep them here.</p>
+        )}
+      </div>
+
       {degrees.length > 0 && key && (
-        <div className="card-section" title={`Chords in ${keyName(key)}. Click to choose, double-click to add`}>
+        <div className="card-section" title={`Chords in ${keyName(key)}. Click to choose, double-click to add, ${dragHint}`}>
           <div className="card-label">
             In {keyName(key)}
             <label className="inline-check" title="Use seventh chords for the key's chords">
@@ -128,6 +226,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
                 key={d.degree}
                 className={d.root === c.root && d.typeId === c.typeId ? "on" : ""}
                 title={chordName(d.root, d.typeId)}
+                onPointerDown={(e) => drag(e, { root: d.root, typeId: d.typeId, inversion: 0 })}
                 onClick={() => change({ root: d.root, typeId: d.typeId, inversion: 0 })}
                 onDoubleClick={add}
               >
@@ -232,13 +331,32 @@ export function ChordCard({ target }: { target: RollTarget }) {
         <span className="chord-notes" title="Notes in the chord">
           {pitches.map(pitchName).join(" ")}
         </span>
+        <button
+          className={`small pin ${isPinned ? "pinned" : ""}`}
+          onClick={() => noteEdits.togglePinnedChord(current)}
+          title={isPinned ? "Unpin this chord" : "Pin this chord to the top of the card, for this song"}
+          aria-label={isPinned ? "Unpin chord" : "Pin chord"}
+          aria-pressed={isPinned}
+        >
+          <StarIcon size={12} filled={isPinned} />
+        </button>
         <button className="small" onClick={() => preview(notes)} title="Hear it" aria-label="Preview">
           <PlayIcon size={11} />
         </button>
-        <button className="primary" onClick={add} title="Add at the dashed marker; the marker then moves past it, ready for the next chord">
-          Add {name}
+        <button
+          className="primary chord-add"
+          onPointerDown={(e) => drag(e, current)}
+          onClick={add}
+          title={`Add at the dashed marker (the marker then moves past it, ready for the next chord), or ${dragHint}`}
+        >
+          Add {chordLabel(current)}
         </button>
       </div>
+      {pinMenu && (
+        <Popover at={pinMenu.at} onClose={() => setPinMenu(null)}>
+          <Menu onClose={() => setPinMenu(null)} items={[{ label: `Unpin ${chordLabel(pinMenu.f)}`, onSelect: () => noteEdits.togglePinnedChord(pinMenu.f) }]} />
+        </Popover>
+      )}
     </div>
   );
 }

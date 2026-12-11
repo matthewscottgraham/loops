@@ -1,7 +1,7 @@
 // Track lanes and clip editing: select, move (Alt = linked copy), resize
 // (right edge repeats the loop, left edge trims), marquee select, create.
 
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { canAddMelodic } from "../model/actions";
 import { placePattern } from "../model/arrange";
 import { clampMove, copyClips, moveClips, resizeClip } from "../model/clips";
@@ -15,8 +15,9 @@ import { openRoll, useRoll } from "../state/roll";
 import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../state/view";
 import { holdTouchScroll } from "../touch";
+import { coarsePointer } from "../compact";
 import { LinkIcon } from "./Icons";
-import { LOOP_DRAG_TYPE, loopDrag } from "./LoopsPanel";
+import { dropTargets } from "../dragOut";
 import { InlineEdit } from "./InlineEdit";
 import { InstrumentPicker, instrumentName, useInstrumentLists } from "./InstrumentPicker";
 import { Menu, Popover, type MenuItem } from "./Popover";
@@ -58,6 +59,7 @@ function previewClips(p: Project, drag: Drag | null): DisplayClip[] {
 
 export function TrackLanes({ project, k }: { project: Project; k: number }) {
   const selected = useView((s) => s.selectedClipIds);
+  const tool = useView((s) => s.tool);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -92,10 +94,10 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
     }
     let ids = useView.getState().selectedClipIds.filter((x) => p.clips.some((c) => c.id === x));
     const wasSelected = ids.includes(id);
-    // Touch: a swipe scrolls the view (styles.css lets it), so a clip that
-    // wasn't selected is only selected by a tap (the system cancels the
-    // touch if it scrolls instead). Selected clips drag.
-    if (e.pointerType === "touch" && !wasSelected) {
+    // Touch with the Pan tool: a swipe scrolls the view (styles.css lets it),
+    // so a clip that wasn't selected is only selected by a tap (the system
+    // cancels the touch if it scrolls instead). Selected clips drag.
+    if (e.pointerType === "touch" && !wasSelected && useView.getState().tool === "pan") {
       const lane = e.currentTarget as HTMLElement;
       const end = (ev: PointerEvent) => {
         lane.removeEventListener("pointerup", end);
@@ -166,8 +168,9 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
 
   const onEmptyPointerDown = (e: React.PointerEvent, trackId: string) => {
     selectTrack(trackId);
-    // Touch: dragging on an empty lane scrolls the view; a tap clears the selection.
-    if (e.pointerType === "touch") {
+    const pan = useView.getState().tool === "pan";
+    // Pan tool, touch: dragging on an empty lane scrolls the view; a tap clears the selection.
+    if (pan && e.pointerType === "touch") {
       const lane = e.currentTarget as HTMLElement;
       const end = (ev: PointerEvent) => {
         lane.removeEventListener("pointerup", end);
@@ -176,6 +179,35 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
       };
       lane.addEventListener("pointerup", end);
       lane.addEventListener("pointercancel", end);
+      return;
+    }
+    // Pan tool, mouse: drag the view; a click clears the selection.
+    if (pan && !e.shiftKey) {
+      const scroller = (e.currentTarget as HTMLElement).closest<HTMLElement>(".timeline");
+      const lane = e.currentTarget as HTMLElement;
+      lane.setPointerCapture(e.pointerId);
+      let last = { x: e.clientX, y: e.clientY };
+      let moved = false;
+      lane.classList.add("panning");
+      const move = (ev: PointerEvent) => {
+        if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
+        moved = true;
+        if (scroller) {
+          scroller.scrollLeft -= ev.clientX - last.x;
+          scroller.scrollTop -= ev.clientY - last.y;
+        }
+        last = { x: ev.clientX, y: ev.clientY };
+      };
+      const up = (ev: PointerEvent) => {
+        lane.classList.remove("panning");
+        lane.removeEventListener("pointermove", move);
+        lane.removeEventListener("pointerup", up);
+        lane.removeEventListener("pointercancel", up);
+        if (!moved && ev.type === "pointerup") selectClips([]);
+      };
+      lane.addEventListener("pointermove", move);
+      lane.addEventListener("pointerup", up);
+      lane.addEventListener("pointercancel", up);
       return;
     }
     const additive = e.shiftKey;
@@ -259,32 +291,50 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
     setMenu({ clipId: id, at: { x: e.clientX, y: e.clientY } });
   };
 
-  // Loops dragged from the Loops panel: show where they'll land, then place a linked copy.
-  const onLaneDragOver = (e: React.DragEvent, trackId: string) => {
-    const pattern = loopDrag.patternId && project.patterns[loopDrag.patternId];
-    if (!pattern || !e.dataTransfer.types.includes(LOOP_DRAG_TYPE)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-    const tick = Math.max(0, gridFloor(e));
-    if (!drop || drop.trackId !== trackId || drop.tick !== tick) setDrop({ trackId, tick, length: pattern.lengthTicks });
+  // Loops dragged from the Loops panel (dragOut.ts): show where they'll land, then place a linked copy.
+  const laneAt = (x: number, y: number) => {
+    const lane = document.elementFromPoint(x, y)?.closest<HTMLElement>(".clip-lane[data-track-id]");
+    if (!lane || !containerRef.current?.contains(lane)) return null;
+    const p = useProject.getState().project;
+    const raw = (x - lane.getBoundingClientRect().left) / k;
+    const mode = useView.getState().snap;
+    const tick = mode === "off" ? Math.round(raw) : snapTick(p.ppq, p.meterMap, raw - gridTicks(p.ppq, p.meterMap, raw, mode) / 2, mode);
+    return { trackId: lane.dataset.trackId!, tick: Math.max(0, tick) };
   };
-  const onLaneDrop = (e: React.DragEvent, trackId: string) => {
-    const patternId = e.dataTransfer.getData(LOOP_DRAG_TYPE);
-    setDrop(null);
-    loopDrag.patternId = null;
-    if (!patternId) return;
-    e.preventDefault();
-    const tick = Math.max(0, gridFloor(e));
-    const id = newId("clip");
-    useProject.getState().edit("Place loop", (d) => void placePattern(d, patternId, trackId, tick, id));
-    if (useProject.getState().project.clips.some((c) => c.id === id)) {
-      selectClips([id]);
-      selectTrack(trackId);
-    }
-  };
+  const dropRef = useRef(drop);
+  dropRef.current = drop;
+  useEffect(() => {
+    dropTargets.loop = {
+      hover(x, y, patternId) {
+        const pattern = patternId ? useProject.getState().project.patterns[patternId] : null;
+        const at = pattern ? laneAt(x, y) : null;
+        const d = dropRef.current;
+        if (!at || !pattern) {
+          if (d) setDrop(null);
+          return false;
+        }
+        if (!d || d.trackId !== at.trackId || d.tick !== at.tick) setDrop({ ...at, length: pattern.lengthTicks });
+        return true;
+      },
+      drop(x, y, patternId) {
+        const at = laneAt(x, y);
+        if (!at) return false;
+        const id = newId("clip");
+        useProject.getState().edit("Place loop", (d) => void placePattern(d, patternId, at.trackId, at.tick, id));
+        if (useProject.getState().project.clips.some((c) => c.id === id)) {
+          selectClips([id]);
+          selectTrack(at.trackId);
+        }
+        return true;
+      },
+    };
+    return () => {
+      dropTargets.loop = null;
+    };
+  });
 
   return (
-    <div ref={containerRef}>
+    <div ref={containerRef} className={`tool-${tool}`}>
       {project.tracks.map((t, i) => (
         <div className="row track-row" key={t.id}>
           <TrackHeader track={t} index={i} count={project.tracks.length} />
@@ -293,15 +343,11 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
             onPointerDown={(e) => onLanePointerDown(e, t.id)}
             onDoubleClick={(e) => onLaneDoubleClick(e, t.id)}
             onContextMenu={(e) => onLaneContextMenu(e, t.id)}
-            onDragOver={(e) => onLaneDragOver(e, t.id)}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) setDrop((d) => (d?.trackId === t.id ? null : d));
-            }}
-            onDrop={(e) => onLaneDrop(e, t.id)}
+            data-track-id={t.id}
             title="Double-click to add a loop. Drag to select."
           >
             {drop?.trackId === t.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: t.color }} />}
-            {i === 0 && project.clips.length === 0 && <span className="empty-hint">Double-click to add a loop, or right-click for more</span>}
+            {i === 0 && project.clips.length === 0 && <span className="empty-hint">{coarsePointer ? "Double-tap to add a loop, or press and hold for more" : "Double-click to add a loop, or right-click for more"}</span>}
             {display
               .filter((c) => c.trackId === t.id)
               .map((c) => {

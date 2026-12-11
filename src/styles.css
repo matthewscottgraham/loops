@@ -71,7 +71,17 @@ input[type="text"], .inline-edit, select {
 }
 input[type="text"], .inline-edit { padding: 3px 6px; -webkit-user-select: text; user-select: text; }
 input[type="text"]:focus, .inline-edit:focus { border-color: var(--accent); outline: none; }
-select { padding: 1px 2px; }
+/* Our own chevron: the native one is drawn black, which disappears on this dark theme (iOS especially). */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding: 1px 18px 1px 6px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M.75.75 4 4 7.25.75' fill='none' stroke='%2394959b' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 6px center;
+  background-size: 8px 5px;
+}
+select:disabled { opacity: 0.5; }
 input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
 .field input[type="text"] { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 
@@ -611,14 +621,15 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 
   /* Piano roll: most of the height, the arrangement keeps a strip. */
   .timeline-area { flex: 1 1 0; min-height: 84px; }
-  .roll { flex: 3 1 0; min-height: 0; }
+  .roll { min-height: 0; }
   .roll-toolbar { padding: 4px 6px; }
   .roll-toolbar-main { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 8px; }
   .roll-toolbar-main::-webkit-scrollbar { display: none; }
   .roll-track, .roll-sep, .linked-word { display: none; }
   .roll-body .zoom-controls.floating { bottom: 54px; }
-  /* The strip left for the arrangement is too short for its zoom buttons (pinch still zooms). */
-  .app:has(.roll) .timeline-wrap > .zoom-controls { display: none; }
+  /* The piano roll takes the whole screen: there's no room left for the arrangement too. */
+  .app:has(.roll) .timeline-area { display: none; }
+  .roll { flex: 1 1 0; border-top: none; }
   .tool-card { width: 240px; }
 }
 
@@ -689,3 +700,53 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .name-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .name-dialog-buttons button { height: 34px; padding: 0 16px; }
 .overlay:has(.name-dialog) { align-items: flex-start; padding-top: 12px; } /* clear of the on-screen keyboard */
+
+/* Key lane (Timeline.tsx) */
+.key-marker.unset { color: var(--faint); font-style: italic; }
+.key-editor { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 220px; }
+.key-editor-title { font-size: 12px; font-weight: 600; }
+.key-editor-row { display: flex; gap: 6px; }
+.key-editor-row select { flex: 1; min-width: 0; height: 28px; }
+.key-editor-note { margin: 0; color: var(--muted); font-size: 11px; }
+button.danger-text { color: #f0857f; align-self: flex-start; }
+
+/* Arrangement tool shelf (Timeline.tsx): Pan scrolls, Select draws a box. */
+.arrange-shelf { border-right: 1px solid var(--line); }
+.tool-pan .lane.clip-lane { cursor: grab; }
+.tool-pan .lane.clip-lane.panning { cursor: grabbing; }
+.tool-select .lane.clip-lane { touch-action: none; }
+
+/* Phones and tablets: no keyboard, so no key equivalents in menus or buttons. */
+@media (pointer: coarse) {
+  .menu-item .shortcut, kbd { display: none; }
+}
+/* Phones: pinch zooms, so the zoom buttons only take room. */
+@media (pointer: coarse) and (max-height: 520px), (pointer: coarse) and (max-width: 700px) {
+  .zoom-controls { display: none; }
+}
+
+/* Floating label under a dragged loop or chord (dragOut.ts) */
+.drag-ghost {
+  position: fixed; left: 0; top: 0; z-index: 200; pointer-events: none;
+  padding: 5px 10px; border-radius: 5px; border-left: 3px solid var(--accent);
+  background: #2f3035; color: var(--text); font-size: 12px; font-weight: 600; white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+}
+.loop-item { touch-action: pan-y; }
+
+/* Chord tool: chords pinned for the song (ChordCard.tsx). Chips drag onto the grid. */
+.pinned-chords { display: flex; flex-wrap: wrap; gap: 4px; }
+.chord-chip { padding: 0 9px; font-variant-numeric: tabular-nums; }
+.chord-chip, .chord-card .degrees button, .chord-add { touch-action: pan-y; cursor: grab; }
+.tool-card button.pin.pinned { color: var(--accent); }
+@media (pointer: coarse) {
+  .tool-card button, .chord-chip { height: 32px; }
+  .tool-card button.small { width: 32px; }
+}
+/* With a tool card open, keep the edit bar clear of the card (its Add button sits at the bottom). */
+.app:has(.tool-card) .selection-bar.over-roll {
+  left: auto;
+  transform: none;
+  right: calc(var(--safe-right, env(safe-area-inset-right)) + 12px);
+  max-width: calc(100vw - 360px - var(--safe-left, env(safe-area-inset-left)) - var(--safe-right, env(safe-area-inset-right)));
+}

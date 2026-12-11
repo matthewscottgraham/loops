@@ -85,6 +85,8 @@ export function createDemoProject(): Project {
     ],
     loopRegion: { startTick: 0, endTick: 8 * BAR, enabled: true },
     key: { root: 9, scale: "minor" },
+    keyChanges: [],
+    chordFavourites: [],
     sections: [
       { id: newId("sec"), tick: 0, name: "Intro" },
       { id: newId("sec"), tick: 4 * BAR, name: "Theme" },

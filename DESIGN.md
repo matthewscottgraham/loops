@@ -65,6 +65,8 @@ Project {
   clips:      Clip[]
   loopRegion: { startTick: number; endTick: number; enabled: boolean } | null
   key:        { root: PitchClass; scale: ScaleName } | null   // for highlighting
+  keyChanges: { tick, root, scale }[]                          // later keys, on bar lines (the Key lane)
+  chordFavourites: { root, typeId, inversion }[]              // chords pinned in the Chord tool
 }
 
   sections:   { id, tick, name }[]                             // named parts of the song, on bar lines

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { engine } from "../engine/api";
 import { assignChannels, clipNotes } from "../model/compile";
 import { GM_DRUM_NAMES } from "../model/gm";
+import { keyAt } from "../model/keys";
 import {
   addNote,
   copyNotes,
@@ -46,6 +47,7 @@ import { InlineEdit } from "./InlineEdit";
 import { StepGrid } from "./StepGrid";
 import { ZoomControls } from "./ZoomControls";
 import { registerPinch } from "../touch";
+import { dropTargets } from "../dragOut";
 import { coarsePointer, useCompact } from "../compact";
 
 const RULER_H = 22;
@@ -236,7 +238,8 @@ type Drag =
   | { kind: "marquee"; x0: number; y0: number; x1: number; y1: number; base: string[] }
   | { kind: "erase"; ids: Set<string> }
   | { kind: "velocity"; values: Record<string, number> }
-  | { kind: "length"; tick: number };
+  | { kind: "length"; tick: number }
+  | { kind: "chord"; notes: Note[] };
 
 interface Geometry {
   ppq: number;
@@ -274,7 +277,7 @@ function RollEditor({ target }: { target: RollTarget }) {
 
   const { project, clip, pattern, track } = target;
   const isDrum = track.isDrum;
-  const key: Key | null = isDrum ? null : project.key;
+  const key: Key | null = isDrum ? null : keyAt(project, clip.startTick);
 
   const geo: Geometry = useMemo(() => {
     const ppq = project.ppq;
@@ -438,6 +441,29 @@ function RollEditor({ target }: { target: RollTarget }) {
     };
   }, []);
 
+  // Chords dragged from the Chord tool (dragOut.ts) land where they're dropped.
+  useEffect(() => {
+    dropTargets.chord = {
+      at(x, y) {
+        const el = scrollRef.current;
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (x < r.left || y < r.top || x >= r.left + el.clientWidth || y >= r.top + el.clientHeight) return null;
+        const g = live.current.geo;
+        const cx = x - r.left + el.scrollLeft;
+        const cy = y - r.top + el.scrollTop;
+        return { tick: Math.max(0, floorToGrid(cx / g.ppt, g.gridT)), pitch: Math.max(0, Math.min(127, 127 - Math.floor(cy / g.rowH))) };
+      },
+      preview(notes) {
+        dragRef.current = notes ? { kind: "chord", notes: notes.map((n, i) => ({ ...n, id: `chord~${i}` })) } : null;
+        requestDraw();
+      },
+    };
+    return () => {
+      dropTargets.chord = null;
+    };
+  }, [requestDraw]);
+
   // ── Geometry helpers ──
   const toContent = (e: { clientX: number; clientY: number }) => {
     const el = scrollRef.current!;
@@ -491,6 +517,30 @@ function RollEditor({ target }: { target: RollTarget }) {
 
   const edit = useProject.getState().edit;
 
+  /** Scroll the roll with the pointer (one finger, or a mouse with the Pan tool); `onTap` if it never moved. */
+  const startPan = (e: React.PointerEvent, el: HTMLElement, onTap: () => void) => {
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const left = el.scrollLeft;
+    const top = el.scrollTop;
+    let moved = false;
+    track_(
+      e,
+      el,
+      (ev) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_THRESHOLD * 2) return;
+        moved = true;
+        el.style.cursor = "grabbing";
+        el.scrollLeft = left - (ev.clientX - x0);
+        el.scrollTop = top - (ev.clientY - y0);
+      },
+      (ev) => {
+        el.style.cursor = "";
+        if (!moved && ev.type === "pointerup") onTap();
+      },
+    );
+  };
+
   // ── Grid gestures ──
   const onGridPointerDown = (e: React.PointerEvent) => {
     const el = scrollRef.current!;
@@ -531,10 +581,15 @@ function RollEditor({ target }: { target: RollTarget }) {
     }
     if (e.button !== 0) return;
 
-    if (hit && isDouble && !roll.drawMode) {
-      edit("Delete note", (d) => deleteNotes(d, pid, [hit.note.id]));
-      return;
-    }
+    const drawMode = roll.tool === "draw";
+    const pan = roll.tool === "pan";
+    // A double-click on a note deletes it, once released without moving: a
+    // quick tap-then-drag (select, then move it) stays a move.
+    const deleteOnRelease = !!hit && isDouble && !drawMode;
+    const deleteHit = () => {
+      edit("Delete note", (d) => deleteNotes(d, pid, [hit!.note.id]));
+      selectNotes(useRoll.getState().selectedNoteIds.filter((id) => id !== hit!.note.id));
+    };
 
     if (hit) {
       const n = hit.note;
@@ -544,6 +599,16 @@ function RollEditor({ target }: { target: RollTarget }) {
         return;
       }
       let ids = useRoll.getState().selectedNoteIds.filter((id) => pattern.notes.some((m) => m.id === id));
+      // Pan tool, touch: as with clips, a finger on a note that isn't
+      // selected scrolls; a tap selects it, and then it drags.
+      if (pan && e.pointerType === "touch" && !ids.includes(n.id)) {
+        startPan(e, el, () => {
+          if (deleteOnRelease) return deleteHit();
+          selectNotes([n.id]);
+          useRoll.setState({ velocity: n.velocity, noteLength: n.durationTicks });
+        });
+        return;
+      }
       if (!ids.includes(n.id)) {
         ids = [n.id];
         selectNotes(ids);
@@ -571,9 +636,10 @@ function RollEditor({ target }: { target: RollTarget }) {
             setDrag({ kind: "resize", ids, edge: hit.zone, dTick: snap(from + dx, free) - from });
           }
         },
-        () => {
+        (ev) => {
           const d = dragRef.current;
           setDrag(null);
+          if (!moved && deleteOnRelease && ev.type === "pointerup") return deleteHit();
           if (!moved || !d) return;
           if (d.kind === "move") {
             if (d.copy) noteEdits.copyTo(d.ids, d.dTick, d.dPitch);
@@ -591,7 +657,7 @@ function RollEditor({ target }: { target: RollTarget }) {
     // Empty space.
     const tick = x / geo.ppt;
     useRoll.setState({ insertTick: Math.max(0, floorToGrid(tick, geo.gridT)) });
-    if (roll.drawMode || isDouble) {
+    if (drawMode || isDouble) {
       const start = Math.max(0, floorToGrid(tick, geo.gridT));
       const pitch = scalePitch(pitchAtY(y), 1);
       const note: Note = { id: newId("note"), pitch, startTick: start, durationTicks: Math.max(minLength(geo), roll.noteLength), velocity: roll.velocity };
@@ -620,6 +686,12 @@ function RollEditor({ target }: { target: RollTarget }) {
       return;
     }
 
+    // Pan tool: drag the view; a tap clears the selection.
+    if (pan && !e.shiftKey) {
+      startPan(e, el, () => selectNotes([]));
+      return;
+    }
+
     // Selection box.
     const base = e.shiftKey ? useRoll.getState().selectedNoteIds : [];
     if (!e.shiftKey) selectNotes([]);
@@ -644,7 +716,7 @@ function RollEditor({ target }: { target: RollTarget }) {
     const { x, y } = toContent(e);
     const hit = hitTest(x, y);
     const el = scrollRef.current!;
-    el.style.cursor = hit ? (hit.zone === "body" ? "grab" : "ew-resize") : roll.drawMode ? "crosshair" : "default";
+    el.style.cursor = hit ? (hit.zone === "body" ? "grab" : "ew-resize") : roll.tool === "draw" ? "crosshair" : roll.tool === "pan" ? "grab" : "default";
   };
 
   // ── Keys ──
@@ -804,6 +876,8 @@ function displayNotes(project: Project, patternId: string, drag: Drag | null): N
       return base.filter((n) => !drag.ids.has(n.id));
     case "velocity":
       return base.map((n) => (n.id in drag.values ? { ...n, velocity: drag.values[n.id] } : n));
+    case "chord":
+      return [...base, ...drag.notes];
     default:
       return base;
   }
@@ -812,6 +886,7 @@ function displayNotes(project: Project, patternId: string, drag: Drag | null): N
 function selectionWithDrag(selected: string[], drag: Drag | null): Set<string> {
   if (drag?.kind === "move" && drag.copy) return new Set(drag.ids.map((id) => `${id}~copy`));
   if (drag?.kind === "draw") return new Set([drag.note.id]);
+  if (drag?.kind === "chord") return new Set(drag.notes.map((n) => n.id));
   return new Set(selected);
 }
 

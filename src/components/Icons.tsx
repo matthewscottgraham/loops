@@ -135,3 +135,19 @@ export const GrooveIcon = (p: P) => (
     <path d="M2.5 13.5h11" strokeWidth={1.2} />
   </Icon>
 );
+export const HandIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7.5V2.8a1 1 0 0 1 2 0v4.7M9.5 7.5V3.8a1 1 0 0 1 2 0V9.5M5.5 8.5l-.9-1.2a1.1 1.1 0 0 0-1.8 1.2l2.1 3.6A3.7 3.7 0 0 0 8.1 14h.9a3.5 3.5 0 0 0 3.5-3.5V5.8" strokeWidth={1.3} />
+  </Icon>
+);
+export const ListIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="2.5" y="3" width="11" height="3" rx="0.8" />
+    <rect x="2.5" y="10" width="11" height="3" rx="0.8" />
+  </Icon>
+);
+export const StarIcon = ({ filled, ...p }: P & { filled?: boolean }) => (
+  <Icon {...p}>
+    <path d="M8 2.3l1.7 3.6 3.9.5-2.9 2.7.7 3.9L8 11.1 4.6 13l.7-3.9-2.9-2.7 3.9-.5z" fill={filled ? "currentColor" : "none"} strokeWidth={1.2} />
+  </Icon>
+);

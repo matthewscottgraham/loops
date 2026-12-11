@@ -1,5 +1,6 @@
 // Every loop in the song, beside the timeline: click to select its clips,
-// double-click to edit it, drag one onto a track to place a linked copy.
+// double-click to edit it, drag one onto a track to place a linked copy
+// (with a finger too: dragOut.ts).
 
 import { useMemo, useState } from "react";
 import { deletePattern } from "../model/arrange";
@@ -11,13 +12,10 @@ import { useProject } from "../state/project";
 import { openRoll, useRoll } from "../state/roll";
 import { selectClips, toggleLoopsPanel, useView } from "../state/view";
 import { CloseIcon, LinkIcon } from "./Icons";
+import { coarsePointer } from "../compact";
+import { dropTargets, startDragOut } from "../dragOut";
 import { InlineEdit } from "./InlineEdit";
 import { Menu, Popover } from "./Popover";
-
-/** Drag-and-drop type carrying a pattern id. */
-export const LOOP_DRAG_TYPE = "application/x-loops-pattern";
-/** The loop being dragged (drag-over events can't read the drag data). */
-export const loopDrag: { patternId: string | null } = { patternId: null };
 
 interface LoopInfo {
   pattern: Pattern;
@@ -75,7 +73,7 @@ export function LoopsPanel() {
         </button>
       </div>
       <div className="loops-list">
-        {loops.length === 0 && <p className="loops-empty">No loops yet. Double-click a track's lane to make one.</p>}
+        {loops.length === 0 && <p className="loops-empty">No loops yet. {coarsePointer ? "Double-tap" : "Double-click"} a track's lane to make one.</p>}
         {loops.map((info) => {
           const { pattern } = info;
           const isSelected = info.clipIds.length > 0 && info.clipIds.every((id) => selected.includes(id));
@@ -85,20 +83,26 @@ export function LoopsPanel() {
               key={pattern.id}
               className={`loop-item ${isSelected ? "selected" : ""} ${editingPattern === pattern.id ? "editing" : ""}`}
               style={{ borderLeftColor: color }}
-              draggable={renaming !== pattern.id}
-              onDragStart={(e) => {
-                e.dataTransfer.setData(LOOP_DRAG_TYPE, pattern.id);
-                e.dataTransfer.effectAllowed = "copy";
-                loopDrag.patternId = pattern.id;
+              onPointerDown={(e) => {
+                if (renaming === pattern.id) return;
+                startDragOut(e, {
+                  label: pattern.name,
+                  color,
+                  onMove: (x, y) => dropTargets.loop?.hover(x, y, pattern.id),
+                  onDrop: (x, y) => {
+                    dropTargets.loop?.drop(x, y, pattern.id);
+                    dropTargets.loop?.hover(x, y, null);
+                  },
+                  onCancel: () => dropTargets.loop?.hover(0, 0, null),
+                });
               }}
-              onDragEnd={() => (loopDrag.patternId = null)}
               onClick={() => selectClips(info.clipIds)}
               onDoubleClick={() => openRoll(info.firstClipId)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 setMenu({ info, at: { x: e.clientX, y: e.clientY } });
               }}
-              title="Drag onto a track to place it (linked). Click to select its clips; double-click to edit."
+              title={coarsePointer ? "Drag sideways onto a track to place it (linked). Tap to select its clips; double-tap to edit." : "Drag onto a track to place it (linked). Click to select its clips; double-click to edit."}
             >
               {renaming === pattern.id ? (
                 <InlineEdit

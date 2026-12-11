@@ -3,24 +3,29 @@
 // with their controls, docked beside the shelf (the grid narrows) until closed.
 
 import type { ReactNode } from "react";
+import { keyAt } from "../model/keys";
 import { ROLL_GRIDS, type RollGrid } from "../model/notes";
 import { NOTE_NAMES, SCALES } from "../model/scales";
-import { closeCard, noteEdits, setDrawMode, setGrid, setGroove, setSwing, swingApplies, toggleCard, toggleScaleSnap, useRoll, type RollCard, type RollTarget } from "../state/roll";
+import { closeCard, noteEdits, setRollTool, setGrid, setGroove, setSwing, swingApplies, toggleCard, toggleScaleSnap, useRoll, type RollCard, type RollTarget } from "../state/roll";
 import { levelFill } from "./rangeFill";
 import { ChordCard } from "./ChordCard";
-import { ChordIcon, CloseIcon, GrooveIcon, KeyIcon, PencilIcon, PointerIcon, QuantizeIcon } from "./Icons";
+import { coarsePointer } from "../compact";
+import { ChordIcon, CloseIcon, GrooveIcon, HandIcon, KeyIcon, PencilIcon, PointerIcon, QuantizeIcon } from "./Icons";
 
 const CARD_TITLES: Record<RollCard, string> = { chord: "Chord", quantize: "Quantize", key: "Key & scale", groove: "Groove" };
 
 export function ToolShelf({ isDrum }: { isDrum: boolean }) {
-  const drawMode = useRoll((s) => s.drawMode);
+  const tool = useRoll((s) => s.tool);
   const card = useRoll((s) => s.card);
   return (
     <div className="tool-shelf" role="toolbar" aria-label="Tools" aria-orientation="vertical">
-      <ShelfButton label="Select" hint="Drag to select, double-click to add a note" active={!drawMode} onClick={() => setDrawMode(false)}>
+      <ShelfButton label="Pan" hint="Drag to scroll; tap a note to select it, then drag it. Double-tap to add a note" active={tool === "pan"} onClick={() => setRollTool("pan")}>
+        <HandIcon size={15} />
+      </ShelfButton>
+      <ShelfButton label="Select" hint="Drag to select, double-click to add a note" active={tool === "select"} onClick={() => setRollTool("select")}>
         <PointerIcon size={15} />
       </ShelfButton>
-      <ShelfButton label="Draw (B)" hint="Click empty space to add notes" active={drawMode} onClick={() => setDrawMode(true)}>
+      <ShelfButton label={coarsePointer ? "Draw" : "Draw (B)"} hint="Click empty space to add notes" active={tool === "draw"} onClick={() => setRollTool("draw")}>
         <PencilIcon size={15} />
       </ShelfButton>
       <span className="shelf-sep" />
@@ -44,7 +49,7 @@ export function ToolShelf({ isDrum }: { isDrum: boolean }) {
   );
 }
 
-function ShelfButton({ label, hint, active, onClick, children }: { label: string; hint: string; active: boolean; onClick: () => void; children: ReactNode }) {
+export function ShelfButton({ label, hint, active, onClick, children }: { label: string; hint: string; active: boolean; onClick: () => void; children: ReactNode }) {
   return (
     <button className={`shelf-button ${active ? "on" : ""}`} onClick={onClick} title={`${label}: ${hint}`} aria-label={label} aria-pressed={active}>
       {children}
@@ -180,7 +185,8 @@ function GrooveCard({ target }: { target: RollTarget }) {
 }
 
 function KeyCard({ target }: { target: RollTarget }) {
-  const key = target.project.key;
+  const key = keyAt(target.project, target.clip.startTick);
+  const changes = (target.project.keyChanges ?? []).length > 0;
   const scaleSnap = useRoll((s) => s.scaleSnap);
   return (
     <div className="card-body">
@@ -214,7 +220,11 @@ function KeyCard({ target }: { target: RollTarget }) {
         <input type="checkbox" checked={scaleSnap} disabled={!key} onChange={toggleScaleSnap} />
         Snap new and moved notes to the scale
       </label>
-      <p className="card-note">{key ? "Notes outside the scale show on darker rows. The key applies to the whole project." : "Choose a key to highlight its scale and get its chords in the Chord tool."}</p>
+      <p className="card-note">{key
+          ? changes
+            ? "Notes outside the scale show on darker rows. This is the key where this clip starts; add or change key changes in the Key lane of the arrangement."
+            : "Notes outside the scale show on darker rows. The key applies to the whole song; add key changes in the Key lane of the arrangement."
+          : "Choose a key to highlight its scale and get its chords in the Chord tool."}</p>
     </div>
   );
 }

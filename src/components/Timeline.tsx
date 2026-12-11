@@ -11,9 +11,13 @@ import { songEndTick } from "../model/compile";
 import { addSection, deleteSection, duplicateSection, removeSection, renameSection, sectionEnd } from "../model/arrange";
 import { barLines, barToTick, beatTicks, bpmAt, meterAtBar, snapToBar, snapToBeat, tickToBar, type SnapMode } from "../model/time";
 import type { Project } from "../model/types";
+import { keyAt, setKeyAt } from "../model/keys";
+import { NOTE_NAMES, SCALES, keyName, type Key } from "../model/scales";
 import { useProject } from "../state/project";
 import { seek, useTransport } from "../state/transport";
-import { selectClips, setSnap, setZoom, toggleLoopsPanel, useView, zoomBy, setFocus } from "../state/view";
+import { selectClips, setSnap, setTool, setZoom, toggleLoopsPanel, useView, zoomBy, setFocus } from "../state/view";
+import { HandIcon, ListIcon, PointerIcon } from "./Icons";
+import { ShelfButton } from "./ToolShelf";
 import { registerPinch } from "../touch";
 import { headerWidth, isCompact, useCompact } from "../compact";
 import { TrackLanes } from "./Clips";
@@ -91,6 +95,7 @@ export function Timeline() {
 
   return (
     <div className="timeline-area">
+    <ArrangeShelf />
     <div className="timeline-wrap">
     <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
       <div className="timeline-content" style={{ width: headerW + width }}>
@@ -98,9 +103,6 @@ export function Timeline() {
 
         <div className="row ruler-row">
           <div className="row-header zoom">
-            <button className={`toggle small ${loopsPanel ? "on" : ""}`} onClick={toggleLoopsPanel} title="Show every loop in the song; drag one onto a track to place it">
-              Loops
-            </button>
             <label className="snap" title="Snap clips to the grid">
               Snap
               <select value={snap} onChange={(e) => setSnap(e.target.value as SnapMode)}>
@@ -125,6 +127,10 @@ export function Timeline() {
           <div className="row-header label" title="Double-click the lane to add a time signature change. Click a value to edit it; clear it to remove.">Signature</div>
           <MeterLane project={project} k={k} />
         </div>
+        <div className="row lane-row">
+          <div className="row-header label" title="The song's key. Double-click the lane to change key from that bar; click a key to edit or remove it.">Key</div>
+          <KeyLane project={project} k={k} />
+        </div>
 
         <TrackLanes project={project} k={k} />
 
@@ -134,6 +140,28 @@ export function Timeline() {
     <ZoomControls className="floating" fits="the song" onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
     </div>
     {loopsPanel && <LoopsPanel />}
+    </div>
+  );
+}
+
+// ── Tool shelf ──
+
+/** The arrangement's tools, down its left edge like the piano roll's. */
+function ArrangeShelf() {
+  const tool = useView((s) => s.tool);
+  const loopsPanel = useView((s) => s.loopsPanel);
+  return (
+    <div className="tool-shelf arrange-shelf" role="toolbar" aria-label="Arrangement tools" aria-orientation="vertical">
+      <ShelfButton label="Pan" hint="Drag to scroll the song; tap a clip to select it, then drag it" active={tool === "pan"} onClick={() => setTool("pan")}>
+        <HandIcon size={15} />
+      </ShelfButton>
+      <ShelfButton label="Select" hint="Drag across clips to select them" active={tool === "select"} onClick={() => setTool("select")}>
+        <PointerIcon size={15} />
+      </ShelfButton>
+      <span className="shelf-sep" />
+      <ShelfButton label="Loops" hint="Every loop in the song; drag one onto a track to place it" active={loopsPanel} onClick={toggleLoopsPanel}>
+        <ListIcon size={15} />
+      </ShelfButton>
     </div>
   );
 }
@@ -466,6 +494,95 @@ function MeterLane({ project, k }: { project: Project; k: number }) {
           </button>
         );
       })}
+    </div>
+  );
+}
+
+function KeyLane({ project, k }: { project: Project; k: number }) {
+  const edit = useProject((s) => s.edit);
+  const [open, setOpen] = useState<{ tick: number; at: { x: number; y: number } } | null>(null);
+  const { ppq, meterMap } = project;
+  const changes = project.keyChanges ?? [];
+  const openAt = (tick: number, el: HTMLElement | null, x: number, y: number) => {
+    const r = el?.getBoundingClientRect();
+    setOpen({ tick, at: r ? { x: r.left, y: r.bottom + 4 } : { x, y: y + 8 } });
+  };
+  const markers = [{ tick: 0, key: project.key }, ...changes.map((c) => ({ tick: c.tick, key: { root: c.root, scale: c.scale } }))];
+
+  return (
+    <div
+      className="lane marker-lane"
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest(".marker")) return;
+        const tick = snapToBar(ppq, meterMap, laneX(e, e.currentTarget) / k);
+        openAt(tick, null, e.clientX, e.clientY);
+      }}
+    >
+      {markers.map((m) => (
+        <button
+          key={m.tick}
+          className={`marker key-marker ${m.key ? "" : "unset"} ${open?.tick === m.tick ? "on" : ""}`}
+          style={{ left: m.tick * k }}
+          onClick={(e) => openAt(m.tick, e.currentTarget, e.clientX, e.clientY)}
+          onDoubleClick={(e) => e.stopPropagation()}
+          title={m.tick === 0 ? "The song's key: click to change it" : "Key change: click to edit or remove it"}
+        >
+          {m.key ? keyName(m.key) : "No key"}
+        </button>
+      ))}
+      {open && (
+        <Popover at={open.at} onClose={() => setOpen(null)}>
+          <KeyEditor
+            tick={open.tick}
+            project={project}
+            onChange={(key) => edit(open.tick === 0 ? "Change key" : "Key change", (d) => setKeyAt(d, open.tick, key))}
+            onRemove={() => {
+              edit("Remove key change", (d) => setKeyAt(d, open.tick, null));
+              setOpen(null);
+            }}
+          />
+        </Popover>
+      )}
+    </div>
+  );
+}
+
+function KeyEditor({ tick, project, onChange, onRemove }: { tick: number; project: Project; onChange: (key: Key | null) => void; onRemove: () => void }) {
+  const isStart = tick === 0;
+  const exists = isStart || (project.keyChanges ?? []).some((c) => c.tick === tick);
+  // A new change starts from the key already playing there.
+  const key = keyAt(project, tick);
+  const bar = tickToBar(project.ppq, project.meterMap, tick) + 1;
+  return (
+    <div className="key-editor">
+      <div className="key-editor-title">{isStart ? "Song key" : exists ? `Key from bar ${bar}` : `New key from bar ${bar}`}</div>
+      <div className="key-editor-row">
+        <select
+          value={key ? String(key.root) : ""}
+          onChange={(e) => onChange(e.target.value === "" ? null : { root: Number(e.target.value), scale: key?.scale ?? "major" })}
+          aria-label="Key"
+        >
+          {isStart && <option value="">None</option>}
+          {NOTE_NAMES.map((n, i) => (
+            <option key={n} value={i}>
+              {n}
+            </option>
+          ))}
+        </select>
+        <select value={key?.scale ?? "major"} disabled={!key} onChange={(e) => key && onChange({ root: key.root, scale: e.target.value })} aria-label="Scale">
+          {Object.entries(SCALES).map(([id, sc]) => (
+            <option key={id} value={id}>
+              {sc.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!isStart && exists && (
+        <button className="danger-text" onClick={onRemove}>
+          Remove key change
+        </button>
+      )}
+      {!exists && <p className="key-editor-note">Pick a different key to add the change.</p>}
     </div>
   );
 }

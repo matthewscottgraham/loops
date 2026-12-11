@@ -20,8 +20,9 @@ import {
 import type { ArpPattern, ChordNote } from "../model/chords";
 import type { Key } from "../model/scales";
 import { humanizeNotes, strumNotes, transposeInScale } from "../model/groove";
+import { keyAt, keyStartAt, setKeyAt } from "../model/keys";
 import { bpmAt } from "../model/time";
-import { newId, type Clip, type Pattern, type Project, type Track } from "../model/types";
+import { newId, type ChordFavourite, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
 import { selectClips, setFocus } from "./view";
@@ -31,6 +32,10 @@ export const MAX_ROLL_PX_PER_QUARTER = 600;
 export const MIN_ROW = 6;
 export const MAX_ROW = 28;
 
+export type RollTool = "pan" | "select" | "draw";
+/** A finger pans by default, as in the arrangement; a mouse has the wheel for that. */
+const DEFAULT_ROLL_TOOL: RollTool = coarsePointer ? "pan" : "select";
+
 interface RollState {
   /** Clip open in the editor (its pattern is what gets edited). */
   clipId: string | null;
@@ -38,8 +43,11 @@ interface RollState {
   pxPerQuarter: number;
   rowHeight: number;
   selectedNoteIds: string[];
-  /** Click on empty space draws a note (otherwise it starts a selection box). */
-  drawMode: boolean;
+  /**
+   * What a press on empty space does: pan scrolls the roll (as in the
+   * arrangement), select draws a selection box, draw adds a note.
+   */
+  tool: RollTool;
   scaleSnap: boolean;
   /** Length and velocity for new notes: the last ones you set. */
   noteLength: number;
@@ -96,7 +104,7 @@ export const useRoll = create<RollState>()(() => ({
   pxPerQuarter: 96,
   rowHeight: coarsePointer ? 18 : 12, // taller rows for fingers
   selectedNoteIds: [],
-  drawMode: false,
+  tool: DEFAULT_ROLL_TOOL,
   scaleSnap: false,
   noteLength: 240,
   velocity: 100,
@@ -142,8 +150,8 @@ export function closeRoll() {
 
 export const selectNotes = (ids: string[]) => set({ selectedNoteIds: ids });
 export const setGrid = (grid: RollGrid) => set({ grid });
-export const toggleDrawMode = () => set((s) => ({ drawMode: !s.drawMode }));
-export const setDrawMode = (drawMode: boolean) => set({ drawMode });
+export const toggleDrawMode = () => set((s) => ({ tool: s.tool === "draw" ? DEFAULT_ROLL_TOOL : "draw" }));
+export const setRollTool = (tool: RollTool) => set({ tool });
 export const toggleScaleSnap = () => set((s) => ({ scaleSnap: !s.scaleSnap }));
 export const setRollHeight = (height: number) => set({ height: Math.max(160, Math.min(window.innerHeight - 160, height)) });
 
@@ -211,6 +219,8 @@ function targetNotes(): string[] {
 }
 
 /** Swing only makes sense on straight grids. */
+export const sameChord = (a: ChordFavourite, b: ChordFavourite) => a.root === b.root && a.typeId === b.typeId && a.inversion === b.inversion;
+
 export const swingApplies = (grid: RollGrid) => grid !== "off" && !grid.endsWith("T");
 
 /** Milliseconds to ticks at the tempo where the clip starts. */
@@ -298,7 +308,7 @@ export const noteEdits = {
   scaleStep(steps: number) {
     const t = rollTarget();
     const ids = selectedNotes();
-    const key = t?.project.key;
+    const key = t && keyAt(t.project, t.clip.startTick);
     if (!t || !key || !ids.length || t.track.isDrum) return false;
     editPattern("Transpose in key", (d, pid) => transposeInScale(d, pid, ids, steps, key), `scale:${ids.join(",")}`);
     return true;
@@ -328,22 +338,33 @@ export const noteEdits = {
   },
 
   /**
-   * Add chord or arpeggio notes at the insert marker, select them, and move the
-   * marker past them (back to the start once it reaches the end of the loop).
+   * Add chord or arpeggio notes at the insert marker (or `atTick`, where one
+   * was dropped), select them, and move the marker past them (back to the
+   * start once it reaches the end of the loop).
    */
-  insertChord(notes: ChordNote[], lengthTicks: number, label: string) {
+  insertChord(notes: ChordNote[], lengthTicks: number, label: string, atTick?: number) {
     const t = rollTarget();
     if (!notes.length || !t) return;
     const created = freshIds(notes.length);
-    const at = get().insertTick;
+    const at = atTick ?? get().insertTick;
     editPattern(label, (d, pid) => void pasteNotes(d, pid, { notes }, at, created));
     const next = at + Math.round(lengthTicks);
     set({ selectedNoteIds: created, insertTick: next >= t.pattern.lengthTicks ? 0 : next });
   },
 
-  setKey(key: Key | null) {
-    useProject.getState().edit("Change key", (d) => {
-      d.key = key;
+  /** Pin a chord to the Chord tool for this song, or unpin it if it's pinned. */
+  togglePinnedChord(f: ChordFavourite) {
+    const pinned = (useProject.getState().project.chordFavourites ?? []).some((x) => sameChord(x, f));
+    useProject.getState().edit(pinned ? "Unpin chord" : "Pin chord", (d) => {
+      const list = d.chordFavourites ?? [];
+      d.chordFavourites = pinned ? list.filter((x) => !sameChord(x, f)) : [...list, { root: f.root, typeId: f.typeId, inversion: f.inversion }];
     });
+  },
+
+  /** Change the key in effect where the edited clip starts (the song's key, or the key change before it). */
+  setKey(key: Key | null) {
+    const t = rollTarget();
+    const at = t ? keyStartAt(t.project, t.clip.startTick) : 0;
+    useProject.getState().edit("Change key", (d) => setKeyAt(d, at, key));
   },
 };
