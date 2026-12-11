@@ -1,7 +1,7 @@
 // Switching the synth's SoundFont (remembered by the app between runs).
 
 import { engine } from "../engine/api";
-import { showMessage } from "../files/io";
+import { fileIO } from "../files/io";
 import { useTransport } from "./transport";
 
 async function refresh() {
@@ -14,7 +14,7 @@ async function run(action: () => Promise<unknown>) {
   try {
     await action();
   } catch (e) {
-    await showMessage("Couldn't load that SoundFont", e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage("Couldn't load that SoundFont", e instanceof Error ? e.message : String(e), true);
   }
   await refresh();
 }

@@ -1,0 +1,54 @@
+// What the UI needs from the platform for files and dialogs. Implemented
+// natively (Rust, via Tauri) in the app and with browser equivalents in the
+// browser preview; see ./index.ts for which one is used.
+
+export type FileKind = "project" | "midi" | "tuxguitar";
+
+export interface OpenedFile {
+  /** Null in the browser preview, which can't write back to a file. */
+  path: string | null;
+  /** File name without extension. */
+  name: string;
+  bytes: Uint8Array;
+}
+
+export type UnsavedChoice = "save" | "discard" | "cancel";
+
+/** A copy of an unsaved project, kept until it's saved or discarded. */
+export interface Recovered {
+  name: string;
+  /** The project's file, if it had one. */
+  path: string | null;
+  /** When the copy was made (ms since 1970). */
+  savedAt: number;
+  bytes: Uint8Array;
+}
+
+export interface FileIO {
+  /** Ask for a file to open; null if cancelled. */
+  openFile(kind: FileKind): Promise<OpenedFile | null>;
+  /** The next file opened from Finder, if any (always null in the browser). */
+  takeOpenedFile(): Promise<OpenedFile | null>;
+  /** Save to `path` if known, otherwise ask where. Returns the path, or null if cancelled (or not known, in the browser). */
+  saveFile(kind: FileKind, path: string | null, suggestedName: string, bytes: Uint8Array): Promise<string | null>;
+  /** Open the `index`th entry of File → Open Recent (always null in the browser). */
+  openRecent(index: number): Promise<OpenedFile | null>;
+  clearRecent(): Promise<void>;
+
+  /** "Save changes?" before `action` (e.g. "quit"). */
+  askUnsaved(name: string, action: string): Promise<UnsavedChoice>;
+  showMessage(title: string, message: string, error?: boolean): Promise<void>;
+  /** A two-button question; true for `ok`. */
+  ask(title: string, message: string, ok: string, cancel: string): Promise<boolean>;
+
+  /** Window title and unsaved-changes flag. */
+  setDocument(title: string, dirty: boolean): Promise<void>;
+  /** Quit without asking again (unsaved changes were already dealt with). */
+  exitApp(): Promise<void>;
+
+  // Crash recovery.
+  writeRecovery(name: string, path: string | null, bytes: Uint8Array): Promise<void>;
+  clearRecovery(): Promise<void>;
+  /** The copy left by a session that didn't end normally, if any. */
+  takeRecovery(): Promise<Recovered | null>;
+}

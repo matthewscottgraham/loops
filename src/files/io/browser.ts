@@ -1,0 +1,62 @@
+// Files and dialogs in the browser preview (vite dev server): a file input to
+// open, a download to save, window.confirm/alert for questions, and
+// localStorage for crash recovery. There are no paths to save back to.
+
+import type { FileIO, FileKind } from "./types";
+
+const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", midi: ".mid,.midi", tuxguitar: ".tg" };
+const RECOVERY_KEY = "loops-recovery";
+
+export const browserFileIO: FileIO = {
+  openFile: (kind) =>
+    new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ACCEPT[kind];
+      input.onchange = async () => {
+        const file = input.files?.[0];
+        if (!file) return resolve(null);
+        resolve({ path: null, name: file.name.replace(/\.[^.]+$/, ""), bytes: new Uint8Array(await file.arrayBuffer()) });
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    }),
+  takeOpenedFile: async () => null,
+  saveFile: async (_kind, _path, suggestedName, bytes) => {
+    const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = suggestedName;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return null;
+  },
+  openRecent: async () => null,
+  clearRecent: async () => {},
+
+  askUnsaved: async (name, action) => (window.confirm(`“${name}” has unsaved changes. Discard them and ${action}?`) ? "discard" : "cancel"),
+  showMessage: async (title, message) => window.alert(`${title}\n\n${message}`),
+  ask: async (title, message) => window.confirm(`${title}\n\n${message}`),
+
+  setDocument: async (title) => {
+    document.title = title;
+  },
+  exitApp: async () => {},
+
+  writeRecovery: async (name, _path, bytes) => {
+    try {
+      localStorage.setItem(RECOVERY_KEY, JSON.stringify({ name, path: null, savedAt: Date.now(), text: new TextDecoder().decode(bytes) }));
+    } catch {
+      // Storage full or unavailable: the preview just won't recover.
+    }
+  },
+  clearRecovery: async () => localStorage.removeItem(RECOVERY_KEY),
+  takeRecovery: async () => {
+    try {
+      const r = JSON.parse(localStorage.getItem(RECOVERY_KEY) ?? "null");
+      return r && { name: r.name, path: null, savedAt: r.savedAt, bytes: new TextEncoder().encode(r.text) };
+    } catch {
+      return null;
+    }
+  },
+};
