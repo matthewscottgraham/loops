@@ -1,0 +1,344 @@
+// Pointer gestures for the piano roll: the note grid (select, move, resize,
+// draw, erase, marquee, pan), the keyboard, the ruler and the velocity lane.
+// Each gesture previews through `dragRef` and edits the project on release.
+
+import { useRef, type RefObject } from "react";
+import { deleteNotes, floorToGrid, moveNotes, resizeNotes, setVelocities, addNote, snapToGrid } from "../../model/notes";
+import { snapToScale, type Key } from "../../model/scales";
+import { newId, type Note } from "../../model/types";
+import { useProject } from "../../state/project";
+import { noteEdits, rollTarget, selectNotes, useRoll, type RollTarget } from "../../state/roll";
+import { hitTest as hitTestNotes, marqueeSelection, minLength, pitchAtY as pitchAt } from "./geometry";
+import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, type Drag, type Geometry, type Hit } from "./types";
+
+type RollState = ReturnType<typeof useRoll.getState>;
+
+export interface GestureContext {
+  scrollRef: RefObject<HTMLDivElement | null>;
+  dragRef: RefObject<Drag | null>;
+  target: RollTarget;
+  geo: Geometry;
+  roll: RollState;
+  key: Key | null;
+  requestDraw: () => void;
+  previewOn: (pitch: number, velocity: number) => void;
+  previewOff: () => void;
+}
+
+export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, requestDraw, previewOn, previewOff }: GestureContext) {
+  const lastDown = useRef({ t: 0, x: 0, y: 0 });
+  const { pattern } = target;
+  const edit = useProject.getState().edit;
+
+  // ── Helpers ──
+  const toContent = (e: { clientX: number; clientY: number }) => {
+    const el = scrollRef.current!;
+    const r = el.getBoundingClientRect();
+    return { x: e.clientX - r.left + el.scrollLeft, y: e.clientY - r.top + el.scrollTop };
+  };
+  const pitchAtY = (y: number) => pitchAt(y, geo);
+  const hitTest = (x: number, y: number): Hit | null => hitTestNotes(pattern.notes, x, y, geo);
+  const snap = (tick: number, free: boolean) => (free ? Math.round(tick) : snapToGrid(tick, geo.gridT));
+  const scalePitch = (pitch: number, dir: 1 | -1) => (roll.scaleSnap && key ? snapToScale(pitch, key, dir) : pitch);
+
+  const setDrag = (d: Drag | null) => {
+    dragRef.current = d;
+    requestDraw();
+  };
+
+  /** Pointer capture + move/up wiring shared by every gesture. */
+  const track = (e: React.PointerEvent, el: HTMLElement, onMove: (ev: PointerEvent) => void, onUp: (ev: PointerEvent) => void) => {
+    el.setPointerCapture(e.pointerId);
+    const up = (ev: PointerEvent) => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      onUp(ev);
+      previewOff();
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
+
+  /** Scroll the roll with the pointer (one finger, or a mouse with the Pan tool); `onTap` if it never moved. */
+  const startPan = (e: React.PointerEvent, el: HTMLElement, onTap: () => void) => {
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const left = el.scrollLeft;
+    const top = el.scrollTop;
+    let moved = false;
+    track(
+      e,
+      el,
+      (ev) => {
+        if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_THRESHOLD * 2) return;
+        moved = true;
+        el.style.cursor = "grabbing";
+        el.scrollLeft = left - (ev.clientX - x0);
+        el.scrollTop = top - (ev.clientY - y0);
+      },
+      (ev) => {
+        el.style.cursor = "";
+        if (!moved && ev.type === "pointerup") onTap();
+      },
+    );
+  };
+
+  // ── Grid gestures ──
+
+  /** Right button: erase what the pointer passes over. */
+  const eraseGesture = (e: React.PointerEvent, el: HTMLElement, hit: Hit | null) => {
+    const pid = pattern.id;
+    const ids = new Set<string>(hit ? [hit.note.id] : []);
+    setDrag({ kind: "erase", ids });
+    track(
+      e,
+      el,
+      (ev) => {
+        const p = toContent(ev);
+        const h = hitTest(p.x, p.y);
+        if (h && !ids.has(h.note.id)) {
+          ids.add(h.note.id);
+          requestDraw();
+        }
+      },
+      () => {
+        setDrag(null);
+        if (ids.size) {
+          edit(ids.size > 1 ? "Delete notes" : "Delete note", (d) => deleteNotes(d, pid, ids));
+          selectNotes(useRoll.getState().selectedNoteIds.filter((id) => !ids.has(id)));
+        }
+      },
+    );
+  };
+
+  /** Pressed on a note: select it, then move or resize the selection. */
+  const noteGesture = (e: React.PointerEvent, el: HTMLElement, hit: Hit, x: number, y: number, isDouble: boolean) => {
+    const pid = pattern.id;
+    const n = hit.note;
+    // A double-click on a note deletes it, once released without moving: a
+    // quick tap-then-drag (select, then move it) stays a move.
+    const deleteOnRelease = isDouble && roll.tool !== "draw";
+    const deleteHit = () => {
+      edit("Delete note", (d) => deleteNotes(d, pid, [n.id]));
+      selectNotes(useRoll.getState().selectedNoteIds.filter((id) => id !== n.id));
+    };
+
+    if (e.shiftKey && hit.zone === "body") {
+      const sel = useRoll.getState().selectedNoteIds;
+      selectNotes(sel.includes(n.id) ? sel.filter((id) => id !== n.id) : [...sel, n.id]);
+      return;
+    }
+    let ids = useRoll.getState().selectedNoteIds.filter((id) => pattern.notes.some((m) => m.id === id));
+    // Pan tool, touch: as with clips, a finger on a note that isn't
+    // selected scrolls; a tap selects it, and then it drags.
+    if (roll.tool === "pan" && e.pointerType === "touch" && !ids.includes(n.id)) {
+      startPan(e, el, () => {
+        if (deleteOnRelease) return deleteHit();
+        selectNotes([n.id]);
+        useRoll.setState({ velocity: n.velocity, noteLength: n.durationTicks });
+      });
+      return;
+    }
+    if (!ids.includes(n.id)) {
+      ids = [n.id];
+      selectNotes(ids);
+    }
+    useRoll.setState({ velocity: n.velocity, noteLength: n.durationTicks });
+    previewOn(n.pitch, n.velocity);
+    let moved = false;
+    track(
+      e,
+      el,
+      (ev) => {
+        const p = toContent(ev);
+        if (!moved && Math.hypot(p.x - x, p.y - y) < DRAG_THRESHOLD) return;
+        moved = true;
+        const free = ev.metaKey || ev.ctrlKey;
+        const dx = (p.x - x) / geo.ppt;
+        if (hit.zone === "body") {
+          const start = Math.max(0, snap(n.startTick + dx, free));
+          const rawPitch = pitchAtY(p.y);
+          const pitch = scalePitch(rawPitch, rawPitch >= n.pitch ? 1 : -1);
+          setDrag({ kind: "move", ids, dTick: start - n.startTick, dPitch: pitch - n.pitch, copy: ev.altKey });
+          previewOn(pitch, n.velocity);
+        } else {
+          const from = hit.zone === "end" ? n.startTick + n.durationTicks : n.startTick;
+          setDrag({ kind: "resize", ids, edge: hit.zone, dTick: snap(from + dx, free) - from });
+        }
+      },
+      (ev) => {
+        const d = dragRef.current;
+        setDrag(null);
+        if (!moved && deleteOnRelease && ev.type === "pointerup") return deleteHit();
+        if (!moved || !d) return;
+        if (d.kind === "move") {
+          if (d.copy) noteEdits.copyTo(d.ids, d.dTick, d.dPitch);
+          else if (d.dTick || d.dPitch) edit(d.ids.length > 1 ? "Move notes" : "Move note", (dr) => moveNotes(dr, pid, d.ids, d.dTick, d.dPitch));
+        } else if (d.kind === "resize" && d.dTick) {
+          edit(d.ids.length > 1 ? "Resize notes" : "Resize note", (dr) => resizeNotes(dr, pid, d.ids, d.edge, d.dTick, minLength(geo)));
+          const after = rollTarget()?.pattern.notes.find((m) => m.id === n.id);
+          if (after) useRoll.setState({ noteLength: after.durationTicks });
+        }
+      },
+    );
+  };
+
+  /** Draw tool or double-click on empty space: add a note, dragging to stretch it. */
+  const drawGesture = (e: React.PointerEvent, el: HTMLElement, x: number, y: number) => {
+    const pid = pattern.id;
+    const start = Math.max(0, floorToGrid(x / geo.ppt, geo.gridT));
+    const pitch = scalePitch(pitchAtY(y), 1);
+    const note: Note = { id: newId("note"), pitch, startTick: start, durationTicks: Math.max(minLength(geo), roll.noteLength), velocity: roll.velocity };
+    setDrag({ kind: "draw", note });
+    previewOn(pitch, note.velocity);
+    let stretched = false;
+    track(
+      e,
+      el,
+      (ev) => {
+        const p = toContent(ev);
+        if (!stretched && Math.abs(p.x - x) < DRAG_THRESHOLD) return;
+        stretched = true;
+        const end = Math.max(start + minLength(geo), snapToGrid(p.x / geo.ppt, geo.gridT));
+        setDrag({ kind: "draw", note: { ...note, durationTicks: end - start } });
+      },
+      () => {
+        const d = dragRef.current;
+        setDrag(null);
+        if (d?.kind !== "draw") return;
+        edit("Add note", (dr) => void addNote(dr, pid, d.note, d.note.id));
+        selectNotes([d.note.id]);
+        if (stretched) useRoll.setState({ noteLength: d.note.durationTicks });
+      },
+    );
+  };
+
+  /** Selection box over empty space (Shift adds to the selection). */
+  const marqueeGesture = (e: React.PointerEvent, el: HTMLElement, x: number, y: number) => {
+    const base = e.shiftKey ? useRoll.getState().selectedNoteIds : [];
+    if (!e.shiftKey) selectNotes([]);
+    track(
+      e,
+      el,
+      (ev) => {
+        const p = toContent(ev);
+        if (dragRef.current?.kind !== "marquee" && Math.hypot(p.x - x, p.y - y) < DRAG_THRESHOLD) return;
+        setDrag({ kind: "marquee", x0: x, y0: y, x1: p.x, y1: p.y, base });
+      },
+      () => {
+        const d = dragRef.current;
+        setDrag(null);
+        if (d?.kind === "marquee") selectNotes(marqueeSelection(pattern.notes, d, geo));
+      },
+    );
+  };
+
+  const onGridPointerDown = (e: React.PointerEvent) => {
+    const el = scrollRef.current!;
+    const { x, y } = toContent(e);
+    // Ignore clicks on the scrollbars.
+    const r = el.getBoundingClientRect();
+    if (e.clientX - r.left >= el.clientWidth || e.clientY - r.top >= el.clientHeight) return;
+    const now = performance.now();
+    const isDouble = now - lastDown.current.t < DOUBLE_CLICK_MS && Math.hypot(x - lastDown.current.x, y - lastDown.current.y) < 6;
+    lastDown.current = { t: isDouble ? 0 : now, x, y };
+    const hit = hitTest(x, y);
+
+    if (e.button === 2) return eraseGesture(e, el, hit);
+    if (e.button !== 0) return;
+    if (hit) return noteGesture(e, el, hit, x, y, isDouble);
+
+    // Empty space.
+    useRoll.setState({ insertTick: Math.max(0, floorToGrid(x / geo.ppt, geo.gridT)) });
+    if (roll.tool === "draw" || isDouble) return drawGesture(e, el, x, y);
+    // Pan tool: drag the view; a tap clears the selection.
+    if (roll.tool === "pan" && !e.shiftKey) return startPan(e, el, () => selectNotes([]));
+    marqueeGesture(e, el, x, y);
+  };
+
+  const onGridHover = (e: React.PointerEvent) => {
+    if (e.buttons || dragRef.current) return;
+    const { x, y } = toContent(e);
+    const hit = hitTest(x, y);
+    const el = scrollRef.current!;
+    el.style.cursor = hit ? (hit.zone === "body" ? "grab" : "ew-resize") : roll.tool === "draw" ? "crosshair" : roll.tool === "pan" ? "grab" : "default";
+  };
+
+  // ── Keys ──
+  const onKeysPointerDown = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    const at = (ev: { clientY: number }) => pitchAtY(ev.clientY - el.getBoundingClientRect().top + scrollRef.current!.scrollTop);
+    previewOn(at(e), 100);
+    requestDraw();
+    track(
+      e,
+      el,
+      (ev) => {
+        previewOn(at(ev), 100);
+        requestDraw();
+      },
+      () => requestDraw(),
+    );
+  };
+
+  // ── Ruler: set the paste point, or drag the loop-end marker ──
+  const onRulerPointerDown = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    const tickAt = (ev: { clientX: number }) => (ev.clientX - el.getBoundingClientRect().left + scrollRef.current!.scrollLeft) / geo.ppt;
+    const t0 = tickAt(e);
+    if (Math.abs((t0 - geo.L) * geo.ppt) <= 6) {
+      const step = Math.min(geo.beatT, Math.max(geo.gridT, 1));
+      track(
+        e,
+        el,
+        (ev) => setDrag({ kind: "length", tick: Math.max(step, snapToGrid(tickAt(ev), step)) }),
+        () => {
+          const d = dragRef.current;
+          setDrag(null);
+          if (d?.kind === "length" && d.tick !== geo.L) noteEdits.setLength(d.tick);
+        },
+      );
+      return;
+    }
+    useRoll.setState({ insertTick: Math.max(0, floorToGrid(t0, geo.gridT)) });
+  };
+  const onRulerHover = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    const t = (e.clientX - el.getBoundingClientRect().left + scrollRef.current!.scrollLeft) / geo.ppt;
+    el.style.cursor = Math.abs((t - geo.L) * geo.ppt) <= 6 ? "ew-resize" : "pointer";
+  };
+
+  // ── Velocity lane: paint over notes (only selected ones, if any) ──
+  const onVelPointerDown = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    const sel = new Set(useRoll.getState().selectedNoteIds.filter((id) => pattern.notes.some((n) => n.id === id)));
+    const values: Record<string, number> = {};
+    let lastX: number | null = null;
+    const apply = (ev: { clientX: number; clientY: number }) => {
+      const r = el.getBoundingClientRect();
+      const x = ev.clientX - r.left + scrollRef.current!.scrollLeft;
+      const v = Math.round(Math.max(1, Math.min(127, ((r.height - (ev.clientY - r.top) - 3) / (r.height - 8)) * 127)));
+      const [a, b] = lastX === null ? [x - 4, x + 4] : [Math.min(lastX, x) - 1, Math.max(lastX, x) + 1];
+      lastX = x;
+      for (const n of pattern.notes) {
+        if (sel.size && !sel.has(n.id)) continue;
+        const nx = n.startTick * geo.ppt;
+        if (nx >= a && nx <= b) values[n.id] = v;
+      }
+      setDrag({ kind: "velocity", values: { ...values } });
+    };
+    apply(e);
+    track(e, el, apply, () => {
+      setDrag(null);
+      if (Object.keys(values).length) {
+        edit("Change velocity", (d) => setVelocities(d, pattern.id, values));
+        const vs = Object.values(values);
+        useRoll.setState({ velocity: vs[vs.length - 1] });
+      }
+    });
+  };
+
+  return { onGridPointerDown, onGridHover, onKeysPointerDown, onRulerPointerDown, onRulerHover, onVelPointerDown };
+}

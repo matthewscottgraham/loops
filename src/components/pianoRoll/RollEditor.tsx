@@ -1,0 +1,252 @@
+// The piano roll's note editor: sizing, scrolling and zoom, the drawing loop,
+// and the layout of its canvases. Gestures live in useRollGestures, drawing
+// in draw.ts.
+
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { chordPartNotes } from "../../model/chordParts";
+import { assignChannels } from "../../model/compile";
+import { keyAt } from "../../model/keys";
+import { floorToGrid, rollGridTicks } from "../../model/notes";
+import type { Key } from "../../model/scales";
+import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
+import { playheadInPattern, setRollZoom, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
+import { useTransport } from "../../state/transport";
+import { useCompact } from "../../compact";
+import { dropTargets } from "../../dragOut";
+import { registerPinch } from "../../touch";
+import { ZoomControls } from "../ZoomControls";
+import { drawGrid, drawKeys, drawRuler, drawVelocity } from "./draw";
+import { displayNotes, otherTrackNotes, selectionWithDrag } from "./geometry";
+import { RULER_H, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
+import { useNotePreview } from "./useNotePreview";
+import { useRollGestures } from "./useRollGestures";
+
+export function RollEditor({ target }: { target: RollTarget }) {
+  const roll = useRoll();
+  const velH = useCompact() ? VEL_H_COMPACT : VEL_H;
+  const playing = useTransport((s) => s.playing);
+  const auditionClipId = useTransport((s) => s.auditionClipId);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const gridRef = useRef<HTMLCanvasElement>(null);
+  const keysRef = useRef<HTMLCanvasElement>(null);
+  const rulerRef = useRef<HTMLCanvasElement>(null);
+  const velRef = useRef<HTMLCanvasElement>(null);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const dragRef = useRef<Drag | null>(null);
+  const zoomAnchor = useRef<{ tick?: number; pitch?: number; px: number; py: number } | null>(null);
+
+  const { project, clip, pattern, track } = target;
+  const isDrum = track.isDrum;
+  const key: Key | null = isDrum ? null : keyAt(project, clip.startTick);
+
+  const geo: Geometry = useMemo(() => {
+    const ppq = project.ppq;
+    const meter = tickToPosition(ppq, project.meterMap, clip.startTick).meter;
+    const barT = barTicksFor(ppq, meter);
+    const ppt = roll.pxPerQuarter / ppq;
+    const lastEnd = pattern.notes.reduce((m, n) => Math.max(m, n.startTick + n.durationTicks), 0);
+    const contentTicks = Math.max(pattern.lengthTicks, lastEnd) + barT;
+    return {
+      ppq,
+      ppt,
+      rowH: roll.rowHeight,
+      barT,
+      beatT: beatTicks(ppq, meter.den),
+      gridT: rollGridTicks(ppq, roll.grid),
+      L: pattern.lengthTicks,
+      contentW: Math.max(size.w, Math.ceil(contentTicks * ppt)),
+      contentH: 128 * roll.rowHeight,
+      keysW: isDrum ? 124 : 52,
+    };
+  }, [project.ppq, project.meterMap, clip.startTick, pattern, roll.pxPerQuarter, roll.rowHeight, roll.grid, size.w, isDrum]);
+
+  // Other tracks' notes under this loop's first pass, drawn faintly for reference.
+  // The chord part plays here too (it's edited in the Chords view), so it's drawn the same way.
+  const ghosts = useMemo(
+    () => [
+      ...(roll.showOtherTracks ? otherTrackNotes(project, clip.id, geo.L + geo.barT) : []),
+      ...chordPartNotes(pattern).map((n) => ({ startTick: n.startTick, durationTicks: n.durationTicks, pitch: n.pitch, color: track.color })),
+    ],
+    [roll.showOtherTracks, project, clip.id, geo.L, geo.barT, pattern, track.color],
+  );
+
+  // Everything draw() needs, refreshed every render so callbacks see current values.
+  const live = useRef({ target, geo, roll, key, size, ghosts });
+  live.current = { target, geo, roll, key, size, ghosts };
+
+  const channel = useMemo(() => assignChannels(project.tracks).get(track.id) ?? 0, [project.tracks, track.id]);
+
+  const { previewOn, previewOff, sounding } = useNotePreview(channel);
+
+  // ── Sizing ──
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSize({ w: el.clientWidth, h: el.clientHeight }));
+    ro.observe(el);
+    setSize({ w: el.clientWidth, h: el.clientHeight });
+    return () => ro.disconnect();
+  }, []);
+
+  // Fit the loop and centre the notes when a clip opens.
+  const fittedFor = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!el || size.w === 0 || fittedFor.current === clip.id) return;
+    fittedFor.current = clip.id;
+    const quarters = pattern.lengthTicks / project.ppq;
+    const px = Math.min(240, Math.max(24, ((size.w - 24) / Math.max(quarters, 1)) * 1));
+    useRoll.setState({ pxPerQuarter: px });
+    const pitches = pattern.notes.map((n) => n.pitch);
+    const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : isDrum ? 42 : 60;
+    el.scrollLeft = 0;
+    el.scrollTop = Math.max(0, (127 - centre) * roll.rowHeight - size.h / 2);
+  }, [clip.id, size.w, size.h, pattern, project.ppq, isDrum, roll.rowHeight]);
+
+  // Keep the point under the pointer still while zooming.
+  useLayoutEffect(() => {
+    const a = zoomAnchor.current;
+    const el = scrollRef.current;
+    if (!a || !el) return;
+    zoomAnchor.current = null;
+    if (a.tick !== undefined) el.scrollLeft = a.tick * geo.ppt - a.px;
+    if (a.pitch !== undefined) el.scrollTop = (127 - a.pitch) * geo.rowH - a.py;
+  }, [geo.ppt, geo.rowH]);
+
+  // ── Drawing ──
+  const frame = useRef(0);
+  const draw = useCallback(() => {
+    frame.current = 0;
+    const el = scrollRef.current;
+    if (!el) return;
+    const { target: t, geo: g, roll: r, key: k, size: s, ghosts: gh } = live.current;
+    const sx = el.scrollLeft;
+    const sy = el.scrollTop;
+    const drag = dragRef.current;
+    const notes = displayNotes(t.project, t.pattern.id, drag);
+    const selected = selectionWithDrag(r.selectedNoteIds, drag);
+    const playTick = playheadInPattern(t);
+    drawGrid(gridRef.current, s, sx, sy, g, t, notes, selected, k, drag, playTick, r.insertTick, gh);
+    drawKeys(keysRef.current, g.keysW, s.h, sy, g, k, t.track.isDrum, sounding.current);
+    drawRuler(rulerRef.current, s.w, sx, g, drag?.kind === "length" ? drag.tick : g.L, r.insertTick, playTick);
+    drawVelocity(velRef.current, s.w, sx, g, notes, selected, t.track.color);
+  }, []);
+  const requestDraw = useCallback(() => {
+    if (!frame.current) frame.current = requestAnimationFrame(draw);
+  }, [draw]);
+
+  useEffect(requestDraw);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+    },
+    [],
+  );
+
+  // Animate the playhead while the song or an audition is running.
+  useEffect(() => {
+    if (!playing && !auditionClipId) return;
+    let id = 0;
+    const loop = () => {
+      draw();
+      id = requestAnimationFrame(loop);
+    };
+    id = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(id);
+  }, [playing, auditionClipId, draw]);
+
+  // ⌘-scroll zooms time, ⌥-scroll zooms pitch rows.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) return;
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const px = e.clientX - r.left;
+      const py = e.clientY - r.top;
+      const g = live.current.geo;
+      const delta = e.deltaY || e.deltaX;
+      if (e.altKey) {
+        zoomAnchor.current = { pitch: 127 - (py + el.scrollTop) / g.rowH, px, py };
+        zoomRollY(delta < 0 ? 1 : -1);
+      } else {
+        zoomAnchor.current = { tick: (px + el.scrollLeft) / g.ppt, px, py };
+        zoomRollX(Math.exp(-delta * 0.01));
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    // Pinch zooms time, about the pinch centre.
+    const unpinch = registerPinch(el, (factor, clientX, clientY) => {
+      const r = el.getBoundingClientRect();
+      const px = clientX - r.left;
+      zoomAnchor.current = { tick: (px + el.scrollLeft) / live.current.geo.ppt, px, py: clientY - r.top };
+      zoomRollX(factor);
+    });
+    return () => {
+      el.removeEventListener("wheel", onWheel);
+      unpinch();
+    };
+  }, []);
+
+  // Chords dragged from the Chord tool (dragOut.ts) land where they're dropped.
+  useEffect(() => {
+    dropTargets.chord = {
+      at(x, y) {
+        const el = scrollRef.current;
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (x < r.left || y < r.top || x >= r.left + el.clientWidth || y >= r.top + el.clientHeight) return null;
+        const g = live.current.geo;
+        const cx = x - r.left + el.scrollLeft;
+        const cy = y - r.top + el.scrollTop;
+        return { tick: Math.max(0, floorToGrid(cx / g.ppt, g.gridT)), pitch: Math.max(0, Math.min(127, 127 - Math.floor(cy / g.rowH))) };
+      },
+      preview(notes) {
+        dragRef.current = notes ? { kind: "chord", notes: notes.map((n, i) => ({ ...n, id: `chord~${i}` })) } : null;
+        requestDraw();
+      },
+    };
+    return () => {
+      dropTargets.chord = null;
+    };
+  }, [requestDraw]);
+
+  const { onGridPointerDown, onGridHover, onKeysPointerDown, onRulerPointerDown, onRulerHover, onVelPointerDown } = useRollGestures({
+    scrollRef,
+    dragRef,
+    target,
+    geo,
+    roll,
+    key,
+    requestDraw,
+    previewOn,
+    previewOff,
+  });
+
+  const px = (n: number) => `${n}px`;
+  return (
+    <div className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px minmax(0, 1fr) ${velH}px` }}>
+      <div className="roll-corner" />
+      <canvas ref={rulerRef} className="roll-ruler" style={{ width: px(size.w), height: px(RULER_H) }} onPointerDown={onRulerPointerDown} onPointerMove={onRulerHover} />
+      <canvas ref={keysRef} className="roll-keys" style={{ width: px(geo.keysW), height: px(size.h) }} onPointerDown={onKeysPointerDown} />
+      <div ref={scrollRef} className="roll-scroll" onScroll={requestDraw} onPointerDown={onGridPointerDown} onPointerMove={onGridHover} onContextMenu={(e) => e.preventDefault()}>
+        <canvas ref={gridRef} className="roll-grid" style={{ width: px(size.w), height: px(size.h) }} />
+        <div style={{ width: px(geo.contentW), height: px(Math.max(0, geo.contentH - size.h)) }} />
+      </div>
+      <ZoomControls
+        className="floating"
+        fits="the loop"
+        onZoomOut={() => zoomRollX(1 / 1.25)}
+        onZoomIn={() => zoomRollX(1.25)}
+        onFit={() => {
+          setRollZoom((size.w - 24) / Math.max(pattern.lengthTicks / project.ppq, 1));
+          if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+        }}
+      />
+      <div className="roll-vel-label">Velocity</div>
+      <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />
+    </div>
+  );
+}
