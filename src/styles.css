@@ -833,8 +833,6 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
 .cv-step { position: absolute; top: 8px; bottom: 8px; border-radius: 3px; background: #26272b; cursor: pointer; }
 .cv-step.beat { background: #2c2d32; }
 .cv-step.offgrid { width: 4px; pointer-events: none; }
-.cv-notes { height: 72px; }
-.cv-notes svg { display: block; }
 .cv-footer { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; overflow-x: auto; }
 .cv-footer button { height: 24px; padding: 0 9px; }
 .cv-spacer { flex: 1; }

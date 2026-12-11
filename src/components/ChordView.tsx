@@ -1,7 +1,7 @@
 // The piano roll's Chords view (instrument tracks): the loop's chord part.
 // The top lane lays chords out in time; the Rhythm lane below sets when
-// they're struck (none: each chord is held). The Notes strip shows what that
-// plays. Chords come from the Chord tool beside it: tap Add, or drag one in.
+// they're struck (none: each chord is held). Chords come from the Chord
+// tool beside it: tap Add, or drag one in.
 // Chords are Roman numerals (I, IV, vi…): the notes come from the key at
 // each chord's bar, so a key change there changes them.
 //
@@ -10,7 +10,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chordName, degreeLabel, resolveDegree } from "../model/chords";
-import { chordPartNotes, chordPartPitches, loopKeyAt, setChordRhythm, setHit, updateChordPart, DEFAULT_RHYTHM } from "../model/chordParts";
+import { chordPartPitches, setChordRhythm, setHit, updateChordPart, DEFAULT_RHYTHM } from "../model/chordParts";
 import { keyAt } from "../model/keys";
 import { floorToGrid, rollGridTicks, snapToGrid } from "../model/notes";
 import { keyName, pitchName, type Key } from "../model/scales";
@@ -70,7 +70,6 @@ export function ChordView({ target }: { target: RollTarget }) {
     return dropPreview ? [...list, dropPreview] : list;
   }, [pattern.chords, drag, dropPreview]);
   const keys = useMemo(() => ({ key: project.key, keyChanges: project.keyChanges }), [project.key, project.keyChanges]);
-  const played = useMemo(() => chordPartNotes(pattern, loopKeyAt(keys, clip.startTick)), [pattern, keys, clip.startTick]);
   /** The key a chord takes its notes from: the key at its bar. */
   const keyOf = (c: ChordPart) => keyAt(keys, clip.startTick + c.startTick);
   const edit = useProject((s) => s.edit);
@@ -284,11 +283,6 @@ export function ChordView({ target }: { target: RollTarget }) {
   for (let t = 0; t * k <= contentW; t += gridT) {
     lines.push({ x: t * k, cls: t % barT === 0 ? "bar" : t % beatT === 0 ? "beat" : "", label: t % barT === 0 ? t / barT + 1 : undefined });
   }
-  const pitches = played.map((n) => n.pitch);
-  const lo = pitches.length ? Math.min(...pitches) : 48;
-  const hi = pitches.length ? Math.max(...pitches) : 72;
-  const span = Math.max(hi - lo + 1, 12);
-  const noteH = 70;
   const emptyHint = !pattern.chords?.length;
 
   return (
@@ -361,24 +355,6 @@ export function ChordView({ target }: { target: RollTarget }) {
             </div>
           </div>
 
-          <div className="cv-row cv-notes">
-            <div className="cv-label">Notes</div>
-            <div className="cv-lane">
-              <svg width={contentW} height={noteH}>
-                {played.map((n, i) => (
-                  <rect
-                    key={i}
-                    x={n.startTick * k}
-                    y={noteH - 6 - ((n.pitch - lo) / span) * (noteH - 12)}
-                    width={Math.max(2, n.durationTicks * k - 1)}
-                    height={Math.max(3, (noteH - 12) / span)}
-                    fill={track.color}
-                    opacity={0.45 + (0.55 * n.velocity) / 127}
-                  />
-                ))}
-              </svg>
-            </div>
-          </div>
         </div>
       </div>
 
