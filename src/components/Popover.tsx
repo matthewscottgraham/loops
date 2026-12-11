@@ -7,10 +7,12 @@ interface Props {
   onClose: () => void;
   children: ReactNode;
   className?: string;
+  /** The button that toggles this popover: presses on it are left to its own click, so a second click closes. */
+  anchor?: HTMLElement | null;
 }
 
 /** Floating panel that closes on outside click or Escape and stays on screen. */
-export function Popover({ at, onClose, children, className = "" }: Props) {
+export function Popover({ at, onClose, children, className = "", anchor }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
 
@@ -26,7 +28,9 @@ export function Popover({ at, onClose, children, className = "" }: Props) {
 
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      const target = e.target as Node;
+      if (anchor?.contains(target)) return;
+      if (ref.current && !ref.current.contains(target)) onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -42,7 +46,7 @@ export function Popover({ at, onClose, children, className = "" }: Props) {
       window.removeEventListener("pointerdown", onDown, true);
       window.removeEventListener("keydown", onKey, true);
     };
-  }, [onClose]);
+  }, [onClose, anchor]);
 
   return createPortal(
     <div ref={ref} className={`popover ${className}`} style={{ left: pos.x, top: pos.y }} onContextMenu={(e) => e.preventDefault()}>

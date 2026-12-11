@@ -167,17 +167,41 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 .position .bars { font-size: 17px; min-width: 84px; }
 .position .secs { color: var(--muted); font-size: 12px; }
 .master { margin-left: auto; }
-.status {
-  color: var(--faint);
-  font-size: 11px;
-  min-width: 0;
-  flex-shrink: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 220px;
-}
-.status.error { color: var(--danger); }
+/* Play is the primary control: larger and filled; green while playing. */
+.transport button.stop { height: 32px; }
+.transport button.play { width: 42px; height: 32px; background: var(--text); border-color: var(--text); color: var(--bg); }
+.transport button.play:hover:not(:disabled) { background: #fff; }
+.transport button.play.on, .transport button.play.on:hover:not(:disabled) { background: var(--meter-ok); border-color: var(--meter-ok); color: #0c1a0d; }
+/* Loop is a mode, not an action: quiet when off, outlined in the accent when on. */
+.loop-toggle { height: 32px; margin-left: 4px; background: transparent; border-color: var(--line); color: var(--muted); }
+.loop-toggle:hover:not(:disabled) { color: var(--text); }
+.loop-toggle.active, .loop-toggle.active:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+/* Tempo: the field plus a menu for Tap, halve and double (transport/TempoField.tsx). */
+button.tempo-menu { width: 20px; height: 24px; padding: 0; margin-left: -4px; }
+button.tempo-menu.open { color: var(--text); background: var(--panel-3); }
+.tempo-panel { padding: 10px; display: flex; flex-direction: column; gap: 8px; width: 200px; }
+.tap-pad { height: 64px; flex-direction: column; gap: 2px; font-size: 15px; font-weight: 600; }
+.tap-pad:active { background: var(--accent-soft); border-color: var(--accent); }
+.tap-hint { font-size: 11px; font-weight: 400; color: var(--muted); }
+.tempo-steps { display: flex; gap: 6px; }
+.tempo-steps button { flex: 1; height: 28px; }
+/* Audio state (transport/AudioStatus.tsx): a dot when ready, words otherwise. */
+button.audio-status { flex-shrink: 0; height: 24px; padding: 0 8px; gap: 6px; background: transparent; border-color: transparent; color: var(--muted); font-size: 11px; }
+.audio-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--meter-ok); flex-shrink: 0; }
+.audio-status.loading .audio-dot { background: var(--mute); animation: audio-pulse 1s ease-in-out infinite alternate; }
+.audio-status.error { background: rgba(229, 83, 75, 0.14); border-color: var(--danger); color: #f0857f; font-weight: 600; }
+.audio-status.error .audio-dot { background: var(--danger); }
+@keyframes audio-pulse { from { opacity: 0.35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .audio-status.loading .audio-dot { animation: none; } }
+.audio-panel { padding: 10px 12px; width: 260px; display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
+.audio-panel-title { font-weight: 600; }
+.audio-panel dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; }
+.audio-panel dt { color: var(--muted); }
+.audio-panel dd { margin: 0; overflow-wrap: anywhere; }
+.audio-error { margin: 0; color: #f0857f; line-height: 1.4; overflow-wrap: anywhere; }
+.audio-note { margin: 0; color: var(--muted); line-height: 1.4; }
+.audio-actions { display: flex; gap: 6px; }
+.audio-actions button { flex: 1; height: 28px; }
 
 /* ── Timeline ── */
 .timeline-area { flex: 1 1 0; min-height: 140px; display: flex; }
@@ -618,10 +642,10 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 @media (max-height: 520px), (max-width: 700px) {
   :root { --header-w: 176px; }
 
-  /* Transport: one row, nothing clipped. Drop the status text, the seconds
-     readout, ½/2× and the Master label and meter. */
+  /* Transport: one row, nothing clipped. Drop the seconds readout, the Loop
+     label, the Master label and meter, and the audio dot unless something's wrong. */
   .transport { gap: 8px; padding: 5px 8px; }
-  .transport .divider, .status, .position .secs, .tempo-step, .master-label, .transport .meter { display: none; }
+  .transport .divider, .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready { display: none; }
   .position { padding: 3px 8px; }
   .position .bars { font-size: 15px; min-width: 0; }
   .field { gap: 4px; }
@@ -656,6 +680,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   button.icon { width: 36px; height: 34px; }
   .transport button { min-height: 34px; }
   .transport input[type="text"] { height: 34px; }
+  button.tempo-menu { width: 30px; }
   input[type="range"] { height: 30px; }
   input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8.5px; }
   .ms { width: 28px; height: 26px; font-size: 11px; }
