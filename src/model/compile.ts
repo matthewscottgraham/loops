@@ -3,7 +3,8 @@
 import type { MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
 import { barToTick, bpmAt, normalizeTempoMap, tickToBar } from "./time";
 import type { Clip, Pattern, Project, Track } from "./types";
-import { patternNotes } from "./chordParts";
+import type { SongKeys } from "./keys";
+import { loopKeyAt, patternNotes } from "./chordParts";
 
 export const DRUM_CHANNEL = 9;
 
@@ -23,15 +24,15 @@ export function assignChannels(tracks: Track[]): Map<string, number> {
   return out;
 }
 
-/** Notes a clip plays, in absolute song ticks. */
-export function clipNotes(clip: Clip, pattern: Pattern): PlaybackNote[] {
+/** Notes a clip plays, in absolute song ticks (the chord part in the key where each pass plays). */
+export function clipNotes(clip: Clip, pattern: Pattern, keys: SongKeys): PlaybackNote[] {
   const out: PlaybackNote[] = [];
   const L = pattern.lengthTicks;
   if (L <= 0 || clip.lengthTicks <= 0) return out;
   const clipEnd = clip.startTick + clip.lengthTicks;
   const offset = ((clip.offsetTicks % L) + L) % L;
   for (let repStart = clip.startTick - offset; repStart < clipEnd; repStart += L) {
-    for (const n of patternNotes(pattern)) {
+    for (const n of patternNotes(pattern, loopKeyAt(keys, repStart))) {
       if (n.startTick < 0 || n.startTick >= L) continue;
       const tick = repStart + n.startTick;
       if (tick < clip.startTick || tick >= clipEnd) continue;
@@ -56,7 +57,7 @@ export function compileProject(project: Project): PlaybackModel {
   const tracks: PlaybackTrack[] = project.tracks.map((t) => {
     const notes = project.clips
       .filter((c) => c.trackId === t.id && project.patterns[c.patternId])
-      .flatMap((c) => clipNotes(c, project.patterns[c.patternId]));
+      .flatMap((c) => clipNotes(c, project.patterns[c.patternId], project));
     return {
       channel: channels.get(t.id)!,
       program: t.program,
@@ -120,7 +121,8 @@ export function compileAudition(project: Project, clipId: string): PlaybackModel
   const track = clip && project.tracks.find((t) => t.id === clip.trackId);
   if (!clip || !pattern || !track || pattern.lengthTicks <= 0) return null;
   const L = pattern.lengthTicks;
-  const notes = clipNotes({ ...clip, startTick: 0, lengthTicks: L, offsetTicks: 0 }, pattern);
+  // One pass from the clip's start (in the key there), moved to 0.
+  const notes = clipNotes({ ...clip, lengthTicks: L, offsetTicks: 0 }, pattern, project).map((n) => ({ ...n, tick: n.tick - clip.startTick }));
   return {
     ppq: project.ppq,
     tempoMap: [{ tick: 0, bpm: bpmAt(project.tempoMap, clip.startTick) }],

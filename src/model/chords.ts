@@ -53,6 +53,22 @@ export function chordPitches(root: number, typeId: string, octave: number, inver
 
 const ROMAN = ["I", "II", "III", "IV", "V", "VI", "VII"];
 
+/** What follows a Roman numeral for each chord type (minor chords show as a lower-case numeral). */
+const ROMAN_SUFFIX: Record<string, string> = {
+  maj: "", min: "", dim: "°", aug: "+", sus2: "sus2", sus4: "sus4", "5": "5", "6": "6", m6: "6",
+  "7": "7", maj7: "maj7", m7: "7", mMaj7: "(maj7)", m7b5: "ø7", dim7: "°7", augMaj7: "+maj7",
+  add9: "add9", "9": "9", maj9: "maj9", m9: "9",
+};
+
+/** "vi", "♭VII", "V7": a chord type on a scale degree (0 = I), written as a Roman numeral. */
+export function romanName(degree: number, typeId: string, shift = 0): string {
+  const iv = chordType(typeId).intervals;
+  const minor = iv.includes(3) && !iv.includes(4);
+  const numeral = ROMAN[((degree % 7) + 7) % 7];
+  const accidental = shift < 0 ? "♭" : shift > 0 ? "♯" : "";
+  return `${accidental}${minor ? numeral.toLowerCase() : numeral}${ROMAN_SUFFIX[typeId] ?? chordType(typeId).symbol}`;
+}
+
 export interface DiatonicChord {
   degree: number;
   /** Roman numeral, lower case for minor-ish chords, e.g. "ii", "vii°", "V7". */
@@ -70,13 +86,74 @@ export function diatonicChords(key: Key, sevenths: boolean): DiatonicChord[] {
     const intervals = [0, 2, 4, ...(sevenths ? [6] : [])].map((k) => at(degree + k) - step);
     const type = CHORD_TYPES.find((c) => c.intervals.length === intervals.length && c.intervals.every((v, i) => v === intervals[i]));
     const typeId = type?.id ?? "maj";
-    const minorish = intervals[1] === 3;
-    let label = minorish ? ROMAN[degree].toLowerCase() : ROMAN[degree];
-    if (typeId === "dim") label += "°";
-    else if (typeId === "aug") label += "+";
-    else if (sevenths) label += { maj7: "maj7", "7": "7", m7: "7", m7b5: "ø7", dim7: "°7", mMaj7: "(maj7)", augMaj7: "maj7" }[typeId] ?? "";
-    return { degree, label, root: (key.root + step) % 12, typeId };
+    return { degree, label: romanName(degree, typeId), root: (key.root + step) % 12, typeId };
   });
+}
+
+// ── Chords by scale degree ─────────────────────────────────────────────────
+// The chord part stores chords as degrees of the key (I, IV, vi…), so the
+// notes come from the key where each chord plays: change the key at a bar
+// and the chords there follow.
+
+/** A chord written as a scale degree rather than as notes. */
+export interface DegreeChord {
+  /** 0 (I) to 6 (VII). */
+  degree: number;
+  /** A root off the scale: −1 flat (♭VII), +1 sharp. Usually 0. */
+  shift: number;
+  /** Null: the key's own chord on the degree (major for a root off the scale). Otherwise this chord type on that root. */
+  quality: string | null;
+  /** With no quality: the key's seventh chord rather than its triad. */
+  seventh: boolean;
+}
+
+/** Degree chords need a seven-note scale: no key reads as C major; pentatonic and blues keys as their major or minor. */
+export function heptatonicKey(key: Key | null): Key {
+  if (!key) return { root: 0, scale: "major" };
+  const steps = SCALES[key.scale]?.steps;
+  if (steps?.length === 7) return key;
+  return { root: key.root, scale: steps?.includes(3) && !steps.includes(4) ? "minor" : "major" };
+}
+
+/** The root and chord type a degree chord is in `key`. */
+export function resolveDegree(key: Key | null, c: DegreeChord): { root: number; typeId: string } {
+  const k = heptatonicKey(key);
+  const d = ((Math.round(c.degree) % 7) + 7) % 7;
+  const diatonic = diatonicChords(k, c.seventh)[d];
+  const root = (((diatonic.root + c.shift) % 12) + 12) % 12;
+  // A root off the scale (♭VII, ♭VI) is borrowed: a major chord unless a type is chosen.
+  const borrowed = c.seventh ? "7" : "maj";
+  return { root, typeId: c.quality ?? (c.shift ? borrowed : diatonic.typeId) };
+}
+
+/** "vi", "V7", "♭VII": how a degree chord reads in `key`. */
+export function degreeLabel(key: Key | null, c: DegreeChord): string {
+  return romanName(c.degree, resolveDegree(key, c).typeId, c.shift);
+}
+
+/**
+ * A chord given by its notes, as a degree of `key`: the key's own chord when
+ * it is one, a flattened (or else sharpened) degree for a root off the scale.
+ */
+export function toDegreeChord(key: Key | null, root: number, typeId: string): DegreeChord {
+  const k = heptatonicKey(key);
+  const steps = SCALES[k.scale].steps;
+  const pc = (((root - k.root) % 12) + 12) % 12;
+  let degree = steps.indexOf(pc);
+  let shift = 0;
+  if (degree < 0) {
+    degree = steps.indexOf((pc + 1) % 12);
+    shift = -1;
+  }
+  if (degree < 0) {
+    degree = steps.indexOf((pc + 11) % 12);
+    shift = 1;
+  }
+  if (degree < 0) return { degree: 0, shift: 0, quality: typeId, seventh: false };
+  for (const seventh of [false, true]) {
+    if (resolveDegree(k, { degree, shift, quality: null, seventh }).typeId === typeId) return { degree, shift, quality: null, seventh };
+  }
+  return { degree, shift, quality: typeId, seventh: false };
 }
 
 export const ARP_PATTERNS = { up: "Up", down: "Down", upDown: "Up and down", downUp: "Down and up" } as const;

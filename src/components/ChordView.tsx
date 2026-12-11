@@ -2,19 +2,22 @@
 // The top lane lays chords out in time; the Rhythm lane below sets when
 // they're struck (none: each chord is held). The Notes strip shows what that
 // plays. Chords come from the Chord tool beside it: tap Add, or drag one in.
+// Chords are Roman numerals (I, IV, vi…): the notes come from the key at
+// each chord's bar, so a key change there changes them.
 //
 // Navigation matches the other editors: with the Pan tool a finger scrolls,
 // a tap selects a chord (or sets a hit) and a selected chord drags.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { chordName, chordType } from "../model/chords";
-import { chordPartNotes, setChordRhythm, setHit, updateChordPart, DEFAULT_RHYTHM } from "../model/chordParts";
+import { chordName, degreeLabel, resolveDegree } from "../model/chords";
+import { chordPartNotes, chordPartPitches, loopKeyAt, setChordRhythm, setHit, updateChordPart, DEFAULT_RHYTHM } from "../model/chordParts";
+import { keyAt } from "../model/keys";
 import { floorToGrid, rollGridTicks, snapToGrid } from "../model/notes";
-import { NOTE_NAMES } from "../model/scales";
+import { keyName, pitchName, type Key } from "../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import type { ChordPart } from "../model/types";
 import { useProject } from "../state/project";
-import { chordEdits, playheadInPattern, selectChords, setChord, setRollZoom, useRoll, type RollTarget } from "../state/roll";
+import { chordEdits, partFields, playheadInPattern, selectChords, setChord, setRollZoom, useRoll, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
 import { coarsePointer } from "../compact";
 import { dropTargets } from "../dragOut";
@@ -26,12 +29,15 @@ const DRAG_PX = 5;
 /** Hit strengths a long press (or right-click) steps through. */
 const NEXT_VELOCITY: Record<number, number> = { 100: 127, 127: 64, 64: 100 };
 
-const label = (c: { root: number; typeId: string; inversion: number }) => {
-  const name = chordName(c.root, c.typeId);
-  if (!c.inversion) return name;
-  const iv = chordType(c.typeId).intervals;
-  return `${name}/${NOTE_NAMES[(c.root + iv[c.inversion % iv.length]) % 12]}`;
-};
+const INVERSIONS = ["", "1st inversion", "2nd inversion", "3rd inversion", "4th inversion"];
+
+/** "vi: A minor in C major (A3 C4 E4)": what a chord plays where it sits. */
+function chordTitle(c: ChordPart, key: Key | null): string {
+  const { root, typeId } = resolveDegree(key, c);
+  const where = key ? ` in ${keyName(key)}` : " (no key chosen: read in C major)";
+  const inv = c.inversion ? `, ${INVERSIONS[c.inversion] ?? `inversion ${c.inversion}`}` : "";
+  return `${degreeLabel(key, c)}: ${chordName(root, typeId)}${where}${inv} (${chordPartPitches(c, key).map(pitchName).join(" ")})`;
+}
 
 type Drag = { id: string; startTick: number; lengthTicks: number };
 
@@ -63,7 +69,10 @@ export function ChordView({ target }: { target: RollTarget }) {
     const list = (pattern.chords ?? []).map((c) => (drag?.id === c.id ? { ...c, startTick: drag.startTick, lengthTicks: drag.lengthTicks } : c));
     return dropPreview ? [...list, dropPreview] : list;
   }, [pattern.chords, drag, dropPreview]);
-  const played = useMemo(() => chordPartNotes(pattern), [pattern]);
+  const keys = useMemo(() => ({ key: project.key, keyChanges: project.keyChanges }), [project.key, project.keyChanges]);
+  const played = useMemo(() => chordPartNotes(pattern, loopKeyAt(keys, clip.startTick)), [pattern, keys, clip.startTick]);
+  /** The key a chord takes its notes from: the key at its bar. */
+  const keyOf = (c: ChordPart) => keyAt(keys, clip.startTick + c.startTick);
   const edit = useProject((s) => s.edit);
 
   // ── Size, fit and zoom ──
@@ -153,13 +162,13 @@ export function ChordView({ target }: { target: RollTarget }) {
 
   const pick = (c: ChordPart) => {
     selectChords([c.id]);
-    setChord({ root: c.root, typeId: c.typeId, inversion: c.inversion, octave: c.octave });
+    setChord({ degree: c.degree, shift: c.shift, quality: c.quality, sevenths: c.seventh, inversion: c.inversion, octave: c.octave });
   };
 
   const addHere = (tick: number) => {
-    const { root, typeId, inversion, octave, length } = chordSettings;
-    const len = { beat: beatT, "2beats": 2 * beatT, bar: barT, "2bars": 2 * barT, "4bars": 4 * barT }[length];
-    chordEdits.add({ root, typeId, inversion, octave }, tick, len, `Add ${chordName(root, typeId)}`);
+    const len = { beat: beatT, "2beats": 2 * beatT, bar: barT, "2bars": 2 * barT, "4bars": 4 * barT }[chordSettings.length];
+    const part = partFields(chordSettings);
+    chordEdits.add(part, tick, len, `Add ${degreeLabel(keyAt(keys, clip.startTick + tick), part)}`);
   };
 
   // ── Chord lane ──
@@ -318,9 +327,10 @@ export function ChordView({ target }: { target: RollTarget }) {
                   data-chord-id={c.id === "drop~preview" ? undefined : c.id}
                   className={`cv-chord ${selected.includes(c.id) ? "selected" : ""} ${c.id === "drop~preview" ? "preview" : ""} ${drag?.id === c.id ? "dragging" : ""} ${c.startTick >= L ? "outside" : ""}`}
                   style={{ left: c.startTick * k, width: Math.max(8, c.lengthTicks * k - 2), borderColor: track.color, background: `${track.color}40` }}
+                  title={chordTitle(c, keyOf(c))}
                 >
-                  <span className="cv-chord-name">{label(c)}</span>
-                  <span className="cv-chord-oct">{c.octave}</span>
+                  <span className="cv-chord-name">{degreeLabel(keyOf(c), c)}</span>
+                  <span className="cv-chord-oct">{c.inversion ? `${c.octave} · inv ${c.inversion}` : c.octave}</span>
                   <div className="cv-edge" />
                 </div>
               ))}

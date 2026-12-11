@@ -248,7 +248,7 @@ export function extractLoop(p: Project, ids: string[], startTick: number, endTic
     const b = Math.min(endTick, clipEnd(c));
     const src = p.patterns[c.patternId];
     if (b <= a || !src) return;
-    const notes = clipNotes(c, src)
+    const notes = clipNotes(c, src, p)
       .filter((n) => n.tick >= a && n.tick < b)
       .map((n) => ({ id: newId("n"), pitch: n.pitch, velocity: n.velocity, startTick: n.tick - a, durationTicks: Math.min(n.duration, b - n.tick) }));
     const patternId = newId("pat");

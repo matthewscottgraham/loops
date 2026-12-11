@@ -31,14 +31,14 @@ const bassNotes: Note[] = four.flatMap((b) => {
   return [n(b, 0, 0.9, r, 110), n(b, 1.5, 0.4, r, 90), n(b, 2, 0.9, r, 105), n(b, 3, 0.4, r + 12, 85), n(b, 3.5, 0.4, r + 7, 85)];
 });
 
-// The Keys loop is a chord part (the piano roll's Chords view): Am F C G,
+// The Keys loop is a chord part (the piano roll's Chords view): i VI III VII (Am F C G in A minor),
 // voiced in the same register as the bass, struck on beat 1, the "and" of 2, and 3½.
 const keyChords: ChordPart[] = [
-  { root: 9, typeId: "min", inversion: 0 },
-  { root: 5, typeId: "maj", inversion: 1 },
-  { root: 0, typeId: "maj", inversion: 2 },
-  { root: 7, typeId: "maj", inversion: 0 },
-].map((c, b) => ({ id: newId("chord"), ...c, octave: 3, startTick: b * BAR, lengthTicks: BAR }));
+  { degree: 0, inversion: 0 },
+  { degree: 5, inversion: 1 },
+  { degree: 2, inversion: 2 },
+  { degree: 6, inversion: 0 },
+].map((c, b) => ({ id: newId("chord"), shift: 0, quality: null, seventh: false, ...c, octave: 3, startTick: b * BAR, lengthTicks: BAR }));
 const keyRhythm: ChordRhythm = {
   hits: four.flatMap((b) => [
     { tick: b * BAR, velocity: 80 },
@@ -95,7 +95,12 @@ export function createDemoProject(): Project {
     loopRegion: { startTick: 0, endTick: 8 * BAR, enabled: true },
     key: { root: 9, scale: "minor" },
     keyChanges: [],
-    chordFavourites: keyChords.map(({ root, typeId, inversion }) => ({ root, typeId, inversion })),
+    chordFavourites: [
+      { root: 9, typeId: "min", inversion: 0 },
+      { root: 5, typeId: "maj", inversion: 1 },
+      { root: 0, typeId: "maj", inversion: 2 },
+      { root: 7, typeId: "maj", inversion: 0 },
+    ],
     sections: [
       { id: newId("sec"), tick: 0, name: "Intro" },
       { id: newId("sec"), tick: 4 * BAR, name: "Theme" },

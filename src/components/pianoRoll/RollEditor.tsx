@@ -3,7 +3,7 @@
 // in draw.ts.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { chordPartNotes } from "../../model/chordParts";
+import { chordPartNotes, loopKeyAt } from "../../model/chordParts";
 import { assignChannels } from "../../model/compile";
 import { keyAt } from "../../model/keys";
 import { floorToGrid, rollGridTicks } from "../../model/notes";
@@ -65,9 +65,9 @@ export function RollEditor({ target }: { target: RollTarget }) {
   const ghosts = useMemo(
     () => [
       ...(roll.showOtherTracks ? otherTrackNotes(project, clip.id, geo.L + geo.barT) : []),
-      ...chordPartNotes(pattern).map((n) => ({ startTick: n.startTick, durationTicks: n.durationTicks, pitch: n.pitch, color: track.color })),
+      ...chordPartNotes(pattern, loopKeyAt(project, clip.startTick)).map((n) => ({ startTick: n.startTick, durationTicks: n.durationTicks, pitch: n.pitch, color: track.color })),
     ],
-    [roll.showOtherTracks, project, clip.id, geo.L, geo.barT, pattern, track.color],
+    [roll.showOtherTracks, project, clip.id, clip.startTick, geo.L, geo.barT, pattern, track.color],
   );
 
   // Everything draw() needs, refreshed every render so callbacks see current values.

@@ -7,6 +7,7 @@ import { barLines, barToTick, bpmAt, formatPosition, snapToBar, snapToBeat, tick
 import { PPQ, type Clip, type Pattern, type Project, type Track } from "./types";
 
 const BAR = PPQ * 4;
+const NO_KEY = { key: null };
 
 describe("time maps", () => {
   const meters = [
@@ -68,7 +69,7 @@ describe("compile", () => {
   const clip = (over: Partial<Clip>): Clip => ({ id: "c", trackId: "t", patternId: "p", startTick: 0, lengthTicks: BAR, offsetTicks: 0, ...over });
 
   it("repeats the pattern to fill the clip and cuts notes at the clip end", () => {
-    const notes = clipNotes(clip({ startTick: BAR, lengthTicks: 2.5 * BAR }), pattern);
+    const notes = clipNotes(clip({ startTick: BAR, lengthTicks: 2.5 * BAR }), pattern, NO_KEY);
     expect(notes.map((n) => [n.tick, n.duration, n.pitch])).toEqual([
       [BAR, 480, 60],
       [BAR + 3 * PPQ, 2 * PPQ, 62],
@@ -79,7 +80,7 @@ describe("compile", () => {
   });
 
   it("applies the clip offset", () => {
-    const notes = clipNotes(clip({ lengthTicks: BAR, offsetTicks: 3 * PPQ }), pattern);
+    const notes = clipNotes(clip({ lengthTicks: BAR, offsetTicks: 3 * PPQ }), pattern, NO_KEY);
     expect(notes.map((n) => [n.tick, n.pitch])).toEqual([
       [0, 62],
       [PPQ, 60],

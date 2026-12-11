@@ -61,6 +61,17 @@ describe("SMF", () => {
 });
 
 describe("project file", () => {
+  it("reads chords saved by their notes as degrees of the key where the loop plays", () => {
+    const demo = createDemoProject();
+    const pat = Object.values(demo.patterns).find((x) => x.chords?.length)!;
+    const old = JSON.parse(serializeProject(demo));
+    // Am F C G, as files saved them before chords were degrees.
+    old.project.patterns[pat.id].chords = pat.chords!.map((c, i) => ({ id: c.id, startTick: c.startTick, lengthTicks: c.lengthTicks, inversion: c.inversion, octave: c.octave, ...[{ root: 9, typeId: "min" }, { root: 5, typeId: "maj" }, { root: 0, typeId: "maj" }, { root: 7, typeId: "maj" }][i] }));
+    const back = parseProject(JSON.stringify(old));
+    expect(back.patterns[pat.id].chords!.map((c) => [c.degree, c.shift, c.quality])).toEqual([[0, 0, null], [5, 0, null], [2, 0, null], [6, 0, null]]);
+    expect(compileProject(back)).toEqual(compileProject(demo));
+  });
+
   it("round-trips a project", () => {
     const p = createDemoProject();
     expect(parseProject(serializeProject(p))).toEqual(p);

@@ -6,10 +6,13 @@
 import type { Key } from "./scales";
 import type { KeyChange, Project } from "./types";
 
+/** The parts of a project that say its key. */
+export type SongKeys = Pick<Project, "key" | "keyChanges">;
+
 const sameKey = (a: Key | null, b: Key | null) => (a === null || b === null ? a === b : a.root === b.root && a.scale === b.scale);
 
 /** The key in effect at `tick` (null: no key chosen yet). */
-export function keyAt(p: Project, tick: number): Key | null {
+export function keyAt(p: SongKeys, tick: number): Key | null {
   let key: Key | null = p.key;
   for (const c of p.keyChanges ?? []) {
     if (c.tick > tick) break;

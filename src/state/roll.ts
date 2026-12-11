@@ -21,9 +21,9 @@ import type { ArpPattern, ChordNote } from "../model/chords";
 import type { Key } from "../model/scales";
 import { humanizeNotes, strumNotes, transposeInScale } from "../model/groove";
 import { keyAt, keyStartAt, setKeyAt } from "../model/keys";
-import { addChordPart, chordPartNotes, chordPartToNotes, deleteChordParts, duplicateChordParts, updateChordPart } from "../model/chordParts";
+import { addChordPart, chordPartNotes, chordPartToNotes, deleteChordParts, duplicateChordParts, loopKeyAt, updateChordPart } from "../model/chordParts";
 import { bpmAt } from "../model/time";
-import { newId, type ChordFavourite, type Clip, type Pattern, type Project, type Track } from "../model/types";
+import { newId, type ChordFavourite, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
 import { selectClips, setFocus } from "./view";
@@ -91,8 +91,14 @@ export interface ChordSettings {
   typeId: string;
   octave: number;
   inversion: number;
-  /** Use seventh chords for the key's degree buttons. */
+  /** Use seventh chords for the key's degree buttons (and the Chords view's key chords). */
   sevenths: boolean;
+  /** The Chords view's chord, as a scale degree (0 = I): its notes come from the key. */
+  degree: number;
+  /** −1 flat, +1 sharp: a degree off the scale (♭VII). */
+  shift: number;
+  /** Null: the key's own chord on the degree. */
+  quality: string | null;
   /** Length of what's added, in beats of the current time signature (or bars when negative). */
   length: ChordLength;
   pattern: ArpPattern;
@@ -116,7 +122,7 @@ export const useRoll = create<RollState>()(() => ({
   insertTick: 0,
   height: 340,
   card: null,
-  chord: { mode: "chord", root: 0, typeId: "maj", octave: 4, inversion: 0, sevenths: false, length: "bar", pattern: "up", rate: "1/16", range: 1 },
+  chord: { mode: "chord", root: 0, typeId: "maj", octave: 4, inversion: 0, sevenths: false, degree: 0, shift: 0, quality: null, length: "bar", pattern: "up", rate: "1/16", range: 1 },
   swing: 0.5,
   groove: { timingMs: 12, velocity: 12, strumMs: 25, strumDirection: "up" },
   showOtherTracks: true,
@@ -256,6 +262,19 @@ function msToTicks(t: RollTarget, ms: number): number {
   return Math.round((ms / 1000) * (bpm / 60) * t.project.ppq);
 }
 
+/** What a chord part is, apart from where it sits. */
+export type ChordPartFields = Omit<ChordPart, "id" | "startTick" | "lengthTicks">;
+
+/** The Chord tool's chord as a chord part. */
+export const partFields = (c: ChordSettings): ChordPartFields => ({
+  degree: c.degree,
+  shift: c.shift,
+  quality: c.quality,
+  seventh: c.sevenths,
+  inversion: c.inversion,
+  octave: c.octave,
+});
+
 /** Chord part edits for the Chords view (model/chordParts.ts). */
 export const chordEdits = {
   /**
@@ -263,7 +282,7 @@ export const chordEdits = {
    * Nothing stays selected, so the Chord tool is ready for the next chord
    * rather than changing this one.
    */
-  add(chord: { root: number; typeId: string; inversion: number; octave: number }, at: number, lengthTicks: number, label: string) {
+  add(chord: ChordPartFields, at: number, lengthTicks: number, label: string) {
     const t = rollTarget();
     if (!t) return;
     const id = newId("chord");
@@ -293,8 +312,8 @@ export const chordEdits = {
   selectAll() {
     set({ selectedChordIds: (rollTarget()?.pattern.chords ?? []).map((c) => c.id) });
   },
-  /** Change the selected chords (root, type, voicing) from the Chord tool. */
-  updateSelected(patch: { root?: number; typeId?: string; inversion?: number; octave?: number }) {
+  /** Change the selected chords (degree, type, voicing) from the Chord tool. */
+  updateSelected(patch: Partial<ChordPartFields>) {
     const ids = chordEdits.selected();
     if (!ids.length) return;
     editPattern("Change chord", (d, pid) => ids.forEach((id) => updateChordPart(d, pid, id, patch)), `chord:${ids.join(",")}`);
@@ -303,8 +322,10 @@ export const chordEdits = {
   toNotes() {
     const t = rollTarget();
     if (!t?.pattern.chords?.length) return;
-    const n = chordPartNotes(t.pattern).length;
-    editPattern("Chords to notes", (d, pid) => chordPartToNotes(d, pid, freshIds(n)));
+    // Written out in the key where this clip plays.
+    const keyFor = loopKeyAt(t.project, t.clip.startTick);
+    const n = chordPartNotes(t.pattern, keyFor).length;
+    editPattern("Chords to notes", (d, pid) => chordPartToNotes(d, pid, freshIds(n), keyFor));
     set({ selectedChordIds: [], chordView: "notes" });
   },
 };

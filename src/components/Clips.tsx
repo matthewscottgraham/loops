@@ -101,6 +101,8 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
                     key={c.id}
                     clip={c}
                     pattern={pattern}
+                    songKey={project.key}
+                    keyChanges={project.keyChanges}
                     k={k}
                     color={t.color}
                     linked={(linkCounts.get(c.patternId) ?? 0) > 1}

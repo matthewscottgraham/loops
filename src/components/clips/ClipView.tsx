@@ -2,15 +2,19 @@
 // and the trim/resize edges.
 
 import { memo, useMemo } from "react";
-import { patternNotes } from "../../model/chordParts";
+import { loopKeyAt, patternNotes } from "../../model/chordParts";
 import { clipNotes } from "../../model/compile";
-import type { Clip, Pattern } from "../../model/types";
+import type { Clip, KeyChange, Pattern } from "../../model/types";
+import type { Key } from "../../model/scales";
 import { LinkIcon } from "../Icons";
 import { InlineEdit } from "../InlineEdit";
 
 interface ClipViewProps {
   clip: Clip;
   pattern: Pattern;
+  /** The song's key and key changes: the chord part takes its notes from them. */
+  songKey: Key | null;
+  keyChanges: KeyChange[] | undefined;
   k: number;
   color: string;
   linked: boolean;
@@ -24,14 +28,15 @@ interface ClipViewProps {
 }
 
 export const ClipView = memo(
-  function ClipView({ clip, pattern, k, color, linked, dim, selected, ghost, dragging, renaming, editing, onRenameDone }: ClipViewProps) {
-    const notes = useMemo(() => clipNotes(clip, pattern), [clip, pattern]);
+  function ClipView({ clip, pattern, songKey, keyChanges, k, color, linked, dim, selected, ghost, dragging, renaming, editing, onRenameDone }: ClipViewProps) {
+    const keys = useMemo(() => ({ key: songKey, keyChanges }), [songKey, keyChanges]);
+    const notes = useMemo(() => clipNotes(clip, pattern, keys), [clip, pattern, keys]);
     const [lo, hi] = useMemo(() => {
-      const all = patternNotes(pattern);
+      const all = patternNotes(pattern, loopKeyAt(keys, clip.startTick));
       if (!all.length) return [60, 72];
       const ps = all.map((n) => n.pitch);
       return [Math.min(...ps), Math.max(...ps)];
-    }, [pattern]);
+    }, [pattern, keys, clip.startTick]);
     const span = Math.max(hi - lo + 1, 12);
     const repeats: number[] = [];
     const L = pattern.lengthTicks;
@@ -82,6 +87,8 @@ export const ClipView = memo(
   (a, b) =>
     a.clip === b.clip &&
     a.pattern === b.pattern &&
+    a.songKey === b.songKey &&
+    a.keyChanges === b.keyChanges &&
     a.k === b.k &&
     a.color === b.color &&
     a.linked === b.linked &&

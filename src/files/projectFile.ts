@@ -1,6 +1,8 @@
 // The .loops project file (.17t before the app was renamed): the Project as JSON in a small envelope, checked
 // on load so a damaged or foreign file gives a clear message.
 
+import { CHORD_TYPES, toDegreeChord } from "../model/chords";
+import { keyAt } from "../model/keys";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { PPQ, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
 
@@ -64,6 +66,9 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const trackIds = new Set(tracks.map((t) => t.id));
 
   const patterns: Record<string, Pattern> = {};
+  /** Chords saved by root and type (before chords were scale degrees): made degrees once the keys are read. */
+  const byNotes: { part: ChordPart; patternId: string; root: number; typeId: string }[] = [];
+  const chordTypeId = (v: unknown) => (CHORD_TYPES.some((t) => t.id === v) ? (v as string) : "maj");
   for (const [id, raw] of Object.entries(isObj(p.patterns) ? p.patterns : {})) {
     // Assigning "__proto__" would replace the object's prototype, not add a pattern.
     if (!isObj(raw) || id === "__proto__") continue;
@@ -80,15 +85,21 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     const chords: ChordPart[] = arr(raw.chords)
       .filter(isObj)
       .filter((c) => typeof c.id === "string")
-      .map((c) => ({
-        id: c.id as string,
-        startTick: Math.round(num(c.startTick, 0, 0)),
-        lengthTicks: Math.round(num(c.lengthTicks, ppq * 4, 10)),
-        root: Math.round(num(c.root, 0, 0, 11)),
-        typeId: str(c.typeId, "maj"),
-        inversion: Math.round(num(c.inversion, 0, 0, 6)),
-        octave: Math.round(num(c.octave, 4, 0, 8)),
-      }));
+      .map((c) => {
+        const part: ChordPart = {
+          id: c.id as string,
+          startTick: Math.round(num(c.startTick, 0, 0)),
+          lengthTicks: Math.round(num(c.lengthTicks, ppq * 4, 10)),
+          degree: Math.round(num(c.degree, 0, 0, 6)),
+          shift: Math.round(num(c.shift, 0, -1, 1)),
+          quality: c.quality == null ? null : chordTypeId(c.quality),
+          seventh: bool(c.seventh),
+          inversion: Math.round(num(c.inversion, 0, 0, 6)),
+          octave: Math.round(num(c.octave, 4, 0, 8)),
+        };
+        if (typeof c.degree !== "number") byNotes.push({ part, patternId: id, root: Math.round(num(c.root, 0, 0, 11)), typeId: chordTypeId(c.typeId) });
+        return part;
+      });
     const rr = isObj(raw.chordRhythm) ? raw.chordRhythm : null;
     const chordRhythm: ChordRhythm | undefined = rr
       ? {
@@ -132,6 +143,12 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     .map((c) => ({ tick: Math.round(num(c.tick, 0, 0)), root: Math.round(num(c.root, 0, 0, 11)), scale: str(c.scale, "major") }))
     .filter((c) => c.tick > 0)
     .sort((a, b) => a.tick - b.tick);
+  // Older chords become degrees of the key where their loop first plays.
+  for (const { part, patternId, root, typeId } of byNotes) {
+    const first = clips.filter((c) => c.patternId === patternId).reduce((m, c) => Math.min(m, c.startTick), Infinity);
+    const at = (Number.isFinite(first) ? first : 0) + part.startTick;
+    Object.assign(part, toDegreeChord(keyAt({ key, keyChanges }, at), root, typeId));
+  }
   const chordFavourites = arr(p.chordFavourites)
     .filter(isObj)
     .map((c) => ({ root: Math.round(num(c.root, 0, 0, 11)), typeId: str(c.typeId, "maj"), inversion: Math.round(num(c.inversion, 0, 0, 6)) }));

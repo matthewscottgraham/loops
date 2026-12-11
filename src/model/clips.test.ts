@@ -69,7 +69,7 @@ describe("overlaps", () => {
     resolveOverlaps(p, ["k"]);
     const a = p.clips.find((c) => c.id === "a")!;
     expect(a).toMatchObject({ startTick: PPQ, lengthTicks: 4 * BAR - PPQ, offsetTicks: PPQ });
-    expect(clipNotes(a, p.patterns.pat)[0]).toMatchObject({ tick: PPQ, pitch: 61 });
+    expect(clipNotes(a, p.patterns.pat, p)[0]).toMatchObject({ tick: PPQ, pitch: 61 });
   });
 
   it("leaves clips on other tracks alone", () => {
@@ -98,7 +98,7 @@ describe("clip edits", () => {
     const p = project();
     resizeClip(p, "a", "end", 6 * BAR, PPQ);
     expect(p.clips[0].lengthTicks).toBe(6 * BAR);
-    expect(clipNotes(p.clips[0], p.patterns.pat).length).toBe(24);
+    expect(clipNotes(p.clips[0], p.patterns.pat, p).length).toBe(24);
     resizeClip(p, "a", "start", 2 * BAR + 2 * PPQ, PPQ);
     expect(p.clips[0]).toMatchObject({ startTick: 2 * BAR + 2 * PPQ, offsetTicks: 2 * PPQ });
     resizeClip(p, "a", "start", 100 * BAR, PPQ);

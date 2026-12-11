@@ -1,5 +1,7 @@
 // Project data model (see DESIGN.md §3). All times are in ticks at PPQ 960.
 
+import type { DegreeChord } from "./chords";
+
 export const PPQ = 960;
 
 export type Id = string;
@@ -26,12 +28,14 @@ export interface Note {
 }
 
 /** A chord in a loop's chord part (the Chords view), in pattern ticks. */
-export interface ChordPart {
+/**
+ * A chord in a loop's chord part, written as a scale degree (I, IV, vi…):
+ * its notes come from the key where it plays (model/chords.ts DegreeChord).
+ */
+export interface ChordPart extends DegreeChord {
   id: Id;
   startTick: number;
   lengthTicks: number;
-  root: number;
-  typeId: string;
   inversion: number;
   /** Octave of the root (4 is middle C's). */
   octave: number;

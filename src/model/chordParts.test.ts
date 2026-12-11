@@ -1,12 +1,20 @@
 import { produce } from "immer";
 import { describe, expect, it } from "vitest";
-import { addChordPart, chordPartNotes, chordPartToNotes, patternNotes, setChordRhythm, setHit, updateChordPart } from "./chordParts";
+import { addChordPart, chordPartNotes, chordPartToNotes, loopKeyAt, patternNotes, setChordRhythm, setHit, updateChordPart } from "./chordParts";
+import { addTrack } from "./actions";
+import { compileProject } from "./compile";
+import { setKeyAt } from "./keys";
+import type { Key } from "./scales";
 import { emptyProject } from "../files/projectFile";
 import { PPQ, type Project } from "./types";
 
 const BAR = PPQ * 4;
-const C = { root: 0, typeId: "maj", inversion: 0, octave: 4 };
-const F = { root: 5, typeId: "maj", inversion: 0, octave: 4 };
+const deg = (degree: number) => ({ degree, shift: 0, quality: null, seventh: false, inversion: 0, octave: 4 });
+/** I and IV: C and F in C major. */
+const C = deg(0);
+const F = deg(3);
+const IN_C: Key = { root: 0, scale: "major" };
+const inC = () => IN_C;
 
 function loop(): Project {
   const p = emptyProject();
@@ -16,7 +24,7 @@ function loop(): Project {
     addChordPart(d, "pat", { id: "f", ...F, startTick: BAR, lengthTicks: BAR });
   });
 }
-const notes = (p: Project) => chordPartNotes(p.patterns.pat).map((n) => `${n.pitch}@${n.startTick}+${n.durationTicks}`);
+const notes = (p: Project, keyFor = inC) => chordPartNotes(p.patterns.pat, keyFor).map((n) => `${n.pitch}@${n.startTick}+${n.durationTicks}`);
 
 describe("chord parts", () => {
   it("hold each chord when there's no rhythm", () => {
@@ -29,7 +37,7 @@ describe("chord parts", () => {
       setHit(d, "pat", 2 * PPQ, 100);
       setHit(d, "pat", BAR, 100);
     });
-    const n = chordPartNotes(p.patterns.pat);
+    const n = chordPartNotes(p.patterns.pat, inC);
     expect(n.filter((x) => x.startTick === 0).map((x) => x.durationTicks)).toEqual([2 * PPQ - 12, 2 * PPQ - 12, 2 * PPQ - 12]);
     expect(n.filter((x) => x.startTick === BAR).map((x) => x.pitch)).toEqual([65, 69, 72]);
   });
@@ -39,7 +47,7 @@ describe("chord parts", () => {
       setChordRhythm(d, "pat", { style: "arp" });
       for (let i = 0; i < 4; i++) setHit(d, "pat", i * PPQ, 100);
     });
-    expect(chordPartNotes(p.patterns.pat).map((n) => n.pitch)).toEqual([60, 64, 67, 60]);
+    expect(chordPartNotes(p.patterns.pat, inC).map((n) => n.pitch)).toEqual([60, 64, 67, 60]);
   });
 
   it("keep chords from overlapping", () => {
@@ -52,9 +60,30 @@ describe("chord parts", () => {
 
   it("play with the loop's notes, and can be written out as notes", () => {
     const p = loop();
-    expect(patternNotes(p.patterns.pat)).toHaveLength(6);
-    const q = produce(p, (d) => chordPartToNotes(d, "pat", ["a", "b", "c", "d", "e", "f"]));
+    expect(patternNotes(p.patterns.pat, inC)).toHaveLength(6);
+    const q = produce(p, (d) => chordPartToNotes(d, "pat", ["a", "b", "c", "d", "e", "f"], inC));
     expect(q.patterns.pat.notes).toHaveLength(6);
     expect(q.patterns.pat.chords).toEqual([]);
+  });
+
+  it("take their notes from the key: I IV in G is G and C", () => {
+    const inG = () => ({ root: 7, scale: "major" });
+    expect(notes(loop(), inG).map((n) => n.split("@")[0])).toEqual(["67", "71", "74", "60", "64", "67"]);
+  });
+
+  it("follow a key change at a bar when the song plays", () => {
+    const p = produce(loop(), (d) => {
+      addTrack(d, { isDrum: false, id: "t" });
+      d.clips.push({ id: "clip", trackId: "t", patternId: "pat", startTick: 0, lengthTicks: 4 * BAR, offsetTicks: 0 });
+      d.key = IN_C;
+      setKeyAt(d, 2 * BAR, { root: 2, scale: "major" });
+    });
+    const roots = compileProject(p)
+      .tracks.flatMap((t) => t.notes)
+      .filter((n) => n.tick % BAR === 0)
+      .reduce((m, n) => m.set(n.tick, Math.min(m.get(n.tick) ?? 127, n.pitch)), new Map<number, number>());
+    // C F, then (in D) D G.
+    expect([...roots.values()]).toEqual([60, 65, 62, 67]);
+    expect(chordPartNotes(p.patterns.pat, loopKeyAt(p, 2 * BAR))[0].pitch).toBe(62);
   });
 });

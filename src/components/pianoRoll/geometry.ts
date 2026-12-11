@@ -51,7 +51,7 @@ export function otherTrackNotes(project: Project, clipId: string, spanTicks: num
       if (c.trackId !== t.id || c.startTick >= passStart + spanTicks || c.startTick + c.lengthTicks <= passStart) continue;
       const pat = project.patterns[c.patternId];
       if (!pat) continue;
-      for (const n of clipNotes(c, pat)) {
+      for (const n of clipNotes(c, pat, project)) {
         const rel = n.tick - passStart;
         if (rel + n.duration <= 0 || rel >= spanTicks) continue;
         out.push({ startTick: rel, durationTicks: n.duration, pitch: n.pitch, color: t.color });

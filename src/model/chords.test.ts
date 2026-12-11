@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { arpeggio, arpSequence, blockChord, chordName, chordPitches, diatonicChords } from "./chords";
+import { arpeggio, arpSequence, blockChord, chordName, chordPitches, degreeLabel, diatonicChords, resolveDegree, toDegreeChord } from "./chords";
 
 describe("chords", () => {
   it("builds chords and inversions", () => {
@@ -43,5 +43,33 @@ describe("chords", () => {
     expect(arp[7]).toEqual({ pitch: 64, startTick: 1680, durationTicks: 120, velocity: 100 });
     // Triplets fill the length exactly.
     expect(arpeggio([60], 160, 960, 100)).toHaveLength(6);
+  });
+});
+
+describe("degree chords", () => {
+  const C = { root: 0, scale: "major" };
+  const Am = { root: 9, scale: "minor" };
+  const chord = (degree: number, shift = 0, quality: string | null = null, seventh = false) => ({ degree, shift, quality, seventh });
+
+  it("read as Roman numerals and resolve in the key", () => {
+    expect(degreeLabel(C, chord(5))).toBe("vi");
+    expect(resolveDegree(C, chord(5))).toEqual({ root: 9, typeId: "min" });
+    expect(resolveDegree(Am, chord(5))).toEqual({ root: 5, typeId: "maj" });
+    expect(degreeLabel(C, chord(4, 0, null, true))).toBe("V7");
+    expect(degreeLabel(C, chord(6, -1))).toBe("♭VII");
+    expect(resolveDegree(C, chord(6, -1))).toEqual({ root: 10, typeId: "maj" });
+    expect(degreeLabel(C, chord(1, 0, "maj"))).toBe("II");
+  });
+
+  it("read pentatonic and missing keys as major or minor", () => {
+    expect(resolveDegree({ root: 9, scale: "minorPentatonic" }, chord(0))).toEqual({ root: 9, typeId: "min" });
+    expect(resolveDegree(null, chord(3))).toEqual({ root: 5, typeId: "maj" });
+  });
+
+  it("come from chords given by their notes", () => {
+    expect(toDegreeChord(C, 9, "min")).toEqual(chord(5));
+    expect(toDegreeChord(C, 7, "7")).toEqual(chord(4, 0, null, true));
+    expect(toDegreeChord(C, 10, "maj")).toEqual(chord(6, -1));
+    expect(toDegreeChord(C, 2, "maj")).toEqual(chord(1, 0, "maj"));
   });
 });

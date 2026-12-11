@@ -6,9 +6,26 @@
 // With no hits set, each chord is held for its whole length. With hits, each
 // hit plays the chord under it (all its notes, or the next arpeggio note)
 // until the next hit or the chord's end.
+//
+// Chords are scale degrees (I, IV, vi…): each takes its notes from the key
+// where it plays, so a loop follows the song's key changes.
 
-import { arpSequence, chordPitches } from "./chords";
+import { arpSequence, chordPitches, resolveDegree } from "./chords";
+import { keyAt, type SongKeys } from "./keys";
+import type { Key } from "./scales";
 import type { ChordPart, ChordRhythm, Note, Pattern, Project } from "./types";
+
+/** The key at a tick of the loop. */
+export type LoopKey = (patternTick: number) => Key | null;
+
+/** Keys for a pass of the loop that starts `songTick` into the song. */
+export const loopKeyAt = (p: SongKeys, songTick: number): LoopKey => (t) => keyAt(p, songTick + t);
+
+/** A chord part's pitches where it plays. */
+export function chordPartPitches(c: ChordPart, key: Key | null): number[] {
+  const { root, typeId } = resolveDegree(key, c);
+  return chordPitches(root, typeId, c.octave, c.inversion);
+}
 
 export const DEFAULT_RHYTHM: ChordRhythm = { hits: [], style: "block", arpPattern: "up", arpRange: 1 };
 
@@ -18,7 +35,7 @@ const REARTICULATE = 12;
 const rhythmOf = (p: Pattern): ChordRhythm => p.chordRhythm ?? DEFAULT_RHYTHM;
 
 /** The chord part's notes (ids `chord:…`), within the loop. */
-export function chordPartNotes(p: Pattern): Note[] {
+export function chordPartNotes(p: Pattern, keyFor: LoopKey): Note[] {
   const parts = [...(p.chords ?? [])].filter((c) => c.startTick < p.lengthTicks).sort((a, b) => a.startTick - b.startTick);
   if (!parts.length) return [];
   const r = rhythmOf(p);
@@ -28,7 +45,7 @@ export function chordPartNotes(p: Pattern): Note[] {
 
   if (!r.hits.length) {
     for (const c of parts) {
-      const pitches = chordPitches(c.root, c.typeId, c.octave, c.inversion);
+      const pitches = chordPartPitches(c, keyFor(c.startTick));
       for (const pitch of pitches) out.push({ id: `chord:${c.id}:${pitch}`, pitch, startTick: c.startTick, durationTicks: end(c) - c.startTick, velocity: 100 });
     }
     return out;
@@ -42,7 +59,7 @@ export function chordPartNotes(p: Pattern): Note[] {
     const next = hits[i + 1]?.tick ?? Infinity;
     const until = Math.min(end(c), next);
     const dur = Math.max(10, until - h.tick - (until === next ? REARTICULATE : 0));
-    const pitches = chordPitches(c.root, c.typeId, c.octave, c.inversion);
+    const pitches = chordPartPitches(c, keyFor(c.startTick));
     if (r.style === "arp") {
       const seq = arpSequence(pitches, r.arpPattern, r.arpRange);
       const k = counts.get(c.id) ?? 0;
@@ -57,8 +74,8 @@ export function chordPartNotes(p: Pattern): Note[] {
 }
 
 /** Everything a loop plays: its own notes and its chord part's. */
-export function patternNotes(p: Pattern): Note[] {
-  return p.chords?.length ? [...p.notes, ...chordPartNotes(p)] : p.notes;
+export function patternNotes(p: Pattern, keyFor: LoopKey): Note[] {
+  return p.chords?.length ? [...p.notes, ...chordPartNotes(p, keyFor)] : p.notes;
 }
 
 // ── Edits (immer drafts) ───────────────────────────────────────────────────
@@ -137,11 +154,11 @@ export function setHit(p: Project, patternId: string, tick: number, velocity: nu
   pt.chordRhythm = { ...r, hits: hits.sort((a, b) => a.tick - b.tick) };
 }
 
-/** Write the chord part out as ordinary notes, and remove it. */
-export function chordPartToNotes(p: Project, patternId: string, ids: string[]) {
+/** Write the chord part out as ordinary notes (in the keys `keyFor` gives), and remove it. */
+export function chordPartToNotes(p: Project, patternId: string, ids: string[], keyFor: LoopKey) {
   const pt = pat(p, patternId);
   if (!pt?.chords?.length) return;
-  const made = chordPartNotes(pt);
+  const made = chordPartNotes(pt, keyFor);
   pt.notes.push(...made.map((n, i) => ({ ...n, id: ids[i] ?? `${n.id}~${i}` })));
   pt.chords = [];
   pt.chordRhythm = undefined;
