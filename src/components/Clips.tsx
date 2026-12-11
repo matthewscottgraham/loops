@@ -14,6 +14,7 @@ import { useProject } from "../state/project";
 import { openRoll, useRoll } from "../state/roll";
 import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../state/view";
+import { holdTouchScroll } from "../touch";
 import { LinkIcon } from "./Icons";
 import { LOOP_DRAG_TYPE, loopDrag } from "./LoopsPanel";
 import { InlineEdit } from "./InlineEdit";
@@ -90,19 +91,36 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
       return;
     }
     let ids = useView.getState().selectedClipIds.filter((x) => p.clips.some((c) => c.id === x));
-    if (!ids.includes(id)) {
+    const wasSelected = ids.includes(id);
+    // Touch: a swipe scrolls the view (styles.css lets it), so a clip that
+    // wasn't selected is only selected by a tap (the system cancels the
+    // touch if it scrolls instead). Selected clips drag.
+    if (e.pointerType === "touch" && !wasSelected) {
+      const lane = e.currentTarget as HTMLElement;
+      const end = (ev: PointerEvent) => {
+        lane.removeEventListener("pointerup", end);
+        lane.removeEventListener("pointercancel", end);
+        if (ev.type === "pointerup") selectClips([id]);
+      };
+      lane.addEventListener("pointerup", end);
+      lane.addEventListener("pointercancel", end);
+      return;
+    }
+    if (!wasSelected) {
       ids = [id];
       selectClips(ids);
     }
 
     const target = e.target as HTMLElement;
     const edge = target.classList.contains("edge-start") ? "start" : target.classList.contains("edge-end") ? "end" : null;
-    const rowH = (clipEl.closest(".track-row") as HTMLElement).offsetHeight;
     const startX = e.clientX;
     const startY = e.clientY;
     let moved = false;
     const lane = e.currentTarget as HTMLElement;
     lane.setPointerCapture(e.pointerId);
+    // The lane scrolls with a finger; not while this clip is being dragged.
+    const touch = e.pointerType === "touch";
+    if (touch) holdTouchScroll(true);
 
     const move = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
@@ -115,16 +133,19 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
         updateDrag({ kind: "resize", id, edge, tick: snapTick(p.ppq, p.meterMap, from + dx / k, mode) });
       } else {
         const start = snapTick(p.ppq, p.meterMap, clip.startTick + dx / k, mode);
-        updateDrag({ kind: "move", ids, dTick: start - clip.startTick, dTrack: Math.round(dy / rowH), copy: ev.altKey });
+        // Clips stay on their own track: a loop belongs to its instrument.
+        updateDrag({ kind: "move", ids, dTick: start - clip.startTick, dTrack: 0, copy: ev.altKey });
       }
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       lane.removeEventListener("pointermove", move);
       lane.removeEventListener("pointerup", up);
       lane.removeEventListener("pointercancel", up);
+      if (touch) holdTouchScroll(false);
       const d = dragRef.current;
       updateDrag(null);
-      if (!moved || !d) return;
+      // Cancelled (the system took the touch, or a long press opened the menu): change nothing.
+      if (!moved || !d || ev.type === "pointercancel") return;
       const edit = useProject.getState().edit;
       if (d.kind === "resize") {
         const mode = useView.getState().snap;
@@ -145,6 +166,18 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
 
   const onEmptyPointerDown = (e: React.PointerEvent, trackId: string) => {
     selectTrack(trackId);
+    // Touch: dragging on an empty lane scrolls the view; a tap clears the selection.
+    if (e.pointerType === "touch") {
+      const lane = e.currentTarget as HTMLElement;
+      const end = (ev: PointerEvent) => {
+        lane.removeEventListener("pointerup", end);
+        lane.removeEventListener("pointercancel", end);
+        if (ev.type === "pointerup") selectClips([]);
+      };
+      lane.addEventListener("pointerup", end);
+      lane.addEventListener("pointercancel", end);
+      return;
+    }
     const additive = e.shiftKey;
     const initial = additive ? useView.getState().selectedClipIds : [];
     if (!additive) selectClips([]);

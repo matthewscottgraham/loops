@@ -581,6 +581,10 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
    One finger edits on these surfaces instead of scrolling the page; two
    fingers pan and pinch (touch.ts). Headers and panels still scroll. */
 .lane, .roll-scroll, .roll-ruler, .roll-keys, .roll-vel, .roll-resize, .step { touch-action: none; }
+/* Clip lanes scroll with one finger like any list; a clip already selected
+   (tap first) takes the touch so it can be dragged (Clips.tsx). */
+.lane.clip-lane { touch-action: pan-x pan-y; }
+.lane.clip-lane .clip.selected { touch-action: none; }
 
 /* ── Compact layout ──
    Short or narrow windows, e.g. a phone in landscape (~380px tall).

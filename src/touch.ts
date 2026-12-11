@@ -230,6 +230,16 @@ function onNativeDblClick(e: MouseEvent) {
   }
 }
 
+let scrollHeld = false;
+
+/**
+ * Stop one-finger scrolling while an editor drags something under the finger
+ * (where touch-action lets the area scroll). Call with false when it ends.
+ */
+export function holdTouchScroll(on: boolean) {
+  scrollHeld = on;
+}
+
 /** Install once at start-up. Does nothing until a finger touches the screen. */
 export function initTouch() {
   const w = window as unknown as { __loopsTouch?: boolean };
@@ -244,5 +254,5 @@ export function initTouch() {
   window.addEventListener("dblclick", onNativeDblClick, opts);
   // Some editors don't capture the pointer, so a finger leaving them stops
   // their moves; `touchmove` must not scroll the page under the gesture.
-  window.addEventListener("touchmove", (e) => gesture && e.preventDefault(), opts);
+  window.addEventListener("touchmove", (e) => (gesture || scrollHeld) && e.preventDefault(), opts);
 }
