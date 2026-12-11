@@ -72,6 +72,11 @@ export const CloseIcon = (p: P) => (
     <path d="M4 4l8 8M12 4l-8 8" />
   </Icon>
 );
+export const PlusIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M8 3v10M3 8h10" />
+  </Icon>
+);
 export const PencilIcon = (p: P) => (
   <Icon {...p}>
     <path d="M10.5 2.5l3 3-8 8H2.5v-3z" />

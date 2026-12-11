@@ -8,12 +8,12 @@ import { clipEdits } from "../state/clipEdits";
 import { useProject } from "../state/project";
 import { openRoll, useRoll } from "../state/roll";
 import { selectClips, selectTrack, useView } from "../state/view";
-import { coarsePointer } from "../compact";
 import { Menu, Popover } from "./Popover";
 import { TrackHeader } from "./TrackHeader";
 import { AddTrackRow } from "./clips/AddTrackRow";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
+import { NewLoopButton } from "./clips/NewLoopButton";
 import { previewClips, snapAtOrBefore } from "./clips/previewClips";
 import { useLaneGestures } from "./clips/useLaneGestures";
 import { useLoopDrop } from "./clips/useLoopDrop";
@@ -89,7 +89,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
             title="Double-click to add a loop. Drag to select."
           >
             {drop?.trackId === t.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: t.color }} />}
-            {i === 0 && project.clips.length === 0 && <span className="empty-hint">{coarsePointer ? "Double-tap to add a loop, or press and hold for more" : "Double-click to add a loop, or right-click for more"}</span>}
+            {!project.clips.some((c) => c.trackId === t.id) && !drop && <NewLoopButton trackId={t.id} k={k} hint={i === 0 && project.clips.length === 0} />}
             {display
               .filter((c) => c.trackId === t.id)
               .map((c) => {
