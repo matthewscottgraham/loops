@@ -162,6 +162,8 @@ export interface Project {
 export interface ProjectView {
   /** Automation lanes shown under each track, by track id, in order. */
   lanes?: Record<Id, AutoParam[]>;
+  /** Whether moving, copying and pasting clips takes the automation under them (missing: yes). */
+  automationFollows?: boolean;
 }
 
 let counter = 0;

@@ -29,6 +29,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["Click · drag · double-click", "Automation: add a point · box-select (⇧ adds) · delete a point"],
       ["Drag points · ⇧-click", "Automation: move the selection (⇧ fine, ⌘ no snap) · add or remove a point"],
       ["Drag a segment's middle", "Automation: bend it into a curve (or ⌥-drag the segment); double-click to straighten"],
+      ["Follow button (beside Snap)", "Automation moves, copies and pastes with clips · or stays put"],
       ["⌘E", "Extract loop from the loop region"],
       ["E or double-click", "Open the clip in the Loop view (E again: back to the sequence)"],
       ["⌘C ⌘X ⌘V", "Copy, cut, paste at the playhead"],

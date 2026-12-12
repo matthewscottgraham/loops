@@ -55,6 +55,13 @@ const pointsOf = (ref: LaneRef) => {
   return t ? lanePoints(t, ref.param) : [];
 };
 
+/** Whether clip moves, copies and pastes take the automation under them (saved with the project, not an undo step). */
+export const setAutomationFollows = (on: boolean) =>
+  useProject.getState().setView((v) => {
+    if (on) delete v.automationFollows;
+    else v.automationFollows = false;
+  });
+
 const shownLanes = () => project().view?.lanes ?? {};
 const setLanes = (trackId: string, lanes: AutoParam[]) =>
   useProject.getState().setView((v) => {

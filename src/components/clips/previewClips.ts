@@ -1,6 +1,7 @@
 // Pure helpers for the track lanes: the clip drag preview, and snapping.
 
-import { clampMove } from "../../model/clips";
+import { mergeSpans, type Span } from "../../model/automation";
+import { automationFollows, clampMove } from "../../model/clips";
 import { gridTicks, snapTick, type SnapMode } from "../../model/time";
 import type { Clip, Project } from "../../model/types";
 
@@ -41,4 +42,20 @@ export function previewClips(p: Project, drag: Drag | null): DisplayClip[] {
 export function snapAtOrBefore(p: Project, raw: number, mode: SnapMode): number {
   if (mode === "off") return Math.round(raw);
   return snapTick(p.ppq, p.meterMap, raw - gridTicks(p.ppq, p.meterMap, raw, mode) / 2, mode);
+}
+
+/** Spans of automation a clip drag will carry, by track: where they come from and where they land. */
+export type Carry = { from: Span[]; to: Span[] };
+
+/** For a move or copy drag with "automation follows clips" on: the spans each track's lanes will carry. */
+export function carriedSpans(p: Project, drag: Drag | null): Map<string, Carry> {
+  const out = new Map<string, Carry>();
+  if (drag?.kind !== "move" || !automationFollows(p)) return out;
+  const d = clampMove(p, drag.ids, drag.dTick, drag.dTrack);
+  if (d.deltaTick === 0) return out;
+  for (const t of p.tracks) {
+    const from = mergeSpans(p.clips.filter((c) => c.trackId === t.id && drag.ids.includes(c.id)).map((c) => ({ start: c.startTick, end: c.startTick + c.lengthTicks })));
+    if (from.length) out.set(t.id, { from, to: from.map((s) => ({ start: s.start + d.deltaTick, end: s.end + d.deltaTick })) });
+  }
+  return out;
 }

@@ -22,6 +22,7 @@ import { useCompact } from "../../compact";
 import { claimPress, holdTouchScroll, HOLD_MS } from "../../touch";
 import { MoreIcon } from "../Icons";
 import { Menu, Popover, type MenuItem } from "../Popover";
+import type { Carry } from "../clips/previewClips";
 
 const PAD = 6;
 const DRAG_THRESHOLD = 4;
@@ -44,7 +45,7 @@ function track(el: HTMLElement, e: React.PointerEvent, move: (ev: PointerEvent) 
   el.addEventListener("pointercancel", done);
 }
 
-export function AutomationLane({ track: trk, param, slot, lanes, k, width }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number }) {
+export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number; carry?: Carry }) {
   const compact = useCompact();
   const h = compact ? 40 : 48;
   const info = AUTO_PARAMS[param];
@@ -316,6 +317,13 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width }: { t
         }
       >
         <svg className="auto-svg" width={width} height={h} style={{ color: trk.color }}>
+          {/* A clip drag in progress: the automation it will take along, and where it will land. */}
+          {carry && points.some((p) => carry.from.some((s) => p.tick >= s.start && p.tick < s.end)) && (
+            <>
+              {carry.from.map((s) => <rect key={`f${s.start}`} x={s.start * k} y={0} width={(s.end - s.start) * k} height={h} className="auto-carry-from" />)}
+              {carry.to.map((s) => <rect key={`t${s.start}`} x={s.start * k} y={0} width={(s.end - s.start) * k} height={h} className="auto-carry-to" />)}
+            </>
+          )}
           {points.length ? <path d={d} className="auto-line" /> : <line x1={0} x2={width} y1={y(rest)} y2={y(rest)} className="auto-rest" />}
           {handles.map((i) => {
             const hp = handleAt(i);

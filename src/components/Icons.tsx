@@ -94,6 +94,13 @@ export const LinkIcon = (p: P) => (
     <path d="M7.5 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M8.5 11.5l-1 1A2.5 2.5 0 0 1 4 9l1-1" />
   </Icon>
 );
+/** A clip with an automation line under it: "automation follows clips". */
+export const FollowIcon = (p: P) => (
+  <Icon {...p}>
+    <rect x="3" y="2.5" width="10" height="5" rx="1" />
+    <path d="M2 13.5c2 0 2.5-3 4.5-3s2.5 2 4.5 2 2-1.5 3-1.5" />
+  </Icon>
+);
 export const CaretIcon = (p: P) => (
   <Icon size={10} {...p}>
     <path d="M4 6l4 4 4-4" strokeWidth={1.8} />

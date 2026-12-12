@@ -3,10 +3,50 @@
 // Clips on a track never overlap: whenever clips are placed, whatever they
 // land on is trimmed, split or removed ("overwrite", as in most DAWs).
 
+import { clearSpan, laySpan, liftSpan, mergeSpans, type LiftedSpan } from "./automation";
 import { clipNotes } from "./compile";
-import { MAX_TRANSPOSE, newId, type Clip, type Pattern, type Project } from "./types";
+import { MAX_TRANSPOSE, newId, type AutoParam, type Clip, type Pattern, type Project } from "./types";
 
 const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
+
+/** Whether clip moves, copies and pastes take the automation under them. */
+export const automationFollows = (p: Project) => p.view?.automationFollows !== false;
+
+/** Automation lifted from under some clips, by track, with each span's start. */
+type LiftedAutomation = { trackId: string; start: number; lifted: LiftedSpan }[];
+
+/** Lift the automation under `clips` (touching clips on a track make one span). */
+function liftUnder(p: Project, clips: Clip[]): LiftedAutomation {
+  const out: LiftedAutomation = [];
+  for (const t of p.tracks) {
+    const spans = mergeSpans(clips.filter((c) => c.trackId === t.id).map((c) => ({ start: c.startTick, end: clipEnd(c) })));
+    for (const s of spans) {
+      const lifted = liftSpan(t, s);
+      if (lifted) out.push({ trackId: t.id, start: s.start, lifted });
+    }
+  }
+  return out;
+}
+
+/**
+ * Carry the automation under `clips` (as they were) by `dTick` and
+ * `dTrack`; `keep` leaves the source as it is (a copy). Everything is lifted
+ * before anything is laid down, so a move onto its own old place works.
+ */
+function carryAutomation(p: Project, clips: Clip[], dTick: number, dTrack: number, keep: boolean) {
+  if (!automationFollows(p)) return;
+  const lifted = liftUnder(p, clips);
+  if (!keep) {
+    for (const l of lifted) {
+      const t = p.tracks.find((x) => x.id === l.trackId);
+      if (t) clearSpan(t, { start: l.start, end: l.start + l.lifted.length }, Object.keys(l.lifted.lanes) as AutoParam[]);
+    }
+  }
+  for (const l of lifted) {
+    const t = p.tracks.find((x) => x.id === shiftTrack(p, l.trackId, dTrack));
+    if (t) laySpan(t, l.lifted, l.start + dTick);
+  }
+}
 
 const mod = (a: number, n: number) => (n > 0 ? ((a % n) + n) % n : 0);
 
@@ -137,6 +177,7 @@ export function clampMove(p: Project, ids: string[], deltaTick: number, deltaTra
 export function moveClips(p: Project, ids: string[], deltaTick: number, deltaTrack: number) {
   const d = clampMove(p, ids, deltaTick, deltaTrack);
   if (d.deltaTick === 0 && d.deltaTrack === 0) return;
+  carryAutomation(p, p.clips.filter((c) => ids.includes(c.id)).map((c) => ({ ...c })), d.deltaTick, d.deltaTrack, false);
   for (const c of p.clips) {
     if (!ids.includes(c.id)) continue;
     c.startTick += d.deltaTick;
@@ -148,6 +189,7 @@ export function moveClips(p: Project, ids: string[], deltaTick: number, deltaTra
 /** Linked copies of `ids`, offset by the deltas. Returns the new clip ids. */
 export function copyClips(p: Project, ids: string[], deltaTick: number, deltaTrack: number, newIds?: string[]): string[] {
   const d = clampMove(p, ids, deltaTick, deltaTrack);
+  carryAutomation(p, p.clips.filter((c) => ids.includes(c.id)).map((c) => ({ ...c })), d.deltaTick, d.deltaTrack, true);
   const created: string[] = [];
   p.clips
     .filter((c) => ids.includes(c.id))
@@ -236,6 +278,8 @@ export interface ClipboardData {
   clips: { clip: Clip; trackOffset: number; tickOffset: number }[];
   /** Pattern snapshots, used if the original loop was deleted meanwhile. */
   patterns: Record<string, Pattern>;
+  /** The automation under the clips, by the same track and tick offsets. */
+  automation?: { trackOffset: number; tickOffset: number; lifted: LiftedSpan }[];
 }
 
 export function copyToClipboard(p: Project, ids: string[]): ClipboardData | null {
@@ -247,6 +291,11 @@ export function copyToClipboard(p: Project, ids: string[]): ClipboardData | null
   return {
     clips: sel.map((c) => ({ clip: structuredClone(c), trackOffset: idx(c) - topTrack, tickOffset: c.startTick - start })),
     patterns: Object.fromEntries(sel.map((c) => [c.patternId, structuredClone(p.patterns[c.patternId])])),
+    automation: liftUnder(p, sel).map((l) => ({
+      trackOffset: p.tracks.findIndex((t) => t.id === l.trackId) - topTrack,
+      tickOffset: l.start - start,
+      lifted: structuredClone(l.lifted),
+    })),
   };
 }
 
@@ -262,6 +311,12 @@ export function pasteClipboard(p: Project, data: ClipboardData, trackId: string,
     p.clips.push({ ...clip, id, trackId: track.id, startTick: Math.max(0, Math.round(tick + tickOffset)) });
     created.push(id);
   });
+  if (automationFollows(p)) {
+    for (const a of data.automation ?? []) {
+      const track = p.tracks[Math.min(p.tracks.length - 1, base + a.trackOffset)];
+      if (track) laySpan(track, a.lifted, Math.max(0, Math.round(tick + a.tickOffset)));
+    }
+  }
   resolveOverlaps(p, created);
   return created;
 }

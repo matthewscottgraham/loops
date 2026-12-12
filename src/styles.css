@@ -364,6 +364,9 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 /* The middle of a segment: drag to bend it; filled once it's bent. */
 .auto-handle { fill: var(--bg); stroke: currentColor; stroke-width: 1.25; stroke-dasharray: 2 1.5; pointer-events: none; }
 .auto-handle.bent { fill: currentColor; stroke-dasharray: none; }
+/* A clip drag carrying automation: where it comes from, and where it lands. */
+.auto-carry-from { fill: rgba(255, 255, 255, 0.04); pointer-events: none; }
+.auto-carry-to { fill: color-mix(in srgb, currentColor 18%, transparent); stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
 .auto-box { fill: rgba(255, 255, 255, 0.08); stroke: rgba(255, 255, 255, 0.6); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
 .auto-readout { position: absolute; z-index: 4; pointer-events: none; padding: 2px 6px; border-radius: 4px; background: var(--panel-3); border: 1px solid var(--line); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fx-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; width: 230px; }
@@ -496,6 +499,8 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 /* ── Clip editing ── */
 .row-header.zoom .snap { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted); font-size: 11px; }
 .row-header.zoom select { font-size: 11px; }
+.follow-toggle { width: 26px; height: 22px; padding: 0; margin-left: 4px; display: grid; place-items: center; }
+.follow-toggle.active, .follow-toggle.active:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 .clip-lane { cursor: default; }
 .clip { cursor: grab; }
 .clip.selected { box-shadow: 0 0 0 1.5px #fff; z-index: 2; }
@@ -748,6 +753,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .ms { width: 28px; height: 26px; }
   .ms.fx { width: 30px; }
   .auto-param, .auto-more { height: 32px; }
+  .follow-toggle { width: 34px; height: 28px; }
   /* Three lines in an 84px row: name, instrument, M/S/FX + volume. */
   .track-row { height: 84px; }
   .track-header { gap: 2px; padding-top: 3px; padding-bottom: 3px; }

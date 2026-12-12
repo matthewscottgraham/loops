@@ -5,7 +5,7 @@ import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { normalizePoints, paramsFor } from "../model/automation";
-import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
+import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
 
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
@@ -212,17 +212,23 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   };
 }
 
-/** Which automation lanes each track shows: known tracks and parameters only, once each. */
+/** How the project was left on screen: the lanes each track shows (known tracks and parameters only, once each), and the follow toggle. */
 function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
-  const raw = isObj(v) && isObj(v.lanes) ? v.lanes : null;
-  if (!raw) return {};
-  const lanes: Record<string, AutoParam[]> = {};
-  for (const t of tracks) {
-    const shown = arr(raw[t.id]).filter((p): p is AutoParam => typeof p === "string" && paramsFor(t).includes(p as AutoParam));
-    const unique = [...new Set(shown)];
-    if (unique.length) lanes[t.id] = unique;
+  if (!isObj(v)) return {};
+  const view: ProjectView = {};
+  const raw = isObj(v.lanes) ? v.lanes : null;
+  if (raw) {
+    const lanes: Record<string, AutoParam[]> = {};
+    for (const t of tracks) {
+      const shown = arr(raw[t.id]).filter((p): p is AutoParam => typeof p === "string" && paramsFor(t).includes(p as AutoParam));
+      const unique = [...new Set(shown)];
+      if (unique.length) lanes[t.id] = unique;
+    }
+    if (Object.keys(lanes).length) view.lanes = lanes;
   }
-  return Object.keys(lanes).length ? { view: { lanes } } : {};
+  // Only "off" is worth keeping: on is the default.
+  if (v.automationFollows === false) view.automationFollows = false;
+  return Object.keys(view).length ? { view } : {};
 }
 
 /** A fresh, empty project. */

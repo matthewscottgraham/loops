@@ -383,3 +383,76 @@ export function drumVelocity(t: Track, tick: number, velocity: number): number {
   if (!pts.length) return velocity;
   return Math.max(1, Math.min(127, Math.round(velocity * valueAt(pts, tick))));
 }
+
+// ── Automation under clips ───────────────────────────────────────────────
+
+/** A stretch of the song, [start, end). */
+export interface Span {
+  start: number;
+  end: number;
+}
+
+/** The automation lifted out of a span: per lane, points with ticks from the span's start. */
+export interface LiftedSpan {
+  length: number;
+  lanes: Partial<Record<AutoParam, AutoPoint[]>>;
+}
+
+/** Spans sorted, with any that overlap or touch joined into one. */
+export function mergeSpans(spans: Span[]): Span[] {
+  const out: Span[] = [];
+  for (const s of [...spans].filter((x) => x.end > x.start).sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1];
+    if (last && s.start <= last.end) last.end = Math.max(last.end, s.end);
+    else out.push({ ...s });
+  }
+  return out;
+}
+
+/**
+ * The automation in `span` of each lane that has a point inside it, pinned
+ * at the span's edges so it plays exactly as it did there. Lanes that only
+ * pass through the span stay behind. Null when nothing is lifted.
+ */
+export function liftSpan(t: Track, span: Span): LiftedSpan | null {
+  const lanes: LiftedSpan["lanes"] = {};
+  for (const param of PARAM_ORDER) {
+    const pts = lanePoints(t, param);
+    if (!pts.some((p) => p.tick >= span.start && p.tick < span.end)) continue;
+    const inside = withPins(pts, [span.start, span.end - 1]).filter((p) => p.tick >= span.start && p.tick < span.end);
+    lanes[param] = inside.map((p) => ({ ...p, tick: p.tick - span.start }));
+  }
+  return Object.keys(lanes).length ? { length: span.end - span.start, lanes } : null;
+}
+
+/**
+ * Take out the points in `span` of the lanes `lifted` came from: the values
+ * just outside are pinned, so the line ramps across as if they were deleted.
+ */
+export function clearSpan(t: Track, span: Span, params: AutoParam[]) {
+  for (const param of params) {
+    const pts = lanePoints(t, param);
+    if (!pts.length) continue;
+    setLane(t, param, withPins(pts, [span.start - 1, span.end]).filter((p) => p.tick < span.start || p.tick >= span.end));
+  }
+}
+
+/**
+ * Lay lifted automation down at `at` on `t`, in the lanes the track has (a
+ * drum track takes volume only). It replaces the points in its span, and
+ * the values just outside are pinned, so the line before and after plays as
+ * it did; an empty lane is pinned at its resting value.
+ */
+export function laySpan(t: Track, lifted: LiftedSpan, at: number) {
+  const start = Math.max(0, Math.round(at));
+  const end = start + lifted.length;
+  for (const param of paramsFor(t)) {
+    const add = lifted.lanes[param];
+    if (!add?.length) continue;
+    const pts = lanePoints(t, param);
+    const around = pts.length
+      ? withPins(pts, [start - 1, end]).filter((p) => p.tick < start || p.tick >= end)
+      : [...(start > 0 ? [{ tick: start - 1, value: AUTO_PARAMS[param].rest(t) }] : []), { tick: end, value: AUTO_PARAMS[param].rest(t) }];
+    setLane(t, param, [...around, ...add.map((p) => ({ ...p, tick: p.tick + start }))]);
+  }
+}

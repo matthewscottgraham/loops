@@ -17,7 +17,7 @@ import { AddTrackRow } from "./clips/AddTrackRow";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
 import { NewLoopButton } from "./clips/NewLoopButton";
-import { previewClips, snapAtOrBefore } from "./clips/previewClips";
+import { carriedSpans, previewClips, snapAtOrBefore } from "./clips/previewClips";
 import { useLaneGestures } from "./clips/useLaneGestures";
 import { useLoopDrop } from "./clips/useLoopDrop";
 
@@ -39,6 +39,7 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
   const drop = useLoopDrop(containerRef, k);
 
   const display = useMemo(() => previewClips(project, drag), [project, drag]);
+  const carried = useMemo(() => carriedSpans(project, drag), [project, drag]);
   const linkCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const c of project.clips) m.set(c.patternId, (m.get(c.patternId) ?? 0) + 1);
@@ -132,7 +133,7 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
               })}
           </div>
         </div>
-        {openLanes(project, t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} />)}
+        {openLanes(project, t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} carry={carried.get(t.id)} />)}
         </Fragment>
       ))}
       <AddTrackRow />

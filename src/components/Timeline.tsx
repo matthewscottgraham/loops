@@ -5,7 +5,9 @@ import { useMemo, useRef } from "react";
 import { songEndTick } from "../model/compile";
 import { barLines, barToTick, tickToBar, type SnapMode } from "../model/time";
 import { useProject } from "../state/project";
+import { setAutomationFollows } from "../state/automation";
 import { setFocus, setSnap, setZoom, useView, zoomBy } from "../state/view";
+import { FollowIcon } from "./Icons";
 import { headerWidth, useCompact } from "../compact";
 import { TrackLanes } from "./Clips";
 import { LoopsPanel } from "./LoopsPanel";
@@ -53,6 +55,7 @@ export function Timeline() {
   };
 
   const loopsPanel = useView((s) => s.loopsPanel);
+  const follows = useProject((s) => s.project.view?.automationFollows !== false);
 
   return (
     <div className="timeline-area">
@@ -72,6 +75,15 @@ export function Timeline() {
                 <option value="off">Off</option>
               </select>
             </label>
+            <button
+              className={`ghost follow-toggle ${follows ? "active" : ""}`}
+              aria-pressed={follows}
+              aria-label="Automation follows clips"
+              title={follows ? "Automation follows clips: moving, copying or pasting a clip takes the automation under it. Click to leave automation in place." : "Automation stays put when clips move. Click to make it follow clips."}
+              onClick={() => setAutomationFollows(!follows)}
+            >
+              <FollowIcon />
+            </button>
           </div>
           <Ruler project={project} bars={bars} k={k} />
         </div>
