@@ -327,18 +327,33 @@ fn safe_area_insets(window: tauri::WebviewWindow) -> [f64; 4] {
     }
 }
 
+/// Quitting with unsaved changes: the UI asks first (it calls `exit_app`
+/// when that's settled). With no window there's no UI to ask, so quit; the
+/// crash-recovery copy keeps any unsaved changes for the next launch.
+/// Returns true if the UI was asked.
+fn ask_ui_to_quit(app: &tauri::AppHandle) -> bool {
+    let Some(window) = app.get_webview_window("main") else {
+        return false;
+    };
+    window.emit("menu", "close-requested").is_ok()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(files::Files::default())
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // Closing the window with unsaved changes: let the UI ask first.
-            if let WindowEvent::CloseRequested { api, .. } = event
-                && files::is_dirty(window.app_handle()) {
-                    api.prevent_close();
-                    let _ = window.emit("menu", "close-requested");
-                }
+            WindowEvent::CloseRequested { api, .. } if files::is_dirty(window.app_handle()) => {
+                api.prevent_close();
+                let _ = window.emit("menu", "close-requested");
+            }
+            // Loops is one window: once it's gone, quit rather than run on with
+            // nothing on screen and no way to quit (the UI handles Quit).
+            #[cfg(desktop)]
+            WindowEvent::Destroyed => window.app_handle().exit(0),
+            _ => {}
         })
         .setup(|app| {
             app.state::<files::Files>().set_app(app.handle().clone());
@@ -347,6 +362,9 @@ pub fn run() {
                 app.set_menu(build_menu(app.handle())?)?;
                 app.on_menu_event(|app, event| {
                     let id = event.id().as_ref();
+                    if id == "quit" && app.get_webview_window("main").is_none() {
+                        return app.exit(0);
+                    }
                     // Everything custom goes to the UI; predefined items (copy, hide…) handle themselves.
                     if !id.is_empty() {
                         let _ = app.emit("menu", id);
@@ -428,9 +446,8 @@ pub fn run() {
         .run(|app, event| match event {
             // Quitting from the Dock or at logout: same unsaved-changes check.
             RunEvent::ExitRequested { api, code, .. } => {
-                if code.is_none() && files::is_dirty(app) {
+                if code.is_none() && files::is_dirty(app) && ask_ui_to_quit(app) {
                     api.prevent_exit();
-                    let _ = app.emit("menu", "close-requested");
                 }
             }
             #[cfg(target_os = "macos")]
