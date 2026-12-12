@@ -8,21 +8,23 @@ import { barTicksFor, barToTick, meterAtBar, normalizeMeterMap, normalizeTempoMa
 import { PPQ, type MeterChange, type Note, type Project, type TempoChange } from "../model/types";
 
 export type { ImportResult };
-import { buildImportedProject, panFrom7bit, type ImportedTrack, type ImportResult } from "./importCommon";
+import { buildImportedProject, type ImportedTrack, type ImportResult } from "./importCommon";
+import { mixFromControls, type ControlEvent } from "./importAutomation";
 import { readMidi, type MidiEvent } from "./smf";
 
 
 const VALID_DENS = [1, 2, 4, 8, 16, 32];
+/** Controllers the importer reads: modulation, volume, pan, expression, reverb, chorus. */
+const MIXER_CCS = new Set([1, 7, 10, 11, 91, 93]);
+const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0]);
 
 interface Group {
   trackIndex: number;
   channel: number;
   name: string;
   program: number | null;
-  volume: number | null;
-  pan: number | null;
-  reverb: number | null;
-  chorus: number | null;
+  /** Controller changes (all of them; importAutomation decides what they become). */
+  controls: ControlEvent[];
   notes: Omit<Note, "id">[];
 }
 
@@ -50,7 +52,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
       const id = `${trackIndex}:${channel}`;
       let g = groups.get(id);
       if (!g) {
-        g = { trackIndex, channel, name: trackName, program: null, volume: null, pan: null, reverb: null, chorus: null, notes: [] };
+        g = { trackIndex, channel, name: trackName, program: null, controls: [], notes: [] };
         groups.set(id, g);
       }
       return g;
@@ -78,11 +80,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
           break;
         }
         case "controller": {
-          const g = group(e.channel);
-          if (e.controller === 7 && g.volume === null) g.volume = e.value / 127;
-          if (e.controller === 10 && g.pan === null) g.pan = panFrom7bit(e.value);
-          if (e.controller === 91 && g.reverb === null) g.reverb = e.value / 127;
-          if (e.controller === 93 && g.chorus === null) g.chorus = e.value / 127;
+          if (MIXER_CCS.has(e.controller)) group(e.channel).controls.push({ tick: t(e.tick), controller: e.controller, value: e.value });
           break;
         }
       }
@@ -97,6 +95,15 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
   });
 
   const used = [...groups.values()].filter((g) => g.notes.length > 0);
+  // Some files keep a channel's controllers (and program) on a track of their
+  // own: hand them to the tracks that play that channel.
+  for (const g of groups.values()) {
+    if (g.notes.length) continue;
+    for (const to of used.filter((u) => u.channel === g.channel)) {
+      to.controls.push(...g.controls);
+      if (to.program === null) to.program = g.program;
+    }
+  }
   // Name tracks split from one source track by channel.
   const perTrack = new Map<number, number>();
   for (const g of used) perTrack.set(g.trackIndex, (perTrack.get(g.trackIndex) ?? 0) + 1);
@@ -110,7 +117,10 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
     let trackName = g.name || (isDrum ? "Drums" : GM_PROGRAMS[g.program ?? 0]);
     if ((perTrack.get(g.trackIndex) ?? 0) > 1 && g.name) trackName = `${g.name} (ch ${g.channel + 1})`;
     if (!g.name && !isDrum && g.program === null) trackName = `Channel ${g.channel + 1}`;
-    return { name: trackName, isDrum, program: g.program ?? 0, volume: g.volume ?? 0.8, pan: g.pan ?? 0, reverb: g.reverb ?? undefined, chorus: g.chorus ?? undefined, notes: g.notes };
+    const { drumLosses, dropped, ...mix } = mixFromControls(g.controls, isDrum);
+    if (drumLosses.length) warnings.push(`${trackName}: drum tracks share one channel, so changing ${list(drumLosses)} can't be followed; the first value is used.`);
+    if (dropped.length) warnings.push(`${trackName}: ${list(dropped)} changed too often to keep as automation.`);
+    return { name: trackName, isDrum, program: g.program ?? 0, ...mix, notes: g.notes };
   });
   return buildImportedProject({ name, tempoMap, meterMap, key }, tracks, warnings);
 }

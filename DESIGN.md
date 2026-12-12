@@ -107,7 +107,7 @@ Clip    { id, trackId, patternId, startTick: number,
 
 ## 5. File formats
 
-**MIDI import:** type 0 and type 1 files. Type 0 is split by channel into tracks. Ticks are rescaled to PPQ 960. Tempo and meter meta events go into the maps. Program change sets `Track.program`. Channel 10 sets `isDrum`. Each track becomes one pattern plus one clip covering its full length.
+**MIDI import:** type 0 and type 1 files. Type 0 is split by channel into tracks. Ticks are rescaled to PPQ 960. Tempo and meter meta events go into the maps. Program change sets `Track.program`. Channel 10 sets `isDrum`. Each track becomes one pattern plus one clip covering its full length. Controllers (`importAutomation.ts`): CC10/91/93 that never change set pan and the sends, and ones that change become lanes, starting at the GM default before the first change; CC1 becomes a Vibrato lane. Track volume is the loudest CC7, and the Volume lane is CC7 relative to it times CC11 (a level that never changes folds into the volume). A value held longer than a 32nd note before a jump of more than one step becomes a held point; ramps are thinned (Ramer–Douglas–Peucker, within one controller step), so Loops' own MIDI exports come back with their lanes. Controllers on a track with no notes go to the tracks playing that channel. Drum tracks keep the Volume lane only and warn about other changes.
 
 **MIDI export:** type 1 file. Track 0 holds the conductor (tempo, time signatures, track names). Then one track per project track, with program, CC7/CC10 from the mixer and the flattened notes. Muted tracks are excluded, and solo is respected (matches what you hear).
 

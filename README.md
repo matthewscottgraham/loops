@@ -117,7 +117,7 @@ Files (File menu):
 | New / Open… / Save / Save As… | ⌘N / ⌘O / ⌘S / ⇧⌘S | Projects are `.loops` files (JSON); older `.17t` projects still open. Closing or quitting with unsaved changes asks first |
 | Open Recent | | The last 10 projects opened or saved |
 | Crash recovery | | While there are unsaved changes, a copy is kept in the app's data folder (a couple of seconds after each edit). If Loops quits unexpectedly, it offers the copy next time |
-| Import MIDI… | ⌘I | Opens as a new project: one track and one long clip per source track (split by channel). Drums on channel 10 become drum tracks |
+| Import MIDI… | ⌘I | Opens as a new project: one track and one long clip per source track (split by channel). Drums on channel 10 become drum tracks. Volume, pan, reverb, chorus and modulation that change during the song become automation lanes; ones that stay put set the track's sliders |
 | Import TuxGuitar… | ⇧⌘I | `.tg` files in TuxGuitar File Formats 0.9, 1.0 and 1.1. Notes, ties, tempo, time signatures, instruments, volume, pan, mute/solo. Effects (bends, slides…) are left out, and repeats appear once as written |
 | Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
 | Export Selected Loop as MIDI… | | One pass of the loop in the editor (or the selected clip), on its instrument, at the tempo where the clip starts, ending exactly at the loop's end. Also on a clip's right-click menu |
