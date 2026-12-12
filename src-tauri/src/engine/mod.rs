@@ -2,6 +2,7 @@
 //! sequencer. Control threads talk to it through a command channel; the
 //! audio callback reports position through atomics.
 
+pub mod master;
 pub mod metronome;
 pub mod model;
 pub mod render;
@@ -20,6 +21,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use serde::Serialize;
 
 use model::{CompiledSong, MixerModel, PlaybackModel, ResolvedMix};
+use master::MasterBus;
 use metronome::{Click, MetronomeSettings};
 use sequencer::{Beat, MidiSink, Sequencer};
 
@@ -348,6 +350,7 @@ fn open_stream(setup: StreamSetup) -> Result<(cpal::Stream, u32, String, String)
         left: vec![0.0; SUB_BLOCK],
         right: vec![0.0; SUB_BLOCK],
         click: Click::new(sample_rate as f32),
+        master: MasterBus::new(sample_rate as f32),
         metronome,
         click_left: vec![0.0; SUB_BLOCK],
         click_right: vec![0.0; SUB_BLOCK],
@@ -377,6 +380,8 @@ struct Renderer {
     left: Vec<f32>,
     right: Vec<f32>,
     click: Click,
+    /// Master volume, make-up gain and limiter: the same as exports use.
+    master: MasterBus,
     metronome: MetronomeSettings,
     click_left: Vec<f32>,
     click_right: Vec<f32>,
@@ -455,15 +460,15 @@ impl Renderer {
             self.audition.advance(frames, self.sample_rate, &mut sink);
             let (l, r) = (&mut self.left[..frames], &mut self.right[..frames]);
             self.synth.render(l, r);
+            // The level meter reads what comes out of the limiter.
+            peak = peak.max(self.master.process(l, r, gain));
             // The click, at its own volume and outside the level meter.
             let (cl, cr) = (&mut self.click_left[..frames], &mut self.click_right[..frames]);
             cl.fill(0.0);
             cr.fill(0.0);
             self.click.mix_into(cl, cr, self.metronome.volume);
             for (i, frame) in chunk.chunks_mut(channels).enumerate() {
-                let (ls, rs) = (l[i] * gain, r[i] * gain);
-                peak = peak.max(ls.abs()).max(rs.abs());
-                let (ls, rs) = (ls + cl[i], rs + cr[i]);
+                let (ls, rs) = (l[i] + cl[i], r[i] + cr[i]);
                 for (c, s) in frame.iter_mut().enumerate() {
                     let v = match c {
                         0 => ls,

@@ -119,7 +119,7 @@ Files (File menu):
 | Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
 | Export Selected Loop as MIDI… | | One pass of the loop in the editor (or the selected clip), on its instrument, at the tempo where the clip starts, ending exactly at the loop's end. Also on a clip's right-click menu |
 | Export Loop Region as MIDI… | | Just the bars in the loop region, starting at 0, with the tempo and time signature in force there |
-| Export Audio… | ⌥⌘E | The song as a WAV file (44.1 kHz, 16-bit stereo), rendered with the loaded SoundFont: what you hear, once through, with the reverb tail. Every export is scaled so its loudest peak is at −1 dBFS, so it plays at a full level elsewhere. Up to 15 minutes |
+| Export Audio… | ⌥⌘E | The song as a WAV file (44.1 kHz, 16-bit stereo), rendered with the loaded SoundFont: what you hear, once through, with the reverb tail. It plays at the level the app does: both go through the same master limiter, which keeps peaks under −1 dBFS. Up to 15 minutes |
 | Export Selected Loop as Audio… | | One pass of the loop as a WAV file that joins up when repeated (notes ringing past the end overlap the start, as when the app loops it). Also on a clip's right-click menu |
 | Export Loop Region as Audio… | | Just the bars in the loop region, with the reverb tail |
 | Extract loop | ⌘E | Mark bars with the loop strip, select clips (or a track), then ⌘E: that stretch becomes a loop of its own. Drag its edge to repeat it |

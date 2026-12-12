@@ -92,7 +92,7 @@ function Position() {
   );
 }
 
-/** Output level, −60 dBFS to 0 dBFS; turns red when clipping. */
+/** Output level after the master limiter, −60 dBFS to 0 dBFS. The limiter keeps it under −1 dBFS, so the red (clipping) should never show. */
 function LevelMeter() {
   const level = useTransport((s) => s.level);
   const db = level > 0 ? 20 * Math.log10(level) : -Infinity;

@@ -1,11 +1,14 @@
 //! Offline rendering: plays a song through a synth of its own, as fast as it
 //! can, into a WAV file. Runs off the audio thread, so playback carries on.
+//! It goes through the same master bus as the live output (make-up gain and
+//! limiter), so the file is as loud as the app plays it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
+use super::master::MasterBus;
 use super::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix};
 use super::sequencer::Sequencer;
 use super::{SynthSink, SUB_BLOCK};
@@ -20,8 +23,6 @@ const TAIL_MAX_SECONDS: f64 = 5.0;
 const SILENCE: f32 = 1e-4;
 /// The tail ends after this much silence (and that silence is cut off).
 const SILENT_RUN_SECONDS: f64 = 0.1;
-/// Every export is scaled so its loudest peak is at −1 dBFS.
-pub const HEADROOM: f32 = 0.891;
 
 /// What to render.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,9 +67,12 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     };
     let rate = RENDER_RATE as f64;
     let one_pass = (seconds_to(&song, song.end_tick) * rate).ceil() as usize;
+    let mut bus = MasterBus::new(RENDER_RATE as f32);
+    // The bus runs this far behind: render that much more, and drop it from the front.
+    let delay = bus.latency();
     let main = match pass {
         Pass::Song => one_pass,
-        Pass::Loop => one_pass.saturating_mul(2),
+        Pass::Loop => one_pass.saturating_mul(2).saturating_add(delay),
     };
     let tail_max = match pass {
         Pass::Song => (TAIL_MAX_SECONDS * rate) as usize,
@@ -92,12 +96,10 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
         seq.advance(frames, rate, &mut SynthSink(synth));
         let (l, r) = (&mut left[..frames], &mut right[..frames]);
         synth.render(l, r);
-        let mut peak = 0f32;
+        let peak = bus.process(l, r, gain);
         for (a, b) in l.iter().zip(r.iter()) {
-            let (a, b) = (a * gain, b * gain);
-            peak = peak.max(a.abs()).max(b.abs());
-            out.push(a);
-            out.push(b);
+            out.push(*a);
+            out.push(*b);
         }
         peak
     };
@@ -136,10 +138,16 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
             out.truncate(out.len().saturating_sub(silent * 2));
         }
         Pass::Loop => {
-            out.drain(..one_pass * 2);
+            // The second pass, from where the bus delay puts it.
+            out.drain(..(one_pass + delay) * 2);
+            out.truncate(one_pass * 2);
         }
     }
-    normalize(&mut out);
+    if pass == Pass::Song {
+        // The song starts after the bus delay. (A tail cut at TAIL_MAX loses
+        // its last 1.5 ms; one that ended in silence loses nothing.)
+        out.drain(..(delay * 2).min(out.len()));
+    }
     progress(1.0);
     Ok(out)
 }
@@ -177,16 +185,6 @@ fn seconds_to(song: &CompiledSong, tick: u64) -> f64 {
         seconds += (next - t.tick) as f64 * 60.0 / (t.bpm * song.ppq);
     }
     seconds
-}
-
-/// Scale `samples` so the loudest is at −1 dBFS: quiet mixes come up, loud
-/// ones come down. Silence (below −80 dB) is left alone rather than made noise.
-fn normalize(samples: &mut [f32]) {
-    let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
-    if peak > SILENCE {
-        let k = HEADROOM / peak;
-        samples.iter_mut().for_each(|s| *s *= k);
-    }
 }
 
 /// Interleaved stereo samples (−1 to 1) as a 16-bit PCM WAV file.
@@ -280,14 +278,15 @@ mod tests {
         assert!(frames > 2 * rate, "at least the song: {frames}");
         assert!(frames <= 2 * rate + (TAIL_MAX_SECONDS as usize) * rate + SUB_BLOCK, "tail capped: {frames}");
         assert!(peak(&out[..rate * 2]) > 0.01, "audible");
-        assert!((peak(&out) - HEADROOM).abs() < 1e-4, "normalized: {}", peak(&out));
+        assert!(peak(&out) <= crate::engine::master::CEILING + 1e-6, "under the ceiling");
+        assert!(peak(&out[..SUB_BLOCK]) > 0.0, "starts on the first note, not after the bus delay");
     }
 
     #[test]
     fn loop_is_exactly_one_pass() {
         let out = run(&model(), Pass::Loop, false).unwrap();
         assert_eq!(out.len(), 2 * RENDER_RATE as usize * 2);
-        assert!((peak(&out) - HEADROOM).abs() < 1e-4, "normalized");
+        assert!(peak(&out) <= crate::engine::master::CEILING + 1e-6, "under the ceiling");
     }
 
     #[test]
@@ -325,18 +324,23 @@ mod tests {
     }
 
     #[test]
-    fn peaks_are_brought_to_minus_one_dbfs() {
-        let mut loud = vec![0.2, -2.0, 1.0, 0.5];
-        normalize(&mut loud);
-        assert!((peak(&loud) - HEADROOM).abs() < 1e-6, "turned down");
-        assert!((loud[0] - 0.2 * HEADROOM / 2.0).abs() < 1e-6, "scaled evenly");
-        let mut quiet = vec![0.1, -0.3];
-        normalize(&mut quiet);
-        assert!((peak(&quiet) - HEADROOM).abs() < 1e-6, "turned up");
-        assert!((quiet[0] - 0.1 * HEADROOM / 0.3).abs() < 1e-6, "scaled evenly");
-        let mut silent = vec![0.0, 1e-6];
-        normalize(&mut silent);
-        assert_eq!(silent, vec![0.0, 1e-6], "silence isn't made noise");
+    fn plays_at_the_app_level_under_the_ceiling() {
+        use crate::engine::master::CEILING;
+        // Quiet: not turned up to the ceiling any more, just the make-up gain.
+        let mut quiet = model();
+        quiet.master_volume = 0.1;
+        let q = peak(&run(&quiet, Pass::Song, false).unwrap());
+        let mut louder = model();
+        louder.master_volume = 0.2;
+        let l = peak(&run(&louder, Pass::Song, false).unwrap());
+        assert!(q < CEILING * 0.5, "quiet stays quiet: {q}");
+        assert!((l / q - 2.0).abs() < 0.02, "level follows the master: {}", l / q);
+        // Loud: limited, never past the ceiling.
+        let mut loud = model();
+        loud.master_volume = 1.0;
+        loud.tracks[0].mix.volume = 1.0;
+        loud.tracks[0].notes.iter_mut().for_each(|n| n.velocity = 127);
+        assert!(peak(&run(&loud, Pass::Song, false).unwrap()) <= CEILING + 1e-6);
     }
 
     #[test]
