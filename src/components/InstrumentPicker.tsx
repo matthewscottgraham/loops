@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import type { PresetInfo } from "../engine/types";
 import { GM_DRUM_KITS, GM_FAMILIES, GM_PROGRAMS } from "../model/gm";
 import type { Track } from "../model/types";
@@ -29,50 +29,31 @@ interface Props {
   track: Pick<Track, "isDrum" | "program">;
   onPick: (program: number) => void;
   onClose: () => void;
-  /** Heading above the search field. */
+  /** Heading above the list. */
   title?: string;
 }
 
-/** Searchable instrument list, grouped by GM family (or a kit list for drum tracks). */
+/** The instrument list, grouped by GM family (or a kit list for drum tracks). Opens scrolled to the current one, which has focus. */
 export function InstrumentPicker({ track, onPick, onClose, title }: Props) {
   const lists = useInstrumentLists();
-  const [query, setQuery] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
 
   const groups = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const match = (p: PresetInfo) => !q || p.name.toLowerCase().includes(q) || String(p.program + 1) === q;
-    if (track.isDrum) return [{ name: "Drum kits", items: lists.kits.filter(match) }];
-    return GM_FAMILIES.map((name, f) => ({
-      name,
-      items: lists.melodic.filter((p) => Math.floor(p.program / 8) === f && (match(p) || name.toLowerCase().includes(q))),
-    })).filter((g) => g.items.length);
-  }, [lists, query, track.isDrum]);
-
-  const flat = groups.flatMap((g) => g.items);
+    if (track.isDrum) return [{ name: "Drum kits", items: lists.kits }];
+    return GM_FAMILIES.map((name, f) => ({ name, items: lists.melodic.filter((p) => Math.floor(p.program / 8) === f) })).filter((g) => g.items.length);
+  }, [lists, track.isDrum]);
 
   useEffect(() => {
-    listRef.current?.querySelector(".current")?.scrollIntoView({ block: "center" });
+    const list = listRef.current;
+    const current = list?.querySelector<HTMLElement>(".current");
+    current?.scrollIntoView({ block: "center" });
+    // Keyboard users start on the current choice (Tab moves through the list, Escape closes).
+    (current ?? list?.querySelector<HTMLElement>(".picker-item"))?.focus({ preventScroll: true });
   }, []);
 
   return (
     <div className="instrument-picker">
       {title && <div className="picker-title">{title}</div>}
-      <input
-        autoFocus
-        type="text"
-        placeholder={track.isDrum ? "Search kits" : "Search instruments"}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          e.stopPropagation();
-          if (e.key === "Enter" && flat.length) {
-            onPick(flat[0].program);
-            onClose();
-          }
-          if (e.key === "Escape") onClose();
-        }}
-      />
       <div className="picker-list" ref={listRef}>
         {groups.map((g) => (
           <div key={g.name}>
@@ -92,7 +73,6 @@ export function InstrumentPicker({ track, onPick, onClose, title }: Props) {
             ))}
           </div>
         ))}
-        {!flat.length && <div className="picker-empty">No matches</div>}
       </div>
     </div>
   );
