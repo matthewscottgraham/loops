@@ -152,6 +152,7 @@ fn filter(kind: &str) -> (&'static str, &'static [&'static str]) {
     match kind {
         "midi" => ("MIDI file", &["mid", "midi"]),
         "tuxguitar" => ("TuxGuitar file", &["tg"]),
+        "audio" => ("WAV audio", &["wav"]),
         // Saves use the first extension; .17t is the name before the rename.
         _ => ("Loops project", &["loops", "17t"]),
     }

@@ -2,7 +2,7 @@
 // natively (Rust, via Tauri) in the app and with browser equivalents in the
 // browser preview; see ./index.ts for which one is used.
 
-export type FileKind = "project" | "midi" | "tuxguitar";
+export type FileKind = "project" | "midi" | "tuxguitar" | "audio";
 
 export interface OpenedFile {
   /** Null in the browser preview, which can't write back to a file. */

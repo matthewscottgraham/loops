@@ -3,6 +3,7 @@
 //! audio callback reports position through atomics.
 
 pub mod model;
+pub mod render;
 pub mod sequencer;
 
 use std::fs::File;
@@ -101,6 +102,8 @@ pub struct Engine {
     pub shared: Arc<Shared>,
     pub status: Arc<Mutex<EngineStatus>>,
     pub presets: Arc<Mutex<Vec<PresetInfo>>>,
+    /// The SoundFont being played, for rendering to a file.
+    soundfont: Arc<Mutex<Option<Arc<SoundFont>>>>,
     /// The song the engine is playing, to resolve mixer updates against.
     current: Mutex<Arc<CompiledSong>>,
 }
@@ -124,14 +127,16 @@ impl Engine {
         });
         let status = Arc::new(Mutex::new(EngineStatus::Loading));
         let presets = Arc::new(Mutex::new(Vec::new()));
+        let soundfont = Arc::new(Mutex::new(None));
 
+        let thread_soundfont = soundfont.clone();
         let thread_shared = shared.clone();
         let thread_status = status.clone();
         let thread_presets = presets.clone();
         std::thread::Builder::new()
             .name("audio-engine".into())
             .spawn(move || {
-                match open_stream(&soundfonts, rx, garbage_tx, thread_shared, thread_presets) {
+                match open_stream(&soundfonts, rx, garbage_tx, thread_shared, thread_presets, thread_soundfont) {
                     Ok((stream, sample_rate, device, soundfont)) => {
                         *thread_status.lock().unwrap() = EngineStatus::Ready { sample_rate, device, soundfont };
                         // cpal streams are not Send: park this thread to keep it alive.
@@ -148,7 +153,7 @@ impl Engine {
             })
             .expect("spawn audio thread");
 
-        Engine { tx, garbage_rx, shared, status, presets, current: Mutex::new(Arc::new(CompiledSong::empty())) }
+        Engine { tx, garbage_rx, shared, status, presets, soundfont, current: Mutex::new(Arc::new(CompiledSong::empty())) }
     }
 
     pub fn send(&self, cmd: Command) {
@@ -187,11 +192,17 @@ impl Engine {
         let synth = Synthesizer::new(&soundfont, &SynthesizerSettings::new(sample_rate as i32))
             .map_err(|e| format!("This SoundFont can't be used: {e:?}"))?;
         *self.presets.lock().unwrap() = list;
+        *self.soundfont.lock().unwrap() = Some(soundfont);
         if let EngineStatus::Ready { soundfont, .. } = &mut *self.status.lock().unwrap() {
             *soundfont = soundfont_name(path);
         }
         self.send(Command::SetSynth(Box::new(synth)));
         Ok(())
+    }
+
+    /// The SoundFont being played (None until the engine has started).
+    pub fn soundfont(&self) -> Option<Arc<SoundFont>> {
+        self.soundfont.lock().unwrap().clone()
     }
 
     /// Fast path for fader/mute/solo changes: no recompilation.
@@ -242,6 +253,7 @@ fn open_stream(
     garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
     presets: Arc<Mutex<Vec<PresetInfo>>>,
+    current_soundfont: Arc<Mutex<Option<Arc<SoundFont>>>>,
 ) -> Result<(cpal::Stream, u32, String, String), String> {
     let host = cpal::default_host();
     let device = host
@@ -270,6 +282,7 @@ fn open_stream(
     *presets.lock().unwrap() = list;
     let settings = SynthesizerSettings::new(sample_rate as i32);
     let synth = Synthesizer::new(&soundfont, &settings).map_err(|e| format!("synth init failed: {e:?}"))?;
+    *current_soundfont.lock().unwrap() = Some(soundfont);
 
     let render = Renderer {
         synth,

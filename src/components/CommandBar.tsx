@@ -10,11 +10,12 @@ import { chordEdits, noteEdits, openRoll, rollTarget, useRoll } from "../state/r
 import { useView } from "../state/view";
 import { useProject } from "../state/project";
 import { Menu, Popover } from "./Popover";
+import { engine } from "../engine/api";
 
 /**
  * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
  * is automatic (document.ts), so it has New, Open, Save As and Share; Share
- * opens its own list (the project, or the song or a loop as MIDI).
+ * opens its own list (the project, or the song or a loop as MIDI or audio).
  */
 export function FileMenuButton() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -56,7 +57,7 @@ export function FileMenuButton() {
                     { label: "Open…", onSelect: fileCommands.open },
                     { label: "Save As…", onSelect: fileCommands.saveAs, title: "Save a copy under another name; changes save automatically" },
                     "separator",
-                    { label: "Share…", onSelect: () => open("share"), title: "Send the project or a MIDI file to another device" },
+                    { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
                   ]
                 : [
                     { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Loops on the Mac" },
@@ -64,6 +65,14 @@ export function FileMenuButton() {
                     { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
                     { label: "Selected loop as MIDI", onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },
                     { label: "Loop region as MIDI", onSelect: fileCommands.exportRegion, disabled: !hasRegion || !hasClips },
+                    ...(engine.canRenderAudio
+                      ? [
+                          "separator" as const,
+                          { label: "Song as audio", onSelect: fileCommands.exportAudio, disabled: !hasClips, title: "A WAV file of what you hear" },
+                          { label: "Selected loop as audio", onSelect: () => fileCommands.exportLoopAudio(), disabled: !hasLoop, title: "One pass, ready to repeat" },
+                          { label: "Loop region as audio", onSelect: fileCommands.exportRegionAudio, disabled: !hasRegion || !hasClips },
+                        ]
+                      : []),
                   ]
             }
           />

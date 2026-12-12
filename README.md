@@ -35,7 +35,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 - `src/components/`: transport bar, timeline and clip editing (`Clips.tsx`), piano roll (`PianoRoll.tsx`), track headers (volume, pan, mute, solo) and instrument picker.
 - `src/engine/`: typed bridge to the Rust engine, plus a silent mock used when the UI runs in a plain browser (`npm run dev`, then open http://localhost:1420).
 - `src-tauri/src/files.rs`, `settings.rs`: file dialogs and file I/O, Finder opens, and remembered settings (the chosen SoundFont).
-- `src-tauri/src/engine/`: audio engine. `model.rs` is the playback model and compiler, `sequencer.rs` the real-time sequencer, `mod.rs` the cpal stream and rustysynth.
+- `src-tauri/src/engine/`: audio engine. `model.rs` is the playback model and compiler, `sequencer.rs` the real-time sequencer, `mod.rs` the cpal stream and rustysynth, `render.rs` offline rendering to WAV for audio export.
 - `src-tauri/resources/`: bundled GeneralUser GS SoundFont and its licence.
 - `sampleTGs/`: sample TuxGuitar files for the import milestone.
 
@@ -43,7 +43,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with live volume, pan, mute and solo, clip editing on the timeline, a piano roll with audition, and files: `.loops` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
 
-Since then: per-track reverb and chorus, exporting one loop or the loop region as MIDI, Open Recent and crash recovery, song sections, a Loops panel, tap tempo, swing, humanize and strum, moving notes by scale steps, other tracks shown in the piano roll, and a drum step grid.
+Since then: per-track reverb and chorus, exporting one loop or the loop region as MIDI, audio export (WAV), Open Recent and crash recovery, song sections, a Loops panel, tap tempo, swing, humanize and strum, moving notes by scale steps, other tracks shown in the piano roll, and a drum step grid.
 
 Press ⌘/ (or ?) in the app for the full list of keyboard shortcuts.
 
@@ -108,6 +108,9 @@ Files (File menu):
 | Export MIDI… | ⇧⌘E | Type-1 file at 960 PPQ with tempo, time signatures and key. Matches what you hear: muted tracks are left out and solo is respected |
 | Export Selected Loop as MIDI… | | One pass of the loop in the editor (or the selected clip), on its instrument, at the tempo where the clip starts, ending exactly at the loop's end. Also on a clip's right-click menu |
 | Export Loop Region as MIDI… | | Just the bars in the loop region, starting at 0, with the tempo and time signature in force there |
+| Export Audio… | ⌥⌘E | The song as a WAV file (44.1 kHz, 16-bit stereo), rendered with the loaded SoundFont: what you hear, once through, with the reverb tail. Every export is scaled so its loudest peak is at −1 dBFS, so it plays at a full level elsewhere. Up to 15 minutes |
+| Export Selected Loop as Audio… | | One pass of the loop as a WAV file that joins up when repeated (notes ringing past the end overlap the start, as when the app loops it). Also on a clip's right-click menu |
+| Export Loop Region as Audio… | | Just the bars in the loop region, with the reverb tail |
 | Extract loop | ⌘E | Mark bars with the loop strip, select clips (or a track), then ⌘E: that stretch becomes a loop of its own. Drag its edge to repeat it |
 
 Opening from Finder: `.loops` (and older `.17t`) projects open in the app when double-clicked. MIDI and `.tg` files can be opened with it (Open With, or drop them on the Dock icon) and are imported.

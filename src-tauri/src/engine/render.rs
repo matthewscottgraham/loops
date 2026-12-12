@@ -1,0 +1,356 @@
+//! Offline rendering: plays a song through a synth of its own, as fast as it
+//! can, into a WAV file. Runs off the audio thread, so playback carries on.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
+
+use super::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix};
+use super::sequencer::Sequencer;
+use super::{SynthSink, SUB_BLOCK};
+
+/// Files are written at CD rate, whatever the output device runs at.
+pub const RENDER_RATE: u32 = 44_100;
+/// Longest song rendered (the whole song is held in memory while rendering).
+pub const MAX_SECONDS: f64 = 15.0 * 60.0;
+/// The reverb tail after the song's end stops at this, silent or not.
+const TAIL_MAX_SECONDS: f64 = 5.0;
+/// Below this (−80 dB) the tail counts as silent.
+const SILENCE: f32 = 1e-4;
+/// The tail ends after this much silence (and that silence is cut off).
+const SILENT_RUN_SECONDS: f64 = 0.1;
+/// Every export is scaled so its loudest peak is at −1 dBFS.
+pub const HEADROOM: f32 = 0.891;
+
+/// What to render.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pass {
+    /// From the start to the model's end, then the reverb tail.
+    Song,
+    /// One pass of a loop that joins up when repeated: the second of two
+    /// passes, so what rings on from the end overlaps the start, as it does
+    /// when the app loops it.
+    Loop,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum RenderError {
+    Cancelled,
+    /// Can't be rendered; the message says why, for the user.
+    Refused(String),
+}
+
+/// One render. `progress` gets 0–1 as it goes; setting `cancel` stops it.
+pub struct RenderJob<'a> {
+    pub soundfont: &'a Arc<SoundFont>,
+    pub model: &'a PlaybackModel,
+    pub pass: Pass,
+    pub cancel: &'a AtomicBool,
+    pub progress: &'a mut dyn FnMut(f32),
+}
+
+/// Render the job to a 16-bit stereo WAV file.
+pub fn render(job: RenderJob) -> Result<Vec<u8>, RenderError> {
+    let samples = render_samples(job)?;
+    wav(&samples, RENDER_RATE)
+}
+
+fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
+    let RenderJob { soundfont, model, pass, cancel, progress } = job;
+    let (mut song, mix) = CompiledSong::compile(model);
+    check(&song, &mix)?;
+    song.loop_region = match pass {
+        Pass::Song => None,
+        Pass::Loop => Some(LoopRegion { start_tick: 0, end_tick: song.end_tick }),
+    };
+    let rate = RENDER_RATE as f64;
+    let one_pass = (seconds_to(&song, song.end_tick) * rate).ceil() as usize;
+    let main = match pass {
+        Pass::Song => one_pass,
+        Pass::Loop => one_pass.saturating_mul(2),
+    };
+    let tail_max = match pass {
+        Pass::Song => (TAIL_MAX_SECONDS * rate) as usize,
+        Pass::Loop => 0,
+    };
+
+    let mut synth = Synthesizer::new(soundfont, &SynthesizerSettings::new(RENDER_RATE as i32))
+        .map_err(|e| RenderError::Refused(format!("This SoundFont can't be used: {e:?}")))?;
+    let mut seq = Sequencer::new();
+    {
+        let mut sink = SynthSink(&mut synth);
+        seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
+        seq.seek(0.0, &mut sink);
+    }
+    seq.play();
+    let gain = seq.master();
+
+    let mut out: Vec<f32> = Vec::with_capacity(main.saturating_add(tail_max).saturating_mul(2));
+    let (mut left, mut right) = ([0f32; SUB_BLOCK], [0f32; SUB_BLOCK]);
+    let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, out: &mut Vec<f32>, frames: usize| -> f32 {
+        seq.advance(frames, rate, &mut SynthSink(synth));
+        let (l, r) = (&mut left[..frames], &mut right[..frames]);
+        synth.render(l, r);
+        let mut peak = 0f32;
+        for (a, b) in l.iter().zip(r.iter()) {
+            let (a, b) = (a * gain, b * gain);
+            peak = peak.max(a.abs()).max(b.abs());
+            out.push(a);
+            out.push(b);
+        }
+        peak
+    };
+
+    let mut reported = 0f32;
+    let mut rendered = 0;
+    while rendered < main {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(RenderError::Cancelled);
+        }
+        let frames = SUB_BLOCK.min(main - rendered);
+        block(&mut seq, &mut synth, &mut out, frames);
+        rendered += frames;
+        let done = rendered as f32 / main as f32;
+        if done - reported >= 0.01 {
+            reported = done;
+            progress(done);
+        }
+    }
+
+    match pass {
+        Pass::Song => {
+            seq.stop(&mut SynthSink(&mut synth));
+            let silent_run = (SILENT_RUN_SECONDS * rate) as usize;
+            let (mut tail, mut silent) = (0, 0);
+            while tail < tail_max && silent < silent_run {
+                if cancel.load(Ordering::Relaxed) {
+                    return Err(RenderError::Cancelled);
+                }
+                let frames = SUB_BLOCK.min(tail_max - tail);
+                let peak = block(&mut seq, &mut synth, &mut out, frames);
+                silent = if peak < SILENCE { silent + frames } else { 0 };
+                tail += frames;
+            }
+            // Cut the silence the tail ended on.
+            out.truncate(out.len().saturating_sub(silent * 2));
+        }
+        Pass::Loop => {
+            out.drain(..one_pass * 2);
+        }
+    }
+    normalize(&mut out);
+    progress(1.0);
+    Ok(out)
+}
+
+/// Refuse what can't (or shouldn't) be rendered.
+fn check(song: &CompiledSong, mix: &ResolvedMix) -> Result<(), RenderError> {
+    if song.end_tick == 0 {
+        return Err(RenderError::Refused("There's nothing to export: the song has no clips.".into()));
+    }
+    let audible = song
+        .events
+        .iter()
+        .any(|e| matches!(e.kind, EventKind::NoteOn { .. }) && e.tick < song.end_tick && mix.is_audible(e.track));
+    if !audible {
+        return Err(RenderError::Refused("There's nothing to hear: every track with notes is muted, or there are no notes.".into()));
+    }
+    let seconds = seconds_to(song, song.end_tick);
+    if !seconds.is_finite() || seconds > MAX_SECONDS {
+        return Err(RenderError::Refused(format!(
+            "This is too long to export as audio: the limit is {} minutes.",
+            MAX_SECONDS / 60.0
+        )));
+    }
+    Ok(())
+}
+
+/// Seconds from the start of the song to `tick`, following its tempo map.
+fn seconds_to(song: &CompiledSong, tick: u64) -> f64 {
+    let mut seconds = 0.0;
+    for (i, t) in song.tempo_map.iter().enumerate() {
+        if t.tick >= tick {
+            break;
+        }
+        let next = song.tempo_map.get(i + 1).map_or(tick, |n| n.tick.min(tick));
+        seconds += (next - t.tick) as f64 * 60.0 / (t.bpm * song.ppq);
+    }
+    seconds
+}
+
+/// Scale `samples` so the loudest is at −1 dBFS: quiet mixes come up, loud
+/// ones come down. Silence (below −80 dB) is left alone rather than made noise.
+fn normalize(samples: &mut [f32]) {
+    let peak = samples.iter().fold(0f32, |m, s| m.max(s.abs()));
+    if peak > SILENCE {
+        let k = HEADROOM / peak;
+        samples.iter_mut().for_each(|s| *s *= k);
+    }
+}
+
+/// Interleaved stereo samples (−1 to 1) as a 16-bit PCM WAV file.
+pub fn wav(samples: &[f32], rate: u32) -> Result<Vec<u8>, RenderError> {
+    let too_long = || RenderError::Refused("This is too long to save as a WAV file.".into());
+    let data_len = u32::try_from(samples.len().checked_mul(2).ok_or_else(too_long)?).map_err(|_| too_long())?;
+    let riff_len = data_len.checked_add(36).ok_or_else(too_long)?;
+    let (channels, bits) = (2u16, 16u16);
+    let block_align = channels * bits / 8;
+    let mut out = Vec::with_capacity(44 + data_len as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_len.to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * block_align as u32).to_le_bytes());
+    out.extend_from_slice(&block_align.to_le_bytes());
+    out.extend_from_slice(&bits.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_len.to_le_bytes());
+    for s in samples {
+        let v = if s.is_finite() { (s.clamp(-1.0, 1.0) * 32767.0).round() as i16 } else { 0 };
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::model::*;
+    use std::fs::File;
+    use std::io::BufReader;
+    use std::sync::OnceLock;
+
+    fn soundfont() -> &'static Arc<SoundFont> {
+        static SF: OnceLock<Arc<SoundFont>> = OnceLock::new();
+        SF.get_or_init(|| {
+            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/GeneralUser-GS.sf2");
+            Arc::new(SoundFont::new(&mut BufReader::new(File::open(path).unwrap())).unwrap())
+        })
+    }
+
+    fn mix(volume: f32, mute: bool) -> TrackMix {
+        TrackMix { volume, pan: 0.0, mute, solo: false, reverb: 0.3, chorus: 0.0 }
+    }
+
+    /// Two bars at 120 bpm (two seconds), one piano note per beat.
+    fn model() -> PlaybackModel {
+        PlaybackModel {
+            ppq: 960,
+            tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
+            loop_region: None,
+            end_tick: 3840,
+            master_volume: 0.8,
+            tracks: vec![TrackIn {
+                channel: 0,
+                program: 0,
+                mix: mix(0.8, false),
+                notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 100 }).collect(),
+            }],
+        }
+    }
+
+    fn run(model: &PlaybackModel, pass: Pass, cancel: bool) -> Result<Vec<f32>, RenderError> {
+        let cancel = AtomicBool::new(cancel);
+        let mut last = 0.0;
+        let mut progress = |p: f32| {
+            assert!(p >= last, "progress went back");
+            last = p;
+        };
+        let out = render_samples(RenderJob { soundfont: soundfont(), model, pass, cancel: &cancel, progress: &mut progress });
+        if out.is_ok() {
+            assert_eq!(last, 1.0, "ends at 100%");
+        }
+        out
+    }
+
+    fn peak(samples: &[f32]) -> f32 {
+        samples.iter().fold(0f32, |m, s| m.max(s.abs()))
+    }
+
+    #[test]
+    fn song_renders_its_length_plus_a_short_tail() {
+        let out = run(&model(), Pass::Song, false).unwrap();
+        let frames = out.len() / 2;
+        let rate = RENDER_RATE as usize;
+        assert!(frames > 2 * rate, "at least the song: {frames}");
+        assert!(frames <= 2 * rate + (TAIL_MAX_SECONDS as usize) * rate + SUB_BLOCK, "tail capped: {frames}");
+        assert!(peak(&out[..rate * 2]) > 0.01, "audible");
+        assert!((peak(&out) - HEADROOM).abs() < 1e-4, "normalized: {}", peak(&out));
+    }
+
+    #[test]
+    fn loop_is_exactly_one_pass() {
+        let out = run(&model(), Pass::Loop, false).unwrap();
+        assert_eq!(out.len(), 2 * RENDER_RATE as usize * 2);
+        assert!((peak(&out) - HEADROOM).abs() < 1e-4, "normalized");
+    }
+
+    #[test]
+    fn follows_tempo_changes() {
+        let mut m = model();
+        // Second bar at 60 bpm: 1 s + 2 s.
+        m.tempo_map.push(TempoPoint { tick: 1920, bpm: 60.0 });
+        let out = run(&m, Pass::Loop, false).unwrap();
+        assert_eq!(out.len(), 3 * RENDER_RATE as usize * 2);
+    }
+
+    #[test]
+    fn cancelling_stops_it() {
+        assert_eq!(run(&model(), Pass::Song, true), Err(RenderError::Cancelled));
+    }
+
+    #[test]
+    fn refuses_empty_muted_and_overlong_songs() {
+        let mut empty = model();
+        empty.end_tick = 0;
+        assert!(matches!(run(&empty, Pass::Song, false), Err(RenderError::Refused(_))));
+
+        let mut muted = model();
+        muted.tracks[0].mix.mute = true;
+        assert!(matches!(run(&muted, Pass::Song, false), Err(RenderError::Refused(_))));
+
+        let mut silent = model();
+        silent.tracks[0].notes.clear();
+        assert!(matches!(run(&silent, Pass::Song, false), Err(RenderError::Refused(_))));
+
+        let mut long = model();
+        long.tempo_map[0].bpm = 1.0;
+        long.end_tick = 960 * 1200; // 1200 beats at 1 bpm: 20 hours
+        assert!(matches!(run(&long, Pass::Song, false), Err(RenderError::Refused(_))));
+    }
+
+    #[test]
+    fn peaks_are_brought_to_minus_one_dbfs() {
+        let mut loud = vec![0.2, -2.0, 1.0, 0.5];
+        normalize(&mut loud);
+        assert!((peak(&loud) - HEADROOM).abs() < 1e-6, "turned down");
+        assert!((loud[0] - 0.2 * HEADROOM / 2.0).abs() < 1e-6, "scaled evenly");
+        let mut quiet = vec![0.1, -0.3];
+        normalize(&mut quiet);
+        assert!((peak(&quiet) - HEADROOM).abs() < 1e-6, "turned up");
+        assert!((quiet[0] - 0.1 * HEADROOM / 0.3).abs() < 1e-6, "scaled evenly");
+        let mut silent = vec![0.0, 1e-6];
+        normalize(&mut silent);
+        assert_eq!(silent, vec![0.0, 1e-6], "silence isn't made noise");
+    }
+
+    #[test]
+    fn writes_a_valid_wav() {
+        let bytes = wav(&[1.0, -1.0, 0.0, 0.5, f32::NAN, 3.0], 44_100).unwrap();
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 36 + 12);
+        assert_eq!(&bytes[8..16], b"WAVEfmt ");
+        assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 2, "stereo");
+        assert_eq!(u32::from_le_bytes(bytes[24..28].try_into().unwrap()), 44_100);
+        assert_eq!(u32::from_le_bytes(bytes[28..32].try_into().unwrap()), 44_100 * 4, "byte rate");
+        assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 16, "bits");
+        assert_eq!(&bytes[36..40], b"data");
+        assert_eq!(u32::from_le_bytes(bytes[40..44].try_into().unwrap()), 12);
+        let s: Vec<i16> = bytes[44..].chunks(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(s, vec![32767, -32767, 0, 16384, 0, 32767]);
+    }
+}

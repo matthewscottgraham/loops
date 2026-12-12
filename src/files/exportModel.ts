@@ -1,0 +1,49 @@
+// What an export plays: the song (or a stretch of it) as a PlaybackModel
+// starting at tick 0. MIDI and audio export both use it, so they pick the
+// same notes.
+
+import { compileProject } from "../model/compile";
+import { barToTick, bpmAt, meterAtBar, tickToBar } from "../model/time";
+import type { MeterChange, Project, TempoChange } from "../model/types";
+import type { PlaybackModel } from "../engine/types";
+
+/** A stretch of the song, in ticks; exported starting at tick 0. */
+export interface ExportRange {
+  startTick: number;
+  endTick: number;
+}
+
+/**
+ * The song, or just `range` of it moved to start at 0, played once through
+ * (no loop region). Notes are cut at the range's end; mute and solo are kept
+ * for the caller to apply.
+ */
+export function exportModel(project: Project, range?: ExportRange): PlaybackModel {
+  const model = compileProject(range ? sliceMaps(project, range) : project);
+  model.loopRegion = null;
+  if (range) {
+    const { startTick: a, endTick: b } = range;
+    for (const t of model.tracks) {
+      t.notes = t.notes
+        .filter((n) => n.tick >= a && n.tick < b)
+        .map((n) => ({ ...n, tick: n.tick - a, duration: Math.min(n.duration, b - n.tick) }));
+    }
+    model.endTick = b - a;
+  }
+  return model;
+}
+
+/**
+ * The project with its tempo and meter maps cut to start at `range.startTick`
+ * (clips are left alone; the caller shifts the notes).
+ */
+export function sliceMaps(project: Project, { startTick, endTick }: ExportRange): Project {
+  const { ppq, meterMap, tempoMap } = project;
+  const tempo: TempoChange[] = [{ tick: 0, bpm: bpmAt(tempoMap, startTick) }];
+  for (const t of tempoMap) if (t.tick > startTick && t.tick < endTick) tempo.push({ tick: t.tick - startTick, bpm: t.bpm });
+  const startBar = tickToBar(ppq, meterMap, startTick);
+  const first = meterAtBar(meterMap, startBar);
+  const meter: MeterChange[] = [{ bar: 0, num: first.num, den: first.den }];
+  for (const m of meterMap) if (m.bar > startBar && barToTick(ppq, meterMap, m.bar) < endTick) meter.push({ ...m, bar: m.bar - startBar });
+  return { ...project, tempoMap: tempo, meterMap: meter };
+}

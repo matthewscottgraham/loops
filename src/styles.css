@@ -752,6 +752,11 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .choice-dialog h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .choice-dialog p { margin: 0 0 6px; color: var(--muted); line-height: 1.4; }
 .choice-dialog button.danger { color: #f0857f; }
+/* Audio export progress (AudioExportDialog.tsx) */
+.audio-export progress { width: 100%; height: 6px; appearance: none; border: none; border-radius: 3px; background: var(--line); overflow: hidden; }
+.audio-export progress::-webkit-progress-bar { background: var(--line); border-radius: 3px; }
+.audio-export progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
+.audio-export progress::-moz-progress-bar { background: var(--accent); }
 
 /* Key lane (Timeline.tsx) */
 .key-marker.unset { color: var(--faint); font-style: italic; }

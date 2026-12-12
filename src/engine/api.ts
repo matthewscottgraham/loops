@@ -1,4 +1,4 @@
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockEngine } from "./mock";
 import type { EngineStatus, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
@@ -19,6 +19,20 @@ const tauriEngine = {
   auditionStop: () => invoke<void>("audition_stop"),
   previewNote: (channel: number, key: number, velocity: number, on: boolean) =>
     invoke<void>("preview_note", { channel, key, velocity, on }),
+  /** Whether renderAudio works here (the browser preview has no synth). */
+  canRenderAudio: true as boolean,
+  /**
+   * Render to a WAV file with the loaded SoundFont: `loopPass` for one pass of
+   * a loop that joins up when repeated, otherwise once through with the
+   * reverb tail. Null if cancelled; rejects with a message if it can't.
+   */
+  renderAudio: async (model: PlaybackModel, loopPass: boolean, onProgress: (done: number) => void): Promise<Uint8Array | null> => {
+    const progress = new Channel<number>();
+    progress.onmessage = onProgress;
+    const bytes = new Uint8Array(await invoke<ArrayBuffer>("render_audio", { model, loopPass, progress }));
+    return bytes.length ? bytes : null;
+  },
+  cancelRender: () => invoke<void>("cancel_render"),
   onTransport: (cb: (e: TransportEvent) => void): Promise<() => void> =>
     listen<TransportEvent>("transport", (e) => cb(e.payload)),
 };

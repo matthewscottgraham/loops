@@ -4,7 +4,7 @@
 
 import type { FileIO, FileKind } from "./types";
 
-const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", midi: ".mid,.midi", tuxguitar: ".tg" };
+const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", midi: ".mid,.midi", tuxguitar: ".tg", audio: ".wav" };
 const RECOVERY_KEY = "loops-recovery";
 
 export const browserFileIO: FileIO = {

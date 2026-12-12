@@ -4,14 +4,17 @@ mod files;
 mod frame;
 mod settings;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use engine::model::{MixerModel, PlaybackModel};
-use engine::{Command, Engine, EngineStatus, PresetInfo};
+use engine::{render, Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
 #[cfg(desktop)]
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
 #[derive(Clone, Serialize)]
@@ -95,6 +98,61 @@ async fn use_bundled_soundfont(app: tauri::AppHandle, engine: State<'_, Engine>)
     let path = bundled_soundfont(&app).map_err(|e| e.to_string())?;
     engine.load_soundfont(&path)?;
     settings::update(&app, |s| s.soundfont = None)
+}
+
+/// One audio export at a time; `cancel_render` stops it.
+#[derive(Default)]
+struct Renders {
+    busy: AtomicBool,
+    cancel: Arc<AtomicBool>,
+}
+
+/// Clears `busy` when the render ends, however it ends.
+struct Busy<'a>(&'a AtomicBool);
+
+impl Drop for Busy<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// Render the model to a WAV file and return its bytes (empty if cancelled).
+/// `loop_pass` renders one pass of a loop that joins up when repeated;
+/// otherwise the song with its reverb tail. Reports 0–1 on `progress`.
+#[tauri::command]
+async fn render_audio(
+    engine: State<'_, Engine>,
+    renders: State<'_, Renders>,
+    model: PlaybackModel,
+    loop_pass: bool,
+    progress: Channel<f32>,
+) -> Result<Response, String> {
+    let soundfont = engine.soundfont().ok_or("The audio engine isn't running, so there's nothing to render with.")?;
+    if renders.busy.compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed).is_err() {
+        return Err("An audio export is already running.".into());
+    }
+    let _busy = Busy(&renders.busy);
+    renders.cancel.store(false, Ordering::Relaxed);
+    let cancel = renders.cancel.clone();
+    let pass = if loop_pass { render::Pass::Loop } else { render::Pass::Song };
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut report = |p: f32| {
+            let _ = progress.send(p);
+        };
+        render::render(render::RenderJob { soundfont: &soundfont, model: &model, pass, cancel: &cancel, progress: &mut report })
+    })
+    .await
+    .map_err(|e| format!("The export stopped unexpectedly: {e}"))?;
+    match result {
+        Ok(wav) => Ok(Response::new(wav)),
+        Err(render::RenderError::Cancelled) => Ok(Response::new(Vec::new())),
+        Err(render::RenderError::Refused(message)) => Err(message),
+    }
+}
+
+#[tauri::command]
+fn cancel_render(renders: State<Renders>) {
+    renders.cancel.store(true, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -194,6 +252,10 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "export-midi", "Export MIDI…", true, Some("CmdOrCtrl+Shift+E"))?,
             &MenuItem::with_id(app, "export-loop", "Export Selected Loop as MIDI…", true, None::<&str>)?,
             &MenuItem::with_id(app, "export-region", "Export Loop Region as MIDI…", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "export-audio", "Export Audio…", true, Some("CmdOrCtrl+Alt+E"))?,
+            &MenuItem::with_id(app, "export-loop-audio", "Export Selected Loop as Audio…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-region-audio", "Export Loop Region as Audio…", true, None::<&str>)?,
         ],
     )?;
     let edit_menu = Submenu::with_items(
@@ -343,6 +405,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(files::Files::default())
+        .manage(Renders::default())
         .on_window_event(|window, event| match event {
             // Closing the window with unsaved changes: let the UI ask first.
             WindowEvent::CloseRequested { api, .. } if files::is_dirty(window.app_handle()) => {
@@ -425,6 +488,8 @@ pub fn run() {
             audition_update,
             audition_stop,
             preview_note,
+            render_audio,
+            cancel_render,
             choose_soundfont,
             files::take_opened_file,
             use_bundled_soundfont,

@@ -1,6 +1,7 @@
 // The right-click (or long-press) menu for selected clips.
 
 import type { Project } from "../../model/types";
+import { engine } from "../../engine/api";
 import { clipEdits, playheadTick } from "../../state/clipEdits";
 import { fileCommands } from "../../state/document";
 import { openRoll } from "../../state/roll";
@@ -30,6 +31,9 @@ export function ClipMenu({ project, clipId, onClose, onRename }: { project: Proj
       title: canExtract ? "Make the part inside the loop region a loop of its own" : "Mark the bars first: drag in the loop strip above the bar numbers",
     },
     { label: "Export loop as MIDI…", onSelect: () => fileCommands.exportLoop(clipId), disabled: !clip, title: "One pass of this loop, to drop into another app" },
+    ...(engine.canRenderAudio
+      ? [{ label: "Export loop as audio…", onSelect: () => fileCommands.exportLoopAudio(clipId), disabled: !clip, title: "One pass of this loop as a WAV file, ready to repeat" }]
+      : []),
     "separator",
     { label: "Copy", shortcut: "⌘C", onSelect: clipEdits.copy },
     { label: "Cut", shortcut: "⌘X", onSelect: clipEdits.cut },

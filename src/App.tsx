@@ -1,4 +1,5 @@
 import { Shortcuts } from "./components/Shortcuts";
+import { AudioExportDialog } from "./components/AudioExportDialog";
 import { SelectionBar } from "./components/CommandBar";
 import { shareInsteadOfSave } from "./files/io";
 import { PianoRoll } from "./components/PianoRoll";
@@ -21,6 +22,7 @@ export default function App() {
       {/* iPhone/iPad: no keyboard or right-click, so selections get an edit bar. */}
       {shareInsteadOfSave && <SelectionBar />}
       {shortcutsOpen && <Shortcuts />}
+      <AudioExportDialog />
     </div>
   );
 }

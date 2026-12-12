@@ -66,6 +66,11 @@ export const mockEngine = {
     model = m;
   },
   setMixer: async (_m: MixerModel) => {},
+  canRenderAudio: false as boolean,
+  renderAudio: async (_m: PlaybackModel, _loopPass: boolean, _onProgress: (done: number) => void): Promise<Uint8Array | null> => {
+    throw new Error("Audio export needs the Loops app: the browser preview has no synth.");
+  },
+  cancelRender: async () => {},
   presets: async (): Promise<PresetInfo[]> => [
     ...GM_PROGRAMS.map((name, program) => ({ bank: 0, program, name })),
     ...GM_DRUM_KITS.map(({ program, name }) => ({ bank: 128, program, name })),

@@ -1,30 +1,17 @@
 // Project → type-1 MIDI file: a conductor track (tempo, time signatures,
 // key) and one track per audible project track (what you hear).
 
-import { compileProject } from "../model/compile";
 import { barToTick, bpmAt, meterAtBar, tickToBar } from "../model/time";
-import type { MeterChange, Project, TempoChange } from "../model/types";
+import type { Project } from "../model/types";
+import { exportModel, sliceMaps, type ExportRange } from "./exportModel";
 import { writeMidi, type MidiEvent } from "./smf";
 
-/** A stretch of the song, in ticks; exported starting at tick 0. */
-export interface ExportRange {
-  startTick: number;
-  endTick: number;
-}
+export type { ExportRange } from "./exportModel";
 
 /** The song, or just `range` of it, as a type-1 MIDI file. */
 export function exportMidi(project: Project, range?: ExportRange): Uint8Array {
   const src = range ? sliceMaps(project, range) : project;
-  const model = compileProject(src);
-  if (range) {
-    const { startTick: a, endTick: b } = range;
-    for (const t of model.tracks) {
-      t.notes = t.notes
-        .filter((n) => n.tick >= a && n.tick < b)
-        .map((n) => ({ ...n, tick: n.tick - a, duration: Math.min(n.duration, b - n.tick) }));
-    }
-    model.endTick = b - a;
-  }
+  const model = exportModel(project, range);
   const anySolo = project.tracks.some((t) => t.solo);
   const audible = project.tracks.map((t) => !t.mute && (!anySolo || t.solo));
 
@@ -78,21 +65,6 @@ export function exportMidi(project: Project, range?: ExportRange): Uint8Array {
   });
 
   return writeMidi({ format: 1, ppq: project.ppq, tracks });
-}
-
-/**
- * The project with its tempo and meter maps cut to start at `range.startTick`
- * (clips are left alone; the caller shifts the notes).
- */
-function sliceMaps(project: Project, { startTick, endTick }: ExportRange): Project {
-  const { ppq, meterMap, tempoMap } = project;
-  const tempo: TempoChange[] = [{ tick: 0, bpm: bpmAt(tempoMap, startTick) }];
-  for (const t of tempoMap) if (t.tick > startTick && t.tick < endTick) tempo.push({ tick: t.tick - startTick, bpm: t.bpm });
-  const startBar = tickToBar(ppq, meterMap, startTick);
-  const first = meterAtBar(meterMap, startBar);
-  const meter: MeterChange[] = [{ bar: 0, num: first.num, den: first.den }];
-  for (const m of meterMap) if (m.bar > startBar && barToTick(ppq, meterMap, m.bar) < endTick) meter.push({ ...m, bar: m.bar - startBar });
-  return { ...project, tempoMap: tempo, meterMap: meter };
 }
 
 /**

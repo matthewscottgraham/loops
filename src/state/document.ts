@@ -3,6 +3,9 @@
 
 import { create } from "zustand";
 import { exportLoopMidi, exportMidi } from "../files/midiExport";
+import { exportModel } from "../files/exportModel";
+import { compileAudition } from "../model/compile";
+import { renderAndExport } from "./audioExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
@@ -112,6 +115,19 @@ function newProjectContent(name: string): Project {
 }
 
 /** A name that's safe as a file name. */
+/** The loop region and its bars ("bars 5-8"), or null (after saying how to mark one). */
+async function loopRegionToExport(): Promise<{ range: { startTick: number; endTick: number }; bars: string } | null> {
+  const p = useProject.getState().project;
+  const lr = p.loopRegion;
+  if (!lr || lr.endTick <= lr.startTick) {
+    await fileIO.showMessage("Export loop region", "First mark the bars to export: drag in the loop strip above the bar numbers.");
+    return null;
+  }
+  const first = tickToBar(p.ppq, p.meterMap, lr.startTick) + 1;
+  const last = tickToBar(p.ppq, p.meterMap, lr.endTick - 1) + 1;
+  return { range: { startTick: lr.startTick, endTick: lr.endTick }, bars: first === last ? `bar ${first}` : `bars ${first}-${last}` };
+}
+
 const safeName = (s: string) => s.replace(/[/:\\]/g, "-").trim() || "Untitled";
 
 type Parser = (bytes: Uint8Array, name: string) => ImportResult;
@@ -328,16 +344,47 @@ export const fileCommands = {
   /** The bars inside the loop region, all audible tracks. */
   exportRegion: () =>
     exclusive(async () => {
+      const region = await loopRegionToExport();
+      if (!region) return;
       const p = useProject.getState().project;
-      const lr = p.loopRegion;
-      if (!lr || lr.endTick <= lr.startTick) {
-        await fileIO.showMessage("Export loop region", "First mark the bars to export: drag in the loop strip above the bar numbers.");
+      await exportFile("midi", `${safeName(useDocument.getState().name)} (${region.bars}).mid`, exportMidi(p, region.range));
+    }),
+
+  /** The song as a WAV file: what you hear, once through, with the reverb tail. */
+  exportAudio: () =>
+    exclusive(async () => {
+      const project = useProject.getState().project;
+      if (!project.clips.length) {
+        await fileIO.showMessage("Nothing to export", "The project has no clips yet.");
         return;
       }
-      const first = tickToBar(p.ppq, p.meterMap, lr.startTick) + 1;
-      const last = tickToBar(p.ppq, p.meterMap, lr.endTick - 1) + 1;
-      const range = first === last ? `bar ${first}` : `bars ${first}-${last}`;
-      await exportFile("midi", `${safeName(useDocument.getState().name)} (${range}).mid`, exportMidi(p, lr));
+      const name = safeName(useDocument.getState().name);
+      await renderAndExport({ model: exportModel(project), loopPass: false, title: "Exporting the song", fileName: `${name}.wav` });
+    }),
+
+  /** One pass of a loop as a WAV file that joins up when repeated (what the piano roll's audition plays). */
+  exportLoopAudio: (clipId?: string) =>
+    exclusive(async () => {
+      const p = useProject.getState().project;
+      const id = clipId ?? useRoll.getState().clipId ?? selectedClips()[0];
+      const model = id ? compileAudition(p, id) : null;
+      if (!model) {
+        await fileIO.showMessage("Export loop", "Select a clip first: its loop is exported once through, ready to repeat, at the tempo where the clip starts.");
+        return;
+      }
+      const clip = p.clips.find((c) => c.id === id)!;
+      const name = p.patterns[clip.patternId].name;
+      await renderAndExport({ model, loopPass: true, title: `Exporting “${name}”`, fileName: `${safeName(name)}.wav` });
+    }),
+
+  /** The bars inside the loop region as a WAV file, with the reverb tail. */
+  exportRegionAudio: () =>
+    exclusive(async () => {
+      const region = await loopRegionToExport();
+      if (!region) return;
+      const p = useProject.getState().project;
+      const name = safeName(useDocument.getState().name);
+      await renderAndExport({ model: exportModel(p, region.range), loopPass: false, title: `Exporting ${region.bars}`, fileName: `${name} (${region.bars}).wav` });
     }),
 
   /** Cut the loop region out of the selected clips (or the selected track's) as new loops. */
