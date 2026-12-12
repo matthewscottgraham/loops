@@ -225,10 +225,10 @@ export function ChordCard({ target }: { target: RollTarget }) {
     <div className="chord-card">
       {!chordsView && (
         <div className="segmented full">
-          <button className={c.mode === "chord" ? "on" : ""} onClick={() => change({ mode: "chord" })}>
+          <button className={c.mode === "chord" ? "on" : ""} aria-pressed={c.mode === "chord"} onClick={() => change({ mode: "chord" })}>
             Chord
           </button>
-          <button className={c.mode === "arp" ? "on" : ""} onClick={() => change({ mode: "arp" })}>
+          <button className={c.mode === "arp" ? "on" : ""} aria-pressed={c.mode === "arp"} onClick={() => change({ mode: "arp" })}>
             Arpeggio
           </button>
         </div>
@@ -247,6 +247,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
             <button
               key={d.degree}
               className={c.degree === d.degree && !c.shift && c.quality === null ? "on" : ""}
+              aria-pressed={c.degree === d.degree && !c.shift && c.quality === null}
               title={chordName(d.root, d.typeId)}
               onPointerDown={(e) => drag(e, withDegree(d.degree))}
               onClick={() => change({ degree: d.degree, shift: 0, quality: null, inversion: 0 })}

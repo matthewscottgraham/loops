@@ -15,10 +15,6 @@
   --accent-soft: rgba(240, 136, 62, 0.16);
   --accent-text: #f0883e; /* accent used as text */
   --selected: #2b2d33;    /* selected track header */
-  --mute: #d8b44a;
-  --mute-ink: #1d1704;
-  --solo: #5b9df0;
-  --solo-ink: #06121f;
   --danger: #e5534b;
   --danger-ink: #ffffff;
   --danger-text: #f0857f; /* danger as text on panels and popovers */
@@ -83,10 +79,16 @@ button {
 }
 button:hover:not(:disabled) { background: var(--panel-3); }
 button:disabled { opacity: 0.35; cursor: default; }
-button.on, button.on:hover:not(:disabled) { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 button.icon { width: 30px; height: 28px; padding: 0; }
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.ghost:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
+/* Toggles: one look for anything switched on or chosen (modes, segmented choices, Mute/Solo).
+   Play is the exception: it fills green while playing (.transport button.play.on). */
+button.on, button.on:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+/* A button whose menu or panel is open. */
+button.open, button.open:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
+/* Status, not a toggle (FX changed, track has automation, count-in set): accent text only. */
+button.flagged { color: var(--accent-text); }
 .icon-svg { flex-shrink: 0; display: block; }
 
 :focus { outline: none; }
@@ -203,17 +205,14 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 /* Loop is a mode, not an action: quiet when off, outlined in the accent when on. */
 .loop-toggle { height: 32px; margin-left: 4px; background: transparent; border-color: var(--line); color: var(--muted); }
 .loop-toggle:hover:not(:disabled) { color: var(--text); }
-.loop-toggle.active, .loop-toggle.active:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
 /* Metronome (transport/MetronomeControl.tsx): a mode like Loop, with its options menu joined on. */
 .metronome-control { display: flex; margin-left: 4px; }
 .metronome-toggle, .metronome-menu-button { height: 32px; background: transparent; border-color: var(--line); color: var(--muted); }
 .metronome-toggle { width: 34px; padding: 0; border-radius: var(--radius) 0 0 var(--radius); }
 .metronome-menu-button { width: 20px; padding: 0; border-left: none; border-radius: 0 var(--radius) var(--radius) 0; }
-.metronome-toggle:hover:not(:disabled), .metronome-menu-button:hover:not(:disabled), .metronome-menu-button.open { color: var(--text); }
-.metronome-toggle.active, .metronome-toggle.active:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
-.metronome-toggle.active + .metronome-menu-button { border-color: var(--accent); }
-/* The caret turns accent when a count-in is set, as it changes what Play does. */
-.metronome-menu-button.has-count-in { color: var(--accent-text); }
+.metronome-toggle:hover:not(:disabled), .metronome-menu-button:hover:not(:disabled) { color: var(--text); }
+.metronome-toggle.on + .metronome-menu-button { border-color: var(--accent); }
+/* The caret is flagged when a count-in is set, as it changes what Play does. */
 .metronome-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; width: 240px; }
 .metronome-row { display: flex; flex-direction: column; gap: 5px; }
 .metronome-label { font-size: 12px; font-weight: 600; }
@@ -224,7 +223,6 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 /* Tempo: the field plus a menu for Tap, halve and double (transport/TempoField.tsx). */
 /* Tempo track header's Tap button (timeline/TempoTap.tsx). */
 button.tempo-tap { margin-left: auto; height: 20px; padding: 0 7px; font-size: 11px; }
-button.tempo-tap.open { color: var(--text); background: var(--panel-3); }
 .tempo-panel { padding: 10px; display: flex; flex-direction: column; gap: 8px; width: 200px; }
 .tap-pad { height: 64px; flex-direction: column; gap: 2px; font-size: 15px; font-weight: 600; }
 .tap-pad:active { background: var(--accent-soft); border-color: var(--accent); }
@@ -234,7 +232,7 @@ button.tempo-tap.open { color: var(--text); background: var(--panel-3); }
 /* Audio state (transport/AudioStatus.tsx): a dot when ready, words otherwise. */
 button.audio-status { flex-shrink: 0; height: 24px; padding: 0 8px; gap: 6px; background: transparent; border-color: transparent; color: var(--muted); font-size: 11px; }
 .audio-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--meter-ok); flex-shrink: 0; }
-.audio-status.loading .audio-dot { background: var(--mute); animation: audio-pulse 1s ease-in-out infinite alternate; }
+.audio-status.loading .audio-dot { background: var(--warn); animation: audio-pulse 1s ease-in-out infinite alternate; }
 .audio-status.error { background: color-mix(in srgb, var(--danger) 14%, transparent); border-color: var(--danger); color: var(--danger-text); font-weight: 600; }
 .audio-status.error .audio-dot { background: var(--danger); }
 @keyframes audio-pulse { from { opacity: 0.35; } to { opacity: 1; } }
@@ -369,13 +367,8 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
   border-radius: 3px;
   color: var(--muted);
 }
-.ms.mute.on, .ms.mute.on:hover:not(:disabled) { background: var(--mute); border-color: var(--mute); color: var(--mute-ink); }
-.ms.solo.on, .ms.solo.on:hover:not(:disabled) { background: var(--solo); border-color: var(--solo); color: var(--solo-ink); }
 .ms.fx { width: 24px; font-size: 11px; }
-.ms.fx.on { color: var(--accent-text); border-color: var(--accent); }
-/* Automation (A): accent when the track has lanes with points; filled while its lanes are open. */
-.ms.auto.on { color: var(--accent-text); border-color: var(--accent); }
-.ms.auto.open, .ms.auto.open:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
+/* Automation (A): flagged when the track has automation; on while its lanes are shown. */
 input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* Automation lanes under a track (timeline/AutomationLane.tsx). */
@@ -536,7 +529,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .row-header.zoom .snap { display: flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted); font-size: 11px; }
 .row-header.zoom select { font-size: 11px; }
 .follow-toggle { width: 26px; height: 22px; padding: 0; margin-left: 4px; display: grid; place-items: center; }
-.follow-toggle.active, .follow-toggle.active:hover:not(:disabled) { border-color: var(--accent); color: var(--accent-text); }
 .clip-lane { cursor: default; }
 .clip { cursor: grab; }
 .clip.selected { box-shadow: 0 0 0 1.5px var(--strong); z-index: 2; }
@@ -641,7 +633,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 .shelf-button { width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); }
 .shelf-button:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
-.shelf-button.on, .shelf-button.on:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
 
 .tool-card {
   width: 290px;
@@ -675,10 +666,6 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .segmented { display: inline-flex; }
 .segmented.full { display: flex; }
 .segmented.full button { flex: 1; }
-.segmented button { border-radius: 0; }
-.segmented button + button { border-left: none; }
-.segmented button:first-child { border-radius: var(--radius) 0 0 var(--radius); }
-.segmented button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .chord-card .degrees { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .chord-card .degrees button { padding: 0; font-variant-numeric: tabular-nums; }
 /* The Chords view's card (ToolShelf.tsx): narrower, the chords in two rows, labels above their controls. */
@@ -695,11 +682,11 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .zoom-controls.floating { position: absolute; right: 18px; bottom: 18px; }
 .roll-body .zoom-controls.floating { bottom: 82px; }
 
-/* Segmented control (two or three toggle buttons joined) */
-.segmented { display: inline-flex; }
+/* Segmented control (two or three toggle buttons joined); the chosen one's outline sits on top. */
 .segmented button { border-radius: 0; margin-left: -1px; }
 .segmented button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
 .segmented button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+.segmented button.on { position: relative; z-index: 1; }
 
 /* Drum step grid */
 .step-grid-wrap { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }

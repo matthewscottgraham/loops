@@ -47,7 +47,7 @@ export function FileMenuButton() {
     <>
       <button
         ref={button}
-        className={`file-menu-button ${phone ? "icon" : ""} ${at ? "on" : ""}`}
+        className={`file-menu-button ${phone ? "icon" : ""} ${at ? "open" : ""}`}
         aria-label="File"
         aria-haspopup="menu"
         aria-expanded={!!at}

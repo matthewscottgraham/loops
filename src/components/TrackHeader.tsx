@@ -73,7 +73,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           S
         </button>
         <button
-          className={`ms fx ${fxChanged(track) ? "on" : ""}`}
+          className={`ms fx ${fxChanged(track) ? "flagged" : ""} ${open?.kind === "fx" ? "open" : ""}`}
           aria-label={`Effects for ${track.name}`}
           aria-haspopup="dialog"
           aria-expanded={open?.kind === "fx"}
@@ -83,7 +83,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           FX
         </button>
         <button
-          className={`ms auto ${anyAutomation ? "on" : ""} ${lanesOpen ? "open" : ""}`}
+          className={`ms auto ${anyAutomation ? "flagged" : ""} ${lanesOpen ? "on" : ""}`}
           onClick={() => toggleAutomation(track.id)}
           aria-label={`Automation for ${track.name}`}
           aria-expanded={lanesOpen}

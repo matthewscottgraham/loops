@@ -20,7 +20,7 @@ export function MetronomeControl() {
   return (
     <div className="metronome-control">
       <button
-        className={`metronome-toggle ${enabled ? "active" : ""}`}
+        className={`metronome-toggle ${enabled ? "on" : ""}`}
         onClick={toggleMetronome}
         title={`Metronome (K)${countIn}`}
         aria-label="Metronome"
@@ -30,7 +30,7 @@ export function MetronomeControl() {
       </button>
       <button
         ref={menuButton}
-        className={`metronome-menu-button ${at ? "open" : ""} ${countInBars > 0 ? "has-count-in" : ""}`}
+        className={`metronome-menu-button ${at ? "open" : ""} ${countInBars > 0 ? "flagged" : ""}`}
         aria-label="Metronome options: count-in and click volume"
         aria-haspopup="dialog"
         aria-expanded={!!at}

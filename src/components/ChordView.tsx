@@ -423,10 +423,10 @@ export function ChordView({ target }: { target: RollTarget }) {
 
       <div className="cv-footer">
         <span className="segmented" role="group" aria-label="How the chords are played">
-          <button className={rhythm.style === "block" ? "on" : ""} onClick={() => edit("Block chords", (d) => setChordRhythm(d, pattern.id, { style: "block" }))}>
+          <button className={rhythm.style === "block" ? "on" : ""} aria-pressed={rhythm.style === "block"} onClick={() => edit("Block chords", (d) => setChordRhythm(d, pattern.id, { style: "block" }))}>
             Block
           </button>
-          <button className={rhythm.style === "arp" ? "on" : ""} onClick={() => edit("Arpeggio", (d) => setChordRhythm(d, pattern.id, { style: "arp" }))}>
+          <button className={rhythm.style === "arp" ? "on" : ""} aria-pressed={rhythm.style === "arp"} onClick={() => edit("Arpeggio", (d) => setChordRhythm(d, pattern.id, { style: "arp" }))}>
             Arpeggio
           </button>
         </span>

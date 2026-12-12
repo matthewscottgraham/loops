@@ -76,7 +76,7 @@ export function Timeline() {
               </select>
             </label>
             <button
-              className={`ghost follow-toggle ${follows ? "active" : ""}`}
+              className={`ghost follow-toggle ${follows ? "on" : ""}`}
               aria-pressed={follows}
               aria-label="Automation follows clips"
               title={follows ? "Automation follows clips: moving, copying or pasting a clip takes the automation under it. Click to leave automation in place." : "Automation stays put when clips move. Click to make it follow clips."}
