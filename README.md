@@ -4,18 +4,19 @@
 
 Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (Loops → Choose SoundFont… on the Mac, or the audio status menu).
 
-![The arrangement: tracks of linked loops, with volume and pan automation lanes open](docs/screenshots/arrange.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/arrange-dark.png"><img alt="The arrangement: tracks of linked loops, with volume and pan automation lanes open" src="docs/screenshots/arrange-light.png"></picture>
 
 ## What it does
 
 - **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Drag loops in from the Loops panel, repeat one by dragging a clip's edge, and split, trim, transpose or mute single clips. Extract loop turns part of the song into a new loop. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo (with tap tempo), time signature and key can change during the song.
 - **Write loops:** a piano roll that snaps to the grid, shades notes outside the song's key and moves notes by steps of its scale, with a collapsible velocity lane and the other tracks drawn faintly behind. A Chords view builds a loop from chord blocks played as block chords or arpeggios. Drum loops open in a step grid.
 - **Mix:** volume, pan, mute, solo, and reverb and chorus sends per track, plus automation lanes for volume, pan, reverb, chorus and vibrato: box-select, move, copy and paste points, and bend segments into curves. Automation moves, copies and pastes with the clips above it (toggle beside Snap). Up to 15 instrument tracks (one MIDI channel each) and any number of drum tracks. Play with the metronome on, with a count-in.
+- **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark (Loops → Appearance on the Mac, the File menu on iPhone and iPad).
 - **Files:** projects save as `.loops` files, with Open Recent, and crash recovery keeps a copy of unsaved changes. Imports MIDI (controller changes become automation lanes) and TuxGuitar (`.tg` 0.9–1.1). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
 
 | Loop editor | Drum steps |
 |---|---|
-| ![The piano roll under the arrangement, editing the Lead track's melody](docs/screenshots/editor.png) | ![The drum step grid](docs/screenshots/drums.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/editor-dark.png"><img alt="The piano roll under the arrangement, editing the Lead track's melody" src="docs/screenshots/editor-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/drums-dark.png"><img alt="The drum step grid" src="docs/screenshots/drums-light.png"></picture> |
 
 Press **⌘/** (or **?**) in the app for every keyboard shortcut. [DESIGN.md](DESIGN.md) has the design, the file formats and how each feature works.
 
@@ -32,7 +33,9 @@ npm run tauri dev
 
 ### iPhone and iPad
 
-![The compact layout on an iPhone in landscape](docs/screenshots/compact.png)
+| Arrangement | Chords |
+|---|---|
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/compact-dark.png"><img alt="The compact layout on an iPhone in landscape" src="docs/screenshots/compact-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/chords-dark.png"><img alt="The Chords view on an iPhone: chord blocks, their rhythm and the Chord tool" src="docs/screenshots/chords-light.png"></picture> |
 
 Needs Xcode and an iOS simulator runtime that matches Xcode's SDK version exactly. Your Apple team ID comes from the environment, not the repo:
 
@@ -61,7 +64,7 @@ CI runs the type-check, the UI tests, clippy (no warnings allowed) and the engin
 
 ## Screenshots
 
-The images above come from `npm run screenshots` (needs Google Chrome). It builds the UI in a screenshots mode, sets up each scene from the demo song (`src/screenshots.ts`), and captures it with headless Chrome into `docs/screenshots/`. Run it again after UI changes; add a scene by adding a name to `SCENES` and a `shot` line to `scripts/screenshots.sh`.
+The images above come from `npm run screenshots` (needs Google Chrome). It builds the UI in a screenshots mode, sets up each scene from the demo song (`src/screenshots.ts`), and captures it in the light and dark themes with headless Chrome into `docs/screenshots/<scene>-<light|dark>.png`. The README shows whichever matches your GitHub theme. Run it again after UI changes; add a scene by adding a name to `SCENES` and a `shot` line to `scripts/screenshots.sh`.
 
 ## Layout
 

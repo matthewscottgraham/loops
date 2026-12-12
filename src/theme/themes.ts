@@ -105,6 +105,7 @@ export function buildTokens(spec: ThemeSpec, mode: ThemeMode, palette: string[])
     outside: dark ? shade(bg, 0.5) : textC,
     "outside-alpha": dark ? "0.55" : "0.1",
     "clip-text": dark ? "#f4f4f5" : textC,
+    "lane-shade": dark ? "rgba(0, 0, 0, 0.18)" : `color-mix(in srgb, ${textC} 6%, transparent)`,
     thumb,
     "thumb-hover": dark ? "#ffffff" : mix(raised, textC, 0.1),
     "slider-fill": mix(muted, textC, 0.5),

@@ -1,12 +1,14 @@
 // Scenes for the README screenshots (scripts/screenshots.sh). Built only in
 // the "screenshots" mode, and picked with ?shot=<name>: each one starts from
-// the demo song and sets up the screen through the app's own actions.
+// the demo song and sets up the screen through the app's own actions, in the
+// theme given by &theme=light|dark (Match System when absent).
 
 import { automationEdits, selectPoints, showLane, toggleAutomation } from "./state/automation";
 import { useProject } from "./state/project";
 import { openRoll } from "./state/roll";
 import { useTransport } from "./state/transport";
 import { PPQ } from "./model/types";
+import { isAppearance, setAppearance } from "./theme/applyTheme";
 
 const BAR = PPQ * 4;
 
@@ -40,7 +42,10 @@ const SCENES: Record<string, () => void> = {
 
 /** Set up the scene named in the URL, if any. */
 export function stageScreenshot() {
-  const name = new URLSearchParams(location.search).get("shot");
+  const params = new URLSearchParams(location.search);
+  const name = params.get("shot");
+  const theme = params.get("theme");
+  if (isAppearance(theme)) setAppearance(theme);
   const scene = name ? SCENES[name] : undefined;
   if (!scene) return;
   scene();
