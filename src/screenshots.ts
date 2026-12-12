@@ -34,6 +34,8 @@ const SCENES: Record<string, () => void> = {
   editor: () => openRoll(clipOn("Lead").id),
   drums: () => openRoll(clipOn("Drums").id),
   compact: automation,
+  // The Keys loop is chord blocks, so it opens in the Chords view with the Chord tool.
+  chords: () => openRoll(clipOn("Keys").id),
 };
 
 /** Set up the scene named in the URL, if any. */

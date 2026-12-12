@@ -48,3 +48,4 @@ shot arrange 1440 860
 shot editor  1440 860
 shot drums   1440 860
 shot compact  844 390
+shot chords   844 390
