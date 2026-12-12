@@ -25,6 +25,19 @@ pub struct LoopRegion {
     pub end_tick: u64,
 }
 
+/// A time signature from `tick` on (the UI puts them on bar lines).
+/// Numbers are checked when compiled: a bad one is skipped, not trusted.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MeterPoint {
+    pub tick: u64,
+    pub num: u32,
+    pub den: u32,
+}
+
+/// Beats per bar allowed in a time signature.
+pub const MAX_BEATS_PER_BAR: u32 = 32;
+
 /// A note in absolute song ticks (clips/patterns are already flattened by the UI).
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -77,6 +90,9 @@ pub struct TrackIn {
 pub struct PlaybackModel {
     pub ppq: u32,
     pub tempo_map: Vec<TempoPoint>,
+    /// Time signatures, for the metronome; empty means 4/4 throughout.
+    #[serde(default)]
+    pub meter_map: Vec<MeterPoint>,
     pub loop_region: Option<LoopRegion>,
     /// Where playback stops when no loop region is active.
     pub end_tick: u64,
@@ -113,6 +129,8 @@ pub struct CompiledSong {
     pub ppq: f64,
     /// Sorted by tick, first point at tick 0.
     pub tempo_map: Vec<TempoPoint>,
+    /// Valid time signatures, sorted by tick, first at tick 0.
+    pub meter_map: Vec<MeterPoint>,
     /// Sorted by tick; note-offs come before note-ons at the same tick.
     pub events: Vec<Event>,
     /// (channel, program) per track.
@@ -136,6 +154,37 @@ pub struct ResolvedMix {
     /// Per channel CC91 (reverb) / CC93 (chorus) sends.
     pub channel_reverb: [Option<u8>; NUM_CHANNELS],
     pub channel_chorus: [Option<u8>; NUM_CHANNELS],
+}
+
+const FOUR_FOUR: MeterPoint = MeterPoint { tick: 0, num: 4, den: 4 };
+
+/// Ticks in one beat of a `den` time signature (a quarter note for 4).
+fn beat_ticks(ppq: f64, den: u32) -> f64 {
+    ppq * 4.0 / den as f64
+}
+
+/// Keep the time signatures that make sense (beats per bar 1-32; a beat of
+/// a whole note to a 32nd, at least a tick long), sorted, starting at tick 0.
+fn compile_meters(meters: &[MeterPoint], ppq: u32) -> Vec<MeterPoint> {
+    let mut out: Vec<MeterPoint> = meters
+        .iter()
+        .copied()
+        .filter(|m| (1..=MAX_BEATS_PER_BAR).contains(&m.num) && matches!(m.den, 1 | 2 | 4 | 8 | 16 | 32) && beat_ticks(ppq as f64, m.den) >= 1.0)
+        .collect();
+    out.sort_by_key(|m| m.tick);
+    // Later changes at the same tick win.
+    out.reverse();
+    out.dedup_by_key(|m| m.tick);
+    out.reverse();
+    match out.first() {
+        Some(first) if first.tick == 0 => {}
+        Some(first) => {
+            let first = MeterPoint { tick: 0, ..*first };
+            out.insert(0, first);
+        }
+        None => out.push(FOUR_FOUR),
+    }
+    out
 }
 
 impl ResolvedMix {
@@ -211,6 +260,7 @@ impl CompiledSong {
         CompiledSong {
             ppq: 960.0,
             tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
+            meter_map: vec![FOUR_FOUR],
             events: Vec::new(),
             tracks: Vec::new(),
             loop_region: None,
@@ -251,8 +301,10 @@ impl CompiledSong {
             tempo_map.insert(0, TempoPoint { tick: 0, bpm });
         }
 
+        let ppq = model.ppq.max(1);
         let song = CompiledSong {
-            ppq: model.ppq.max(1) as f64,
+            ppq: ppq as f64,
+            meter_map: compile_meters(&model.meter_map, ppq),
             tempo_map,
             events,
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
@@ -287,6 +339,38 @@ impl CompiledSong {
             .partition_point(|t| (t.tick as f64) <= tick)
             .saturating_sub(1);
         self.tempo_map[idx].bpm
+    }
+
+    /// The time signature in effect at `tick`: (beats per bar, beat unit).
+    pub fn meter_at(&self, tick: f64) -> (u32, u32) {
+        let m = self.meter_segment(tick);
+        (m.num, m.den)
+    }
+
+    /// Ticks in one beat of the time signature at `tick`.
+    pub fn beat_ticks_at(&self, tick: f64) -> f64 {
+        beat_ticks(self.ppq, self.meter_segment(tick).den)
+    }
+
+    fn meter_segment(&self, tick: f64) -> MeterPoint {
+        let idx = self.meter_map.partition_point(|m| (m.tick as f64) <= tick).saturating_sub(1);
+        self.meter_map.get(idx).copied().unwrap_or(FOUR_FOUR)
+    }
+
+    /// The first beat at or after `tick`: its tick and whether it starts a bar.
+    pub fn beat_at_or_after(&self, tick: f64) -> (f64, bool) {
+        let tick = tick.max(0.0);
+        let idx = self.meter_map.partition_point(|m| (m.tick as f64) <= tick).saturating_sub(1);
+        let m = self.meter_map.get(idx).copied().unwrap_or(FOUR_FOUR);
+        let len = beat_ticks(self.ppq, m.den);
+        // A hair of slack so a beat exactly at `tick` isn't missed to rounding.
+        let k = ((tick - m.tick as f64) / len - 1e-9).ceil().max(0.0);
+        let beat = m.tick as f64 + k * len;
+        match self.meter_map.get(idx + 1) {
+            // The next time signature starts first: its first beat starts a bar.
+            Some(next) if (next.tick as f64) <= beat => (next.tick as f64, true),
+            _ => (beat, (k as u64).is_multiple_of(m.num as u64)),
+        }
     }
 
     /// Index of the first event at or after `tick`.

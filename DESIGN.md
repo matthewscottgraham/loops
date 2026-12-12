@@ -136,7 +136,7 @@ Clip    { id, trackId, patternId, startTick: number,
 
 ## 8. Out of scope for v1
 
-MIDI keyboard input/recording (not planned: Loops is mouse-first), a metronome, external MIDI out, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux.
+MIDI keyboard input/recording (not planned: Loops is mouse-first), external MIDI out, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux.
 
 ## 9. After v1
 
@@ -148,3 +148,8 @@ MIDI keyboard input/recording (not planned: Loops is mouse-first), a metronome, 
 - **Groove:** swing is part of quantize (every second grid step pushed late), so applying it twice changes nothing; humanize and strum are one-off edits. ⌥↑/↓ moves notes by scale degrees.
 - **Piano roll:** other tracks' notes drawn faintly; drum loops open in a step grid by default.
 - **Audio export:** the song, the loop region or one loop as a 16-bit 44.1 kHz WAV. Rust renders it off the audio thread with a synth of its own built from the loaded SoundFont, so playback carries on; progress comes back on a channel and it can be cancelled. The song and region get the reverb tail (until silent, at most 5 s); a loop is the second of two passes, so it joins up when repeated. Every export is normalized so its peak is at −1 dBFS (quiet mixes come up, loud ones down; silence is left alone), so files play at a full level in other apps even though the app itself plays quieter. Capped at 15 minutes (the render is held in memory). On iPhone/iPad the file goes to the share sheet from a Share button, as the sheet only opens from a fresh tap. MIDI and audio export share `exportModel` so they pick the same notes.
+- **Metronome and count-in:** the engine clicks on each beat of the time-signature map (an accent on beat 1), so it follows meter changes, seeks and loop wraps. The UI sends the meter map with the playback model (an audition gets the meter where its clip starts). The click is a short synthesized sine mixed in after master volume and the level meter, so it isn't in the song, the meter or exports. A count-in of 1–2 bars in the meter at the cursor plays before the song starts, even with the metronome off; transport reports the beats left so the UI shows "Count-in N" and holds the playhead until the song starts. On/off, volume and count-in are app settings (the settings file), not part of the project. K toggles it.
+
+## 10. To do
+
+- **Match the app's level and the export's.** Audio export is normalized to a −1 dBFS peak, but the app plays the mix as it is (the demo peaks around −12 dBFS), so exports sound louder than playback. Make them match: for example, a master limiter with make-up gain in the engine so the app plays at the same level, or an export option to keep the app's level.

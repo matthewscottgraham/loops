@@ -1,7 +1,7 @@
 // Flattens a Project (patterns + clips) into the engine's PlaybackModel.
 
-import type { MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
-import { barToTick, bpmAt, normalizeTempoMap, tickToBar } from "./time";
+import type { MeterPoint, MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
+import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "./time";
 import type { Clip, Pattern, Project, Track } from "./types";
 import type { SongKeys } from "./keys";
 import { loopKeyAt, patternNotes } from "./chordParts";
@@ -44,6 +44,11 @@ export function clipNotes(clip: Clip, pattern: Pattern, keys: SongKeys): Playbac
   return out;
 }
 
+/** The time signatures with their bars as ticks, for the metronome. */
+export function compileMeters(project: Project): MeterPoint[] {
+  return normalizeMeterMap(project.meterMap).map((m) => ({ tick: barToTick(project.ppq, project.meterMap, m.bar), num: m.num, den: m.den }));
+}
+
 /** End of the last clip, rounded up to a whole bar. */
 export function songEndTick(project: Project): number {
   const last = project.clips.reduce((m, c) => Math.max(m, c.startTick + c.lengthTicks), 0);
@@ -74,6 +79,7 @@ export function compileProject(project: Project): PlaybackModel {
   return {
     ppq: project.ppq,
     tempoMap: normalizeTempoMap(project.tempoMap),
+    meterMap: compileMeters(project),
     loopRegion: lr && lr.enabled && lr.endTick > lr.startTick ? { startTick: lr.startTick, endTick: lr.endTick } : null,
     endTick: songEndTick(project),
     masterVolume: project.master.volume,
@@ -126,6 +132,7 @@ export function compileAudition(project: Project, clipId: string): PlaybackModel
   return {
     ppq: project.ppq,
     tempoMap: [{ tick: 0, bpm: bpmAt(project.tempoMap, clip.startTick) }],
+    meterMap: [{ tick: 0, ...meterAtBar(project.meterMap, tickToBar(project.ppq, project.meterMap, clip.startTick)) }],
     loopRegion: { startTick: 0, endTick: L },
     endTick: L,
     masterVolume: project.master.volume,

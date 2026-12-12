@@ -2,6 +2,7 @@
 //! sequencer. Control threads talk to it through a command channel; the
 //! audio callback reports position through atomics.
 
+pub mod metronome;
 pub mod model;
 pub mod render;
 pub mod sequencer;
@@ -19,7 +20,8 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 use serde::Serialize;
 
 use model::{CompiledSong, MixerModel, PlaybackModel, ResolvedMix};
-use sequencer::{MidiSink, Sequencer};
+use metronome::{Click, MetronomeSettings};
+use sequencer::{Beat, MidiSink, Sequencer};
 
 /// Frames rendered per sequencer step; bounds event timing jitter
 /// (~1.3 ms at 48 kHz).
@@ -44,6 +46,8 @@ pub enum Command {
     NoteOff { channel: u8, key: u8 },
     /// Swap in a synth built from another SoundFont (built off the audio thread).
     SetSynth(Box<Synthesizer>),
+    /// Metronome on/off, click volume and count-in, applied at once.
+    SetMetronome(MetronomeSettings),
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -78,6 +82,8 @@ pub struct Shared {
     /// Max absolute output sample since last read (f32 bits; positive
     /// floats order like their bit patterns, so `fetch_max` works).
     peak_bits: AtomicU32,
+    /// Count-in beats still to play (0 when not counting in).
+    count_in: AtomicU32,
 }
 
 impl Shared {
@@ -87,6 +93,11 @@ impl Shared {
 
     pub fn audition_tick(&self) -> f64 {
         f64::from_bits(self.audition_tick_bits.load(Ordering::Relaxed))
+    }
+
+    /// Count-in beats still to play, counting the one sounding now (0 when not counting in).
+    pub fn count_in(&self) -> u32 {
+        self.count_in.load(Ordering::Relaxed)
     }
 
     /// Peak output level since the last call, then reset.
@@ -111,8 +122,9 @@ pub struct Engine {
 impl Engine {
     /// Starts the engine thread: loads the SoundFont, opens the default
     /// output device and keeps the stream alive for the app's lifetime.
-    /// Start with the first SoundFont in `soundfonts` that loads.
-    pub fn start(soundfonts: Vec<PathBuf>) -> Engine {
+    /// Start with the first SoundFont in `soundfonts` that loads, and the
+    /// metronome as it was left.
+    pub fn start(soundfonts: Vec<PathBuf>, metronome: MetronomeSettings) -> Engine {
         let (tx, rx) = crossbeam_channel::unbounded::<Command>();
         // Bounded so the audio thread never allocates to send (an unbounded
         // channel grows in blocks). It's drained before every command; if a
@@ -124,6 +136,7 @@ impl Engine {
             auditioning: AtomicBool::new(false),
             audition_tick_bits: AtomicU64::new(0f64.to_bits()),
             peak_bits: AtomicU32::new(0),
+            count_in: AtomicU32::new(0),
         });
         let status = Arc::new(Mutex::new(EngineStatus::Loading));
         let presets = Arc::new(Mutex::new(Vec::new()));
@@ -136,7 +149,7 @@ impl Engine {
         std::thread::Builder::new()
             .name("audio-engine".into())
             .spawn(move || {
-                match open_stream(&soundfonts, rx, garbage_tx, thread_shared, thread_presets, thread_soundfont) {
+                match open_stream(StreamSetup { soundfonts: &soundfonts, rx, garbage_tx, shared: thread_shared, presets: thread_presets, current_soundfont: thread_soundfont, metronome: metronome.sanitized() }) {
                     Ok((stream, sample_rate, device, soundfont)) => {
                         *thread_status.lock().unwrap() = EngineStatus::Ready { sample_rate, device, soundfont };
                         // cpal streams are not Send: park this thread to keep it alive.
@@ -205,6 +218,11 @@ impl Engine {
         self.soundfont.lock().unwrap().clone()
     }
 
+    /// Metronome on/off, click volume and count-in (the next Play counts in).
+    pub fn set_metronome(&self, metronome: MetronomeSettings) {
+        self.send(Command::SetMetronome(metronome.sanitized()));
+    }
+
     /// Fast path for fader/mute/solo changes: no recompilation.
     pub fn set_mixer(&self, mixer: &MixerModel) {
         let mix = self.current.lock().unwrap().resolve_mix(mixer);
@@ -212,6 +230,36 @@ impl Engine {
     }
 }
 
+/// What the audio thread plays into: the synth, plus the click on the
+/// beats the sequencers report (all beats when the metronome is on, the
+/// count-in's either way).
+struct LiveSink<'a> {
+    synth: &'a mut Synthesizer,
+    click: &'a mut Click,
+    metronome: MetronomeSettings,
+}
+
+impl MidiSink for LiveSink<'_> {
+    fn note_on(&mut self, channel: u8, key: u8, velocity: u8) {
+        SynthSink(self.synth).note_on(channel, key, velocity);
+    }
+    fn note_off(&mut self, channel: u8, key: u8) {
+        SynthSink(self.synth).note_off(channel, key);
+    }
+    fn control_change(&mut self, channel: u8, controller: u8, value: u8) {
+        SynthSink(self.synth).control_change(channel, controller, value);
+    }
+    fn program_change(&mut self, channel: u8, program: u8) {
+        SynthSink(self.synth).program_change(channel, program);
+    }
+    fn beat(&mut self, beat: Beat) {
+        if beat.count_in || self.metronome.enabled {
+            self.click.trigger(beat.accent);
+        }
+    }
+}
+
+/// The synth alone: no metronome (also used by offline rendering, so exports never click).
 struct SynthSink<'a>(&'a mut Synthesizer);
 
 impl MidiSink for SynthSink<'_> {
@@ -247,14 +295,19 @@ fn read_soundfont(path: &Path) -> Result<(Arc<SoundFont>, Vec<PresetInfo>), Stri
     Ok((soundfont, list))
 }
 
-fn open_stream(
-    soundfonts: &[PathBuf],
+/// What the audio thread starts with.
+struct StreamSetup<'a> {
+    soundfonts: &'a [PathBuf],
     rx: Receiver<Command>,
     garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
     presets: Arc<Mutex<Vec<PresetInfo>>>,
     current_soundfont: Arc<Mutex<Option<Arc<SoundFont>>>>,
-) -> Result<(cpal::Stream, u32, String, String), String> {
+    metronome: MetronomeSettings,
+}
+
+fn open_stream(setup: StreamSetup) -> Result<(cpal::Stream, u32, String, String), String> {
+    let StreamSetup { soundfonts, rx, garbage_tx, shared, presets, current_soundfont, metronome } = setup;
     let host = cpal::default_host();
     let device = host
         .default_output_device()
@@ -294,6 +347,10 @@ fn open_stream(
         sample_rate: sample_rate as f64,
         left: vec![0.0; SUB_BLOCK],
         right: vec![0.0; SUB_BLOCK],
+        click: Click::new(sample_rate as f32),
+        metronome,
+        click_left: vec![0.0; SUB_BLOCK],
+        click_right: vec![0.0; SUB_BLOCK],
     };
 
     let stream = match sample_format {
@@ -319,6 +376,10 @@ struct Renderer {
     sample_rate: f64,
     left: Vec<f32>,
     right: Vec<f32>,
+    click: Click,
+    metronome: MetronomeSettings,
+    click_left: Vec<f32>,
+    click_right: Vec<f32>,
 }
 
 impl Renderer {
@@ -340,7 +401,7 @@ impl Renderer {
                         self.audition.stop(&mut sink);
                         self.seq.resync(&mut sink);
                     }
-                    self.seq.play();
+                    self.seq.play_with_count_in(self.metronome.count_in_bars);
                 }
                 Command::Stop => self.seq.stop(&mut sink),
                 Command::Seek(tick) => self.seq.seek(tick, &mut sink),
@@ -378,6 +439,7 @@ impl Renderer {
                 }
                 Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
                 Command::NoteOff { channel, key } => sink.note_off(channel, key),
+                Command::SetMetronome(m) => self.metronome = m,
             }
         }
     }
@@ -388,15 +450,20 @@ impl Renderer {
         let mut peak = 0f32;
         for chunk in out.chunks_mut(SUB_BLOCK * channels) {
             let frames = chunk.len() / channels;
-            self.seq
-                .advance(frames, self.sample_rate, &mut SynthSink(&mut self.synth));
-            self.audition
-                .advance(frames, self.sample_rate, &mut SynthSink(&mut self.synth));
+            let mut sink = LiveSink { synth: &mut self.synth, click: &mut self.click, metronome: self.metronome };
+            self.seq.advance(frames, self.sample_rate, &mut sink);
+            self.audition.advance(frames, self.sample_rate, &mut sink);
             let (l, r) = (&mut self.left[..frames], &mut self.right[..frames]);
             self.synth.render(l, r);
+            // The click, at its own volume and outside the level meter.
+            let (cl, cr) = (&mut self.click_left[..frames], &mut self.click_right[..frames]);
+            cl.fill(0.0);
+            cr.fill(0.0);
+            self.click.mix_into(cl, cr, self.metronome.volume);
             for (i, frame) in chunk.chunks_mut(channels).enumerate() {
                 let (ls, rs) = (l[i] * gain, r[i] * gain);
                 peak = peak.max(ls.abs()).max(rs.abs());
+                let (ls, rs) = (ls + cl[i], rs + cr[i]);
                 for (c, s) in frame.iter_mut().enumerate() {
                     let v = match c {
                         0 => ls,
@@ -409,6 +476,7 @@ impl Renderer {
         }
         self.shared.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
         self.shared.playing.store(self.seq.is_playing(), Ordering::Relaxed);
+        self.shared.count_in.store(self.seq.count_in_beats(), Ordering::Relaxed);
         self.shared
             .tick_bits
             .store(self.seq.tick().to_bits(), Ordering::Relaxed);
@@ -473,7 +541,7 @@ mod tests {
     #[test]
     #[ignore]
     fn engine_plays_through_device() {
-        let engine = Engine::start(vec![sf2()]);
+        let engine = Engine::start(vec![sf2()], MetronomeSettings::default());
         for _ in 0..100 {
             if !matches!(*engine.status.lock().unwrap(), EngineStatus::Loading) {
                 break;
@@ -485,6 +553,7 @@ mod tests {
         let model = PlaybackModel {
             ppq: 960,
             tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
+            meter_map: vec![],
             loop_region: Some(LoopRegion { start_tick: 0, end_tick: 3840 }),
             end_tick: 3840,
             master_volume: 0.3,

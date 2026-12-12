@@ -43,7 +43,7 @@ cd src-tauri && cargo test -- --include-ignored  # also plays through the audio 
 
 All eight stages are done: the audio engine, the project model with linked clips, undo/redo, tempo and time-signature changes, loop region, a smooth playhead, track management with live volume, pan, mute and solo, clip editing on the timeline, a piano roll with audition, and files: `.loops` projects, MIDI import/export, extract-loop, and TuxGuitar import, plus polish: a choice of SoundFont, a shortcuts sheet, an app icon, and opening files from Finder.
 
-Since then: per-track reverb and chorus, exporting one loop or the loop region as MIDI, audio export (WAV), Open Recent and crash recovery, song sections, a Loops panel, tap tempo, swing, humanize and strum, moving notes by scale steps, other tracks shown in the piano roll, and a drum step grid.
+Since then: per-track reverb and chorus, exporting one loop or the loop region as MIDI, audio export (WAV), a metronome with count-in, Open Recent and crash recovery, song sections, a Loops panel, tap tempo, swing, humanize and strum, moving notes by scale steps, other tracks shown in the piano roll, and a drum step grid.
 
 Press ⌘/ (or ?) in the app for the full list of keyboard shortcuts.
 
@@ -53,6 +53,7 @@ Timeline editing:
 |---|---|
 | Add a track | + Instrument or + Drums under the tracks: choose the instrument (or kit) first; the track is named after it |
 | Move the playhead | Click or drag in the bar numbers (⌘ ignores the beat grid) |
+| Metronome | The metronome button beside Loop, or K. The ▾ beside it sets a count-in (off, 1 or 2 bars, clicked even with the metronome off) and the click's volume; the count-in shows in place of the position |
 | New loop | + New loop in an empty lane, double-click an empty lane, or right-click → New loop here; the loop opens in the editor |
 | Select | Click; Shift-click to add; drag on empty space for a box; ⌘A for all |
 | Move / linked copy | Drag; hold Alt (⌥) while dragging to copy |

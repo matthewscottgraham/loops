@@ -174,6 +174,23 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 .loop-toggle { height: 32px; margin-left: 4px; background: transparent; border-color: var(--line); color: var(--muted); }
 .loop-toggle:hover:not(:disabled) { color: var(--text); }
 .loop-toggle.active, .loop-toggle.active:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+/* Metronome (transport/MetronomeControl.tsx): a mode like Loop, with its options menu joined on. */
+.metronome-control { display: flex; margin-left: 4px; }
+.metronome-toggle, .metronome-menu-button { height: 32px; background: transparent; border-color: var(--line); color: var(--muted); }
+.metronome-toggle { width: 34px; padding: 0; border-radius: var(--radius) 0 0 var(--radius); }
+.metronome-menu-button { width: 20px; padding: 0; border-left: none; border-radius: 0 var(--radius) var(--radius) 0; }
+.metronome-toggle:hover:not(:disabled), .metronome-menu-button:hover:not(:disabled), .metronome-menu-button.open { color: var(--text); }
+.metronome-toggle.active, .metronome-toggle.active:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.metronome-toggle.active + .metronome-menu-button { border-color: var(--accent); }
+/* The caret turns accent when a count-in is set, as it changes what Play does. */
+.metronome-menu-button.has-count-in { color: var(--accent); }
+.metronome-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; width: 240px; }
+.metronome-row { display: flex; flex-direction: column; gap: 5px; }
+.metronome-label { font-size: 12px; font-weight: 600; }
+.metronome-panel .segmented button { flex: 1; height: 28px; }
+.metronome-panel .segmented { display: flex; }
+.metronome-hint { margin: -2px 0 2px; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.position .bars.count-in { color: var(--accent); }
 /* Tempo: the field plus a menu for Tap, halve and double (transport/TempoField.tsx). */
 /* Tempo track header's Tap button (timeline/TempoTap.tsx). */
 button.tempo-tap { margin-left: auto; height: 20px; padding: 0 7px; font-size: 11px; }
@@ -654,6 +671,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready { display: none; }
   .position { padding: 3px 8px; }
   .position .bars { font-size: 15px; min-width: 0; }
+  .metronome-toggle { width: 34px; }
+  .metronome-menu-button { width: 24px; }
   .field { gap: 4px; }
   .master input[type="range"] { width: 64px; }
   .transport .view-switch button { padding: 0 9px; }

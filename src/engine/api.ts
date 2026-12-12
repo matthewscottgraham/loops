@@ -1,7 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockEngine } from "./mock";
-import type { EngineStatus, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
+import type { EngineStatus, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 const tauriEngine = {
   status: () => invoke<EngineStatus>("engine_status"),
@@ -33,6 +33,10 @@ const tauriEngine = {
     return bytes.length ? bytes : null;
   },
   cancelRender: () => invoke<void>("cancel_render"),
+  /** The metronome as it was left. */
+  metronome: () => invoke<MetronomeSettings>("metronome"),
+  /** Change the metronome now and remember it; resolves to the settings as applied. */
+  setMetronome: (settings: MetronomeSettings) => invoke<MetronomeSettings>("set_metronome", { settings }),
   onTransport: (cb: (e: TransportEvent) => void): Promise<() => void> =>
     listen<TransportEvent>("transport", (e) => cb(e.payload)),
 };

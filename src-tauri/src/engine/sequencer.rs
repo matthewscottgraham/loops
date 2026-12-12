@@ -1,5 +1,7 @@
 //! Real-time-safe sequencer: advances a tick position by audio frames and
-//! fires MIDI events into a [`MidiSink`]. No allocation in `advance`.
+//! fires MIDI events into a [`MidiSink`], along with the beats it passes
+//! (for the metronome) and an optional count-in before the song starts.
+//! No allocation in `advance`.
 
 use std::sync::Arc;
 
@@ -10,6 +12,26 @@ pub trait MidiSink {
     fn note_off(&mut self, channel: u8, key: u8);
     fn control_change(&mut self, channel: u8, controller: u8, value: u8);
     fn program_change(&mut self, channel: u8, program: u8);
+    /// A beat passed (the metronome's cue). Most sinks ignore it.
+    fn beat(&mut self, _beat: Beat) {}
+}
+
+/// A beat of the song or of the count-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Beat {
+    /// The first beat of a bar.
+    pub accent: bool,
+    /// Part of the count-in before the song starts.
+    pub count_in: bool,
+}
+
+/// Bars of count-in still to play, in ticks at the tempo where playback started.
+#[derive(Clone, Copy, Default)]
+struct CountIn {
+    left: f64,
+    total: f64,
+    beat: f64,
+    beats_per_bar: u32,
 }
 
 const MAX_ACTIVE: usize = 2048;
@@ -31,6 +53,9 @@ pub struct Sequencer {
     active: Vec<Active>,
     /// Last value sent per channel for each of the mixer CCs (volume, pan, reverb, chorus).
     sent: [[Option<u8>; 4]; NUM_CHANNELS],
+    /// The next beat to report, and whether it starts a bar.
+    next_beat: (f64, bool),
+    count_in: CountIn,
 }
 
 impl Sequencer {
@@ -43,6 +68,8 @@ impl Sequencer {
             cursor: 0,
             active: Vec::with_capacity(MAX_ACTIVE),
             sent: [[None; 4]; NUM_CHANNELS],
+            next_beat: (0.0, true),
+            count_in: CountIn::default(),
         }
     }
 
@@ -74,6 +101,7 @@ impl Sequencer {
         }
         let old_song = std::mem::replace(&mut self.song, song);
         self.cursor = self.song.event_index_at(self.tick);
+        self.next_beat = self.song.beat_at_or_after(self.tick);
         let old_mix = self.set_mix(mix, sink);
         (old_song, old_mix)
     }
@@ -116,11 +144,32 @@ impl Sequencer {
     }
 
     pub fn play(&mut self) {
+        self.play_with_count_in(0);
+    }
+
+    /// Play after `bars` bars of count-in beats, at the tempo and time
+    /// signature where playback starts (none for 0).
+    pub fn play_with_count_in(&mut self, bars: u32) {
         self.playing = true;
+        self.next_beat = self.song.beat_at_or_after(self.tick);
+        self.count_in = CountIn::default();
+        if bars > 0 {
+            let (beats_per_bar, _) = self.song.meter_at(self.tick);
+            let beat = self.song.beat_ticks_at(self.tick);
+            let total = (bars * beats_per_bar) as f64 * beat;
+            self.count_in = CountIn { left: total, total, beat, beats_per_bar };
+        }
+    }
+
+    /// Count-in beats still to play, counting the one sounding now (0 when not counting in).
+    pub fn count_in_beats(&self) -> u32 {
+        let c = &self.count_in;
+        if c.left > 0.0 { (c.left / c.beat - 1e-9).ceil() as u32 } else { 0 }
     }
 
     pub fn stop(&mut self, sink: &mut impl MidiSink) {
         self.playing = false;
+        self.count_in = CountIn::default();
         self.release_all(sink);
     }
 
@@ -128,6 +177,7 @@ impl Sequencer {
         self.release_all(sink);
         self.tick = tick.max(0.0);
         self.cursor = self.song.event_index_at(self.tick);
+        self.next_beat = self.song.beat_at_or_after(self.tick);
     }
 
     /// Advance by `frames` at `sample_rate`, firing every event that falls
@@ -139,6 +189,12 @@ impl Sequencer {
         }
         let ticks_per_frame = self.song.bpm_at(self.tick) / 60.0 * self.song.ppq / sample_rate;
         let mut remaining = frames as f64 * ticks_per_frame;
+        if self.count_in.left > 0.0 {
+            remaining = self.advance_count_in(remaining, sink);
+            if remaining <= 0.0 {
+                return;
+            }
+        }
 
         // Bounded loop: each iteration either finishes or consumes a wrap.
         for _ in 0..64 {
@@ -149,14 +205,17 @@ impl Sequencer {
             if let Some(region) = loop_end {
                 let end = region.end_tick as f64;
                 if target >= end {
+                    self.beats_until(end, sink);
                     self.fire_until(end, sink);
                     self.release_all(sink);
                     remaining = target - end;
                     self.tick = region.start_tick as f64;
                     self.cursor = self.song.event_index_at(self.tick);
+                    self.next_beat = self.song.beat_at_or_after(self.tick);
                     continue;
                 }
             } else if self.song.end_tick > 0 && target >= self.song.end_tick as f64 {
+                self.beats_until(self.song.end_tick as f64, sink);
                 self.fire_until(self.song.end_tick as f64, sink);
                 self.stop(sink);
                 self.tick = 0.0;
@@ -164,9 +223,42 @@ impl Sequencer {
                 return;
             }
 
+            self.beats_until(target, sink);
             self.fire_until(target, sink);
             self.tick = target;
             return;
+        }
+    }
+
+    /// Spend up to `ticks` of the count-in, reporting its beats. Returns the ticks left over.
+    fn advance_count_in(&mut self, ticks: f64, sink: &mut impl MidiSink) -> f64 {
+        let c = self.count_in;
+        let start = c.total - c.left;
+        let used = ticks.min(c.left);
+        let end = start + used;
+        let mut k = (start / c.beat - 1e-9).ceil().max(0.0);
+        // Bounded: a block spans few beats; the cap only guards odd input.
+        for _ in 0..256 {
+            if k * c.beat >= end {
+                break;
+            }
+            sink.beat(Beat { accent: (k as u64).is_multiple_of(c.beats_per_bar as u64), count_in: true });
+            k += 1.0;
+        }
+        self.count_in.left = if c.left - used <= 1e-9 { 0.0 } else { c.left - used };
+        ticks - used
+    }
+
+    /// Report the song's beats before `end`.
+    fn beats_until(&mut self, end: f64, sink: &mut impl MidiSink) {
+        // Bounded: beats are at least a tick apart, and a block spans few.
+        for _ in 0..256 {
+            let (tick, accent) = self.next_beat;
+            if tick >= end {
+                return;
+            }
+            sink.beat(Beat { accent, count_in: false });
+            self.next_beat = self.song.beat_at_or_after(tick + 0.5);
         }
     }
 
@@ -225,11 +317,30 @@ mod tests {
         fn program_change(&mut self, c: u8, p: u8) {
             self.0.push(format!("pc {c} {p}"));
         }
+        fn beat(&mut self, b: Beat) {
+            self.0.push(format!("beat{}{}", if b.accent { " accent" } else { "" }, if b.count_in { " count-in" } else { "" }));
+        }
     }
     impl Log {
         fn notes(&self) -> Vec<&str> {
             self.0.iter().map(|s| s.as_str()).filter(|s| s.starts_with("on") || s.starts_with("off")).collect()
         }
+    }
+
+    /// Advance one frame (one tick) at a time; each beat reported as (tick it fell in, accent, count-in).
+    fn beats(seq: &mut Sequencer, log: &mut Log, frames: usize) -> Vec<(u64, bool, bool)> {
+        let mut out = Vec::new();
+        for _ in 0..frames {
+            let at = seq.tick() as u64;
+            let n = log.0.len();
+            seq.advance(1, SR, log);
+            for e in &log.0[n..] {
+                if e.starts_with("beat") {
+                    out.push((at, e.contains("accent"), e.contains("count-in")));
+                }
+            }
+        }
+        out
     }
 
     const MIX: TrackMix = TrackMix { volume: 1.0, pan: 0.0, mute: false, solo: false, reverb: 0.0, chorus: 0.0 };
@@ -239,7 +350,7 @@ mod tests {
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], loop_region, end_tick, master_volume: 1.0, tracks }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -379,5 +490,99 @@ mod tests {
         assert!((seq.tick() - 960.0).abs() < 1e-6);
         seq.advance(10, SR, &mut log);
         assert!((seq.tick() - 965.0).abs() < 1e-6, "half speed after tempo change");
+    }
+
+    #[test]
+    fn beats_follow_the_time_signatures() {
+        let mut m = model(vec![], None, 0);
+        // Two bars of 3/4, then 6/8 (eighth-note beats, 480 ticks).
+        m.meter_map = vec![MeterPoint { tick: 0, num: 3, den: 4 }, MeterPoint { tick: 5760, num: 6, den: 8 }];
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &m, &mut log);
+        seq.play();
+        let got = beats(&mut seq, &mut log, 8700);
+        let ticks: Vec<u64> = got.iter().map(|b| b.0).collect();
+        assert_eq!(ticks, vec![0, 960, 1920, 2880, 3840, 4800, 5760, 6240, 6720, 7200, 7680, 8160, 8640]);
+        let accents: Vec<u64> = got.iter().filter(|b| b.1).map(|b| b.0).collect();
+        assert_eq!(accents, vec![0, 2880, 5760, 8640]);
+        assert!(got.iter().all(|b| !b.2));
+    }
+
+    #[test]
+    fn beats_start_again_when_the_loop_wraps() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &model(vec![], Some(LoopRegion { start_tick: 0, end_tick: 1920 }), 0), &mut log);
+        seq.play();
+        let got = beats(&mut seq, &mut log, 4000);
+        let ticks: Vec<u64> = got.iter().map(|b| b.0).collect();
+        assert_eq!(ticks, vec![0, 960, 0, 960, 0]);
+        assert_eq!(got.iter().filter(|b| b.1).count(), 3, "beat 1 accented each time round");
+    }
+
+    #[test]
+    fn seeking_mid_bar_counts_from_the_next_beat() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &model(vec![], None, 0), &mut log);
+        seq.seek(1000.0, &mut log);
+        seq.play();
+        let got = beats(&mut seq, &mut log, 3000);
+        assert_eq!(got.iter().map(|b| b.0).collect::<Vec<_>>(), vec![1920, 2880, 3840]);
+        assert_eq!(got.iter().map(|b| b.1).collect::<Vec<_>>(), vec![false, false, true]);
+    }
+
+    #[test]
+    fn count_in_plays_a_bar_then_the_song() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &model(vec![track(0, vec![note(0, 480, 60)])], None, 0), &mut log);
+        seq.play_with_count_in(1);
+        assert_eq!(seq.count_in_beats(), 4);
+        let got = beats(&mut seq, &mut log, 3840);
+        assert_eq!(got, vec![(0, true, true), (0, false, true), (0, false, true), (0, false, true)], "four count-in beats, song held at 0");
+        assert!(log.notes().is_empty(), "no notes during the count-in");
+        assert_eq!(seq.count_in_beats(), 0);
+        let got = beats(&mut seq, &mut log, 1);
+        assert_eq!(got, vec![(0, true, false)], "then the song's first beat");
+        assert_eq!(log.notes(), vec!["on 0 60 100"]);
+    }
+
+    #[test]
+    fn count_in_counts_down_and_stop_cancels_it() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let mut m = model(vec![], None, 0);
+        m.meter_map = vec![MeterPoint { tick: 0, num: 3, den: 4 }];
+        load(&mut seq, &m, &mut log);
+        seq.play_with_count_in(2);
+        let mut counts = vec![seq.count_in_beats()];
+        for _ in 0..6 {
+            seq.advance(960, SR, &mut log);
+            counts.push(seq.count_in_beats());
+        }
+        assert_eq!(counts, vec![6, 5, 4, 3, 2, 1, 0], "two bars of 3/4");
+        seq.play_with_count_in(1);
+        seq.advance(100, SR, &mut log);
+        seq.stop(&mut log);
+        assert_eq!(seq.count_in_beats(), 0);
+        seq.play();
+        assert_eq!(seq.count_in_beats(), 0, "plain play has no count-in");
+    }
+
+    #[test]
+    fn bad_time_signatures_are_ignored() {
+        let mut m = model(vec![], None, 0);
+        m.meter_map = vec![
+            MeterPoint { tick: 1920, num: 3, den: 4 },
+            MeterPoint { tick: 3840, num: 0, den: 4 },
+            MeterPoint { tick: 3840, num: 5, den: 3 },
+            MeterPoint { tick: 3840, num: 999, den: 8 },
+        ];
+        let (song, _) = CompiledSong::compile(&m);
+        assert_eq!(song.meter_map, vec![MeterPoint { tick: 0, num: 3, den: 4 }, MeterPoint { tick: 1920, num: 3, den: 4 }], "first moved to the start, bad ones dropped");
+        let (song, _) = CompiledSong::compile(&model(vec![], None, 0));
+        assert_eq!(song.meter_at(10_000.0), (4, 4), "4/4 when none are given");
     }
 }

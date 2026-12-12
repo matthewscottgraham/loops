@@ -1,10 +1,12 @@
-//! App settings that outlive a project (the chosen SoundFont and recently
-//! used projects), stored as JSON in the app's config folder.
+//! App settings that outlive a project (the chosen SoundFont, recently used
+//! projects and the metronome), stored as JSON in the app's config folder.
 
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
+
+use crate::engine::metronome::MetronomeSettings;
 
 /// How many projects File → Open Recent lists.
 pub const MAX_RECENT: usize = 10;
@@ -16,6 +18,8 @@ pub struct Settings {
     pub soundfont: Option<PathBuf>,
     /// Projects opened or saved lately, most recent first.
     pub recent: Vec<PathBuf>,
+    /// Metronome on/off, click volume and count-in.
+    pub metronome: MetronomeSettings,
 }
 
 impl Settings {

@@ -5,6 +5,13 @@ export interface TempoPoint {
   bpm: number;
 }
 
+/** A time signature from `tick` on (for the metronome). */
+export interface MeterPoint {
+  tick: number;
+  num: number;
+  den: number;
+}
+
 export interface LoopRegion {
   startTick: number;
   endTick: number;
@@ -48,6 +55,7 @@ export interface PresetInfo {
 export interface PlaybackModel {
   ppq: number;
   tempoMap: TempoPoint[];
+  meterMap: MeterPoint[];
   loopRegion: LoopRegion | null;
   endTick: number;
   masterVolume: number;
@@ -67,4 +75,16 @@ export interface TransportEvent {
   auditionTick: number;
   /** Peak output level (linear) since the previous event. */
   peak: number;
+  /** Count-in beats still to play, counting the one sounding now (0 when not counting in). */
+  countIn: number;
+}
+
+/** Remembered between launches; changed live. */
+export interface MetronomeSettings {
+  /** Click on every beat while playing. */
+  enabled: boolean;
+  /** Click level, 0–1 (not affected by the master volume). */
+  volume: number;
+  /** Bars counted in before playback starts, 0–2 (clicks even when not enabled). */
+  countInBars: number;
 }

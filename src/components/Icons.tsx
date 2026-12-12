@@ -41,6 +41,12 @@ export const LoopIcon = (p: P) => (
     <path d="M13.5 8.5v1a2 2 0 0 1-2 2H3M5 13.5l-2-2 2-2" />
   </Icon>
 );
+export const MetronomeIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M6 2.5h4l2.6 11H3.4z" />
+    <path d="M8 10.5 11.5 4" />
+  </Icon>
+);
 export const UndoIcon = (p: P) => (
   <Icon {...p}>
     <path d="M5.5 3 2.5 6l3 3" />

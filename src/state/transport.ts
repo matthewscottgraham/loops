@@ -9,6 +9,7 @@ import type { EngineStatus, PresetInfo } from "../engine/types";
 import { compileAudition, compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
 import type { Project } from "../model/types";
 import { bpmAt } from "../model/time";
+import { useMetronome } from "./metronome";
 import { useProject } from "./project";
 
 interface TransportState {
@@ -24,6 +25,8 @@ interface TransportState {
   presets: PresetInfo[];
   /** Clip whose loop is auditioning (looping alone) in the piano roll. */
   auditionClipId: string | null;
+  /** Count-in beats still to play before the song starts (0 when not counting in). */
+  countIn: number;
 }
 
 export const useTransport = create<TransportState>()(() => ({
@@ -34,6 +37,7 @@ export const useTransport = create<TransportState>()(() => ({
   level: 0,
   presets: [],
   auditionClipId: null,
+  countIn: 0,
 }));
 
 const set = useTransport.setState;
@@ -44,6 +48,11 @@ let lastEngineAt = 0;
 /** Engine events that arrive just after a local play/stop can be stale. */
 let lastLocalCommandAt = 0;
 const STALE_MS = 300;
+/**
+ * Playing with a count-in: the playhead stays at the cursor until the engine
+ * reports that the song has started.
+ */
+let holdForCountIn = false;
 /** Never extrapolate further than this past the last engine report. */
 const MAX_EXTRAPOLATE_MS = 120;
 /** Per-event (~33 ms) meter fall-off. */
@@ -55,6 +64,7 @@ export async function play() {
   lastLocalCommandAt = performance.now();
   lastEngineTick = get().cursorTick;
   lastEngineAt = performance.now();
+  holdForCountIn = useMetronome.getState().countInBars > 0;
   set({ playing: true });
   await engine.play();
   startAnimation();
@@ -65,7 +75,8 @@ export async function stop() {
   lastLocalCommandAt = performance.now();
   const wasPlaying = get().playing;
   const cursorTick = wasPlaying ? get().cursorTick : 0;
-  set({ playing: false, cursorTick, displayTick: cursorTick });
+  holdForCountIn = false;
+  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0 });
   await engine.stop();
   await engine.seek(cursorTick);
 }
@@ -126,6 +137,12 @@ function startAnimation() {
   cancelAnimationFrame(rafId);
   const frame = () => {
     if (!get().playing) return;
+    if (holdForCountIn) {
+      // Counting in: the song (and the playhead) start when it ends.
+      lastEngineAt = performance.now();
+      rafId = requestAnimationFrame(frame);
+      return;
+    }
     const { project } = useProject.getState();
     const elapsed = Math.min(performance.now() - lastEngineAt, MAX_EXTRAPOLATE_MS);
     let tick = lastEngineTick + (elapsed * bpmAt(project.tempoMap, lastEngineTick) * project.ppq) / 60000;
@@ -186,6 +203,10 @@ export function initTransport() {
   engine.onTransport((e) => {
     lastEngineTick = e.tick;
     lastEngineAt = performance.now();
+    if (e.countIn !== get().countIn) set({ countIn: e.countIn });
+    // The first report after the count-in lets the playhead go. (A report from
+    // just before Play reaches the engine also has no count-in: skip those.)
+    if (holdForCountIn && e.playing && e.countIn === 0 && performance.now() - lastLocalCommandAt > STALE_MS) holdForCountIn = false;
     if (e.auditioning) {
       lastAuditionTick = e.auditionTick;
       lastAuditionAt = performance.now();

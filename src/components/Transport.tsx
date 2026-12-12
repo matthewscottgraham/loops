@@ -9,6 +9,7 @@ import { FileMenuButton } from "./CommandBar";
 import { levelFill } from "./rangeFill";
 import { AudioStatus } from "./transport/AudioStatus";
 import { ViewSwitch } from "./transport/ViewSwitch";
+import { MetronomeControl } from "./transport/MetronomeControl";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -36,6 +37,7 @@ export function Transport() {
         <button className={`loop-toggle ${looping ? "active" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)" aria-label="Loop" aria-pressed={looping}>
           <LoopIcon /> <span className="loop-label">Loop</span>
         </button>
+        <MetronomeControl />
       </div>
 
       <Position />
@@ -74,10 +76,17 @@ export function Transport() {
 function Position() {
   const project = useProject((s) => s.project);
   const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
+  const countIn = useTransport((s) => (s.playing ? s.countIn : 0));
   const pos = tickToPosition(project.ppq, project.meterMap, tick);
   return (
-    <div className="position">
-      <span className="bars">{formatPosition(pos, project.ppq)}</span>
+    <div className="position" aria-live={countIn > 0 ? "polite" : undefined}>
+      {countIn > 0 ? (
+        <span className="bars count-in" title="Counting in">
+          Count-in {countIn}
+        </span>
+      ) : (
+        <span className="bars">{formatPosition(pos, project.ppq)}</span>
+      )}
       <span className="secs">{formatSeconds(tickToSeconds(project.ppq, project.tempoMap, tick))}</span>
     </div>
   );

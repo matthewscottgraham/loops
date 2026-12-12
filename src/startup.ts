@@ -7,6 +7,7 @@ import { onMenu } from "./engine/api";
 import { installKeyboard } from "./keyboard";
 import { trackSafeArea } from "./safeArea";
 import { initDocument } from "./state/document";
+import { initMetronome } from "./state/metronome";
 import { initTransport } from "./state/transport";
 import { initTouch } from "./touch";
 
@@ -16,6 +17,7 @@ export function startApp(): () => void {
   initTouch();
   initTransport();
   initDocument();
+  void initMetronome();
 
   // Cut/copy/paste arrive as DOM clipboard events (from the Edit menu or ⌘-keys).
   const clipboard = (action: "copy" | "cut" | "paste") => (e: ClipboardEvent) => {

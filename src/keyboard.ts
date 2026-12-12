@@ -2,6 +2,7 @@
 // native menu; the browser preview has no menu, so they're mapped here.
 
 import { isTauri } from "@tauri-apps/api/core";
+import { toggleMetronome } from "./state/metronome";
 import { editor, isTyping, rollFocused, runCommand, type CommandId } from "./commands";
 import { toggleShortcuts } from "./components/Shortcuts";
 import { toggleLoop } from "./model/actions";
@@ -98,6 +99,9 @@ function onKey(e: KeyboardEvent) {
       break;
     case "KeyL":
       useProject.getState().edit("Toggle loop", toggleLoop);
+      break;
+    case "KeyK":
+      toggleMetronome();
       break;
     case "Backspace":
     case "Delete":

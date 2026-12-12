@@ -2,7 +2,7 @@
 // browser (vite dev server) for layout work. Simulates the transport only.
 
 import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
-import type { EngineStatus, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
+import type { EngineStatus, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 let model: PlaybackModel | null = null;
 let playing = false;
@@ -11,6 +11,7 @@ let last = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
 let audition: { model: PlaybackModel; tick: number; last: number; timer: ReturnType<typeof setInterval> } | null = null;
 const listeners = new Set<(e: TransportEvent) => void>();
+let metronome: MetronomeSettings = { enabled: false, volume: 0.7, countInBars: 0 };
 
 function bpmAt(t: number) {
   let bpm = model?.tempoMap[0]?.bpm ?? 120;
@@ -37,7 +38,7 @@ function step() {
 function emit() {
   const active = playing || audition !== null;
   listeners.forEach((l) =>
-    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0 }),
+    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0 }),
   );
 }
 
@@ -71,6 +72,12 @@ export const mockEngine = {
     throw new Error("Audio export needs the Loops app: the browser preview has no synth.");
   },
   cancelRender: async () => {},
+  // Kept for the session only; the preview makes no sound and doesn't count in.
+  metronome: async (): Promise<MetronomeSettings> => ({ ...metronome }),
+  setMetronome: async (s: MetronomeSettings): Promise<MetronomeSettings> => {
+    metronome = { enabled: s.enabled, volume: Math.min(1, Math.max(0, s.volume)), countInBars: Math.min(2, Math.max(0, Math.round(s.countInBars))) };
+    return { ...metronome };
+  },
   presets: async (): Promise<PresetInfo[]> => [
     ...GM_PROGRAMS.map((name, program) => ({ bank: 0, program, name })),
     ...GM_DRUM_KITS.map(({ program, name }) => ({ bank: 128, program, name })),

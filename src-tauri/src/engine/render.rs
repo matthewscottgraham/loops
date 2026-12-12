@@ -241,6 +241,7 @@ mod tests {
         PlaybackModel {
             ppq: 960,
             tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
+            meter_map: vec![],
             loop_region: None,
             end_tick: 3840,
             master_volume: 0.8,

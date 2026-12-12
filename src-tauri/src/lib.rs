@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine::model::{MixerModel, PlaybackModel};
+use engine::metronome::MetronomeSettings;
 use engine::{render, Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
@@ -27,6 +28,8 @@ struct TransportEvent {
     audition_tick: f64,
     /// Peak output level (linear, 0-1+) since the previous event.
     peak: f32,
+    /// Count-in beats still to play (0 when not counting in).
+    count_in: u32,
 }
 
 #[tauri::command]
@@ -153,6 +156,21 @@ async fn render_audio(
 #[tauri::command]
 fn cancel_render(renders: State<Renders>) {
     renders.cancel.store(true, Ordering::Relaxed);
+}
+
+/// The metronome as it was left.
+#[tauri::command]
+fn metronome(app: tauri::AppHandle) -> MetronomeSettings {
+    settings::load(&app).metronome.sanitized()
+}
+
+/// Change the metronome now and remember it. Returns the settings as applied (in range).
+#[tauri::command]
+fn set_metronome(app: tauri::AppHandle, engine: State<Engine>, settings: MetronomeSettings) -> Result<MetronomeSettings, String> {
+    let settings = settings.sanitized();
+    engine.set_metronome(settings);
+    settings::update(&app, |s| s.metronome = settings)?;
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -442,9 +460,10 @@ pub fn run() {
 
             let bundled = bundled_soundfont(app.handle())?;
             // The user's chosen SoundFont if there is one, falling back to the bundled one.
-            let mut soundfonts: Vec<_> = settings::load(app.handle()).soundfont.into_iter().collect();
+            let saved = settings::load(app.handle());
+            let mut soundfonts: Vec<_> = saved.soundfont.into_iter().collect();
             soundfonts.push(bundled);
-            let engine = Engine::start(soundfonts);
+            let engine = Engine::start(soundfonts, saved.metronome);
             let shared = engine.shared.clone();
             app.manage(engine);
 
@@ -467,6 +486,7 @@ pub fn run() {
                                 auditioning,
                                 audition_tick: shared.audition_tick(),
                                 peak: shared.take_peak(),
+                                count_in: shared.count_in(),
                             },
                         );
                     }
@@ -490,6 +510,8 @@ pub fn run() {
             preview_note,
             render_audio,
             cancel_render,
+            metronome,
+            set_metronome,
             choose_soundfont,
             files::take_opened_file,
             use_bundled_soundfont,

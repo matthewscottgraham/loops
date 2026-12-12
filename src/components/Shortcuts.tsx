@@ -10,6 +10,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["Space", "Play / stop (in the Loop view, just the loop)"],
       ["↩ or Home", "Back to the start"],
       ["L", "Loop region on / off"],
+      ["K", "Metronome on / off (count-in: the menu beside it)"],
     ],
   },
   {
