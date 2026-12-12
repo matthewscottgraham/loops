@@ -3,6 +3,7 @@
 // act on (notes when the piano roll has focus, otherwise clips).
 
 import type { CommandId } from "./commandIds";
+import { automationEdits, automationFocused } from "./state/automation";
 import { toggleShortcuts } from "./components/Shortcuts";
 import { clipEdits } from "./state/clipEdits";
 import { fileCommands } from "./state/document";
@@ -47,10 +48,20 @@ const clipEditor: Editor = {
   makeUnique: clipEdits.makeUniqueSelected,
 };
 
+const automationEditor: Editor = {
+  copy: automationEdits.copy,
+  cut: automationEdits.cut,
+  paste: () => automationEdits.paste(),
+  deleteSelected: automationEdits.deleteSelected,
+  selectAll: automationEdits.selectAll,
+  duplicate: automationEdits.duplicate,
+  makeUnique: automationEdits.makeUnique,
+};
+
 export const rollFocused = () => useView.getState().focus === "roll" && loopShown();
 
 /** What edit commands act on right now. */
-export const editor = (): Editor => (rollFocused() ? noteEditor : clipEditor);
+export const editor = (): Editor => (rollFocused() ? noteEditor : automationFocused() && !loopShown() ? automationEditor : clipEditor);
 
 // Sliders keep focus after a drag; only text entry should swallow shortcuts.
 export const isTyping = (t: EventTarget | null) =>

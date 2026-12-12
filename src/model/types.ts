@@ -106,6 +106,11 @@ export interface AutoPoint {
   value: number;
   /** Hold this value until the next point instead of ramping to it. */
   step?: boolean;
+  /**
+   * Bend of the segment to the next point, −1 to 1 (missing: straight).
+   * Positive starts slowly (ease in), negative starts quickly (ease out).
+   */
+  curve?: number;
 }
 
 /** New tracks' reverb send: about the synth's own default (CC91 = 40). */

@@ -7,7 +7,7 @@ import { editor, isTyping, rollFocused, runCommand, type CommandId } from "./com
 import { toggleShortcuts } from "./components/Shortcuts";
 import { toggleLoop } from "./model/actions";
 import { clipEdits, selectedClips } from "./state/clipEdits";
-import { automationEdits, toggleAutomation } from "./state/automation";
+import { selectPoints, toggleAutomation } from "./state/automation";
 import { useProject } from "./state/project";
 import { chordViewActive, closeCard, gridTicksNow, loopShown, showLoop, showSequence, noteEdits, openRoll, selectedNotes, selectNotes, useRoll } from "./state/roll";
 import { seek, stop, useTransport } from "./state/transport";
@@ -122,11 +122,11 @@ function onKey(e: KeyboardEvent) {
     }
     case "Backspace":
     case "Delete":
-      // A selected automation point (when no clip is selected) goes first.
-      if ((!loopShown() && !selectedClips().length && automationEdits.deleteSelected()) || editor().deleteSelected()) e.preventDefault();
+      if (editor().deleteSelected()) e.preventDefault();
       break;
     case "Escape":
       selectClips([]);
+      selectPoints(null);
       break;
     case "KeyE": {
       // Switch between the sequence and the loop editor (opening the selected clip).

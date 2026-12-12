@@ -62,7 +62,112 @@ export function valueAt(points: AutoPoint[], tick: number): number {
   const a = points[lo];
   const b = points[lo + 1];
   if (!b || a.step || b.tick === a.tick) return a.value;
-  return a.value + ((b.value - a.value) * (tick - a.tick)) / (b.tick - a.tick);
+  return a.value + (b.value - a.value) * shape((tick - a.tick) / (b.tick - a.tick), a.curve);
+}
+
+// ── Curves ────────────────────────────────────────────────────────────────
+
+/** Strongest bend: a curve of ±1 is x^8 or x^(1/8). */
+const CURVE_POWER = 3;
+
+/**
+ * How far along a segment the value is at fraction `x` of its time: a power
+ * curve, so it keeps both ends, never overshoots, and mirrors for ease out.
+ */
+export function shape(x: number, curve = 0): number {
+  return curve ? x ** 2 ** (CURVE_POWER * curve) : x;
+}
+
+/** The curve that puts the segment from `a` to `b` through `mid` at its halfway time. */
+export function curveThrough(a: number, b: number, mid: number): number {
+  if (Math.abs(b - a) < 1e-6) return 0;
+  const f = Math.min(0.995, Math.max(0.005, (mid - a) / (b - a)));
+  return clampCurve(Math.log2(Math.log(f) / Math.log(0.5)) / CURVE_POWER);
+}
+
+const clampCurve = (c: number) => {
+  const r = Math.round(Math.min(1, Math.max(-1, c)) * 1000) / 1000;
+  return Math.abs(r) < 0.002 ? 0 : r;
+};
+
+/** The curve from (t0, v0) to (t1, v1) that best follows `f` (the old, longer segment), and how far off it is. */
+function fitCurve(f: (tick: number) => number, t0: number, v0: number, t1: number, v1: number): { curve: number; error: number } {
+  if (t1 <= t0) return { curve: 0, error: 0 };
+  const error = (c: number) => {
+    let worst = 0;
+    for (let i = 1; i < 24; i++) {
+      const t = t0 + ((t1 - t0) * i) / 24;
+      worst = Math.max(worst, Math.abs(v0 + (v1 - v0) * shape((t - t0) / (t1 - t0), c) - f(t)));
+    }
+    return worst;
+  };
+  // The error has one low point along c: narrow in on it.
+  let lo = -1;
+  let hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (error(m1) <= error(m2)) hi = m2;
+    else lo = m1;
+  }
+  const curve = clampCurve((lo + hi) / 2);
+  return { curve, error: error(curve) };
+}
+
+/** A split curve that strays further than this gets another point. */
+const FIT_TOLERANCE = 0.5 / 127;
+
+/**
+ * The lane with a point added at each tick that has none, without changing
+ * what it plays: on a held segment the point holds too, and a curved segment
+ * split in two gets the curve on each side that follows it best.
+ */
+export function withPins(points: AutoPoint[], ticks: number[]): AutoPoint[] {
+  let pts = points.map((p) => ({ ...p }));
+  const queue = [...new Set(ticks)].filter((t) => t >= 0).sort((x, y) => x - y);
+  // A power curve split in two doesn't always stay one: where a half strays,
+  // a point at its middle (at most a few deep) brings it back in line.
+  let extra = 0;
+  while (queue.length) {
+    const tick = queue.shift()!;
+    if (!pts.length || pts.some((p) => p.tick === tick)) continue;
+    const i = pts.findIndex((p) => p.tick > tick) - 1;
+    if (i === -2) {
+      pts.push({ tick, value: pts[pts.length - 1].value });
+      continue;
+    }
+    if (i === -1) {
+      pts.unshift({ tick, value: pts[0].value });
+      continue;
+    }
+    const a = pts[i];
+    const b = pts[i + 1];
+    // Values come from the lane as it was: pins never change what plays.
+    const pin: AutoPoint = { tick, value: valueAt(points, tick) };
+    if (a.step) pin.step = true;
+    else if (a.curve) {
+      const f = (t: number) => valueAt(points, t);
+      const first = fitCurve(f, a.tick, a.value, tick, pin.value);
+      const second = fitCurve(f, tick, pin.value, b.tick, b.value);
+      pts[i] = withCurve(a, first.curve);
+      if (second.curve) pin.curve = second.curve;
+      for (const [half, t0, t1] of [[first, a.tick, tick], [second, tick, b.tick]] as const) {
+        if (half.error > FIT_TOLERANCE && t1 - t0 > 2 && extra < 16) {
+          extra++;
+          queue.push(Math.round((t0 + t1) / 2));
+        }
+      }
+    }
+    pts = [...pts.slice(0, i + 1), pin, ...pts.slice(i + 1)];
+  }
+  return pts;
+}
+
+function withCurve(p: AutoPoint, curve: number): AutoPoint {
+  const q = { ...p };
+  if (curve) q.curve = curve;
+  else delete q.curve;
+  return q;
 }
 
 const to7 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 127);
@@ -111,6 +216,7 @@ export function normalizePoints(points: AutoPoint[]): AutoPoint[] {
     .map((p) => {
       const q: AutoPoint = { tick: Math.max(0, Math.round(p.tick)), value: Math.min(1, Math.max(0, p.value)) };
       if (p.step) q.step = true;
+      else if (typeof p.curve === "number" && Number.isFinite(p.curve) && clampCurve(p.curve)) q.curve = clampCurve(p.curve);
       return q;
     })
     .map((p, i) => ({ p, i }))
@@ -161,6 +267,69 @@ export function setPointStep(t: Track, param: AutoParam, index: number, step: bo
 
 export const clearLane = (t: Track, param: AutoParam) => setLane(t, param, []);
 
+/** Replace a lane's points (cleaned up); drops the lane when empty. */
+export const setLanePoints = (t: Track, param: AutoParam, points: AutoPoint[]) => setLane(t, param, points);
+
+export function setPointCurve(t: Track, param: AutoParam, index: number, curve: number) {
+  setLane(
+    t,
+    param,
+    lanePoints(t, param).map((p, i) => (i === index ? withCurve({ ...p, step: undefined }, clampCurve(curve)) : p)),
+  );
+}
+
+/**
+ * `points` with those at `indices` moved by `dTick` and `dValue` together,
+ * keeping their shape: the move is clamped so no value leaves 0–1 and no
+ * tick goes below 0. The block replaces unselected points between its first
+ * and last tick. Returns the lane and the moved points' new indices.
+ */
+export function movedPoints(points: AutoPoint[], indices: number[], dTick: number, dValue: number): { points: AutoPoint[]; indices: number[] } {
+  const chosen = new Set(indices.filter((i) => points[i]));
+  const sel = points.filter((_, i) => chosen.has(i));
+  if (!sel.length) return { points, indices: [] };
+  const lo = Math.min(...sel.map((p) => p.value));
+  const hi = Math.max(...sel.map((p) => p.value));
+  const dv = Math.min(1 - hi, Math.max(-lo, dValue));
+  const dt = Math.max(-Math.min(...sel.map((p) => p.tick)), Math.round(dTick));
+  const moved = sel.map((p) => ({ ...p, tick: p.tick + dt, value: p.value + dv }));
+  const first = moved[0].tick;
+  const last = moved[moved.length - 1].tick;
+  const rest = points.filter((p, i) => !chosen.has(i) && (p.tick < first || p.tick > last));
+  const out = normalizePoints([...rest, ...moved]);
+  const ticks = new Set(moved.map((p) => p.tick));
+  return { points: out, indices: out.flatMap((p, i) => (ticks.has(p.tick) ? [i] : [])) };
+}
+
+/** Copied points with ticks from 0 (the first point's tick). */
+export function copyPoints(points: AutoPoint[], indices: number[]): AutoPoint[] {
+  const sel = points.filter((_, i) => indices.includes(i));
+  if (!sel.length) return [];
+  const t0 = sel[0].tick;
+  return sel.map((p, i) => {
+    const q = { ...p, tick: p.tick - t0 };
+    // The last copied point's bend led to a point that isn't copied.
+    if (i === sel.length - 1) delete q.curve;
+    return q;
+  });
+}
+
+/**
+ * Paste copied points (ticks from 0) at `at`: they replace the points in
+ * their span, and the lane is pinned just outside it, so the line before
+ * and after carries on as it was. Returns the pasted points' indices.
+ */
+export function pastePoints(t: Track, param: AutoParam, clip: AutoPoint[], at: number): number[] {
+  if (!clip.length) return [];
+  const start = Math.max(0, Math.round(at));
+  const end = start + clip[clip.length - 1].tick;
+  const pinned = withPins(lanePoints(t, param), [start - 1, end + 1]);
+  const pasted = clip.map((p) => ({ ...p, tick: p.tick + start }));
+  setLane(t, param, [...pinned.filter((p) => p.tick < start || p.tick > end), ...pasted]);
+  const ticks = new Set(pasted.map((p) => p.tick));
+  return lanePoints(t, param).flatMap((p, i) => (ticks.has(p.tick) ? [i] : []));
+}
+
 /**
  * Bars were inserted at `at` (`delta` > 0) or removed from [at, at − delta):
  * points after move with the music; removed ones go, and the lane keeps the
@@ -174,25 +343,24 @@ export function shiftAutomation(t: Track, at: number, delta: number) {
     if (delta >= 0) {
       setLane(t, param, pts.map((p) => (p.tick >= at ? { ...p, tick: p.tick + delta } : p)));
     } else {
+      // Pin the values either side of the cut first, so what's before plays
+      // as it did and what's after starts where it used to.
       const end = at - delta;
-      // Pin the values either side of the cut, so what's before plays as it
-      // did and what's after starts where it used to.
-      const pins = [
-        { tick: at - 1, value: valueAt(pts, at - 1) },
-        { tick: at, value: valueAt(pts, end) },
-      ].filter((p) => p.tick >= 0);
-      const kept = pts.filter((p) => p.tick < at || p.tick >= end).map((p) => (p.tick >= end ? { ...p, tick: p.tick + delta } : p));
-      const taken = new Set(kept.map((p) => p.tick));
-      setLane(t, param, [...kept, ...pins.filter((p) => !taken.has(p.tick))]);
+      const pinned = withPins(pts, [at - 1, end]);
+      setLane(
+        t,
+        param,
+        pinned.filter((p) => p.tick < at || p.tick >= end).map((p) => (p.tick >= end ? { ...p, tick: p.tick + delta } : p)),
+      );
     }
   }
 }
 
 /**
  * A section [from, to) was duplicated straight after itself: points after it
- * move on by its length and its points are copied into the gap. Values are
- * pinned at both edges of the original and the copy (from the points as they
- * were), so each plays exactly as the section did.
+ * move on by its length and its points are copied into the gap. The lane is
+ * pinned at the section's edges first, so the original and the copy each
+ * play exactly as the section did.
  */
 export function duplicateAutomation(t: Track, from: number, to: number) {
   if (!t.automation || to <= from) return;
@@ -200,19 +368,12 @@ export function duplicateAutomation(t: Track, from: number, to: number) {
   for (const param of PARAM_ORDER) {
     const pts = lanePoints(t, param);
     if (!pts.length) continue;
-    const moved = [
-      ...pts.filter((p) => p.tick < to),
-      ...pts.filter((p) => p.tick >= from && p.tick < to).map((p) => ({ ...p, tick: p.tick + len })),
-      ...pts.filter((p) => p.tick >= to).map((p) => ({ ...p, tick: p.tick + len })),
-    ];
-    const pins = [
-      { tick: to - 1, value: valueAt(pts, to - 1) },
-      { tick: to, value: valueAt(pts, from) },
-      { tick: to + len - 1, value: valueAt(pts, to - 1) },
-      { tick: to + len, value: valueAt(pts, to) },
-    ];
-    const taken = new Set(moved.map((p) => p.tick));
-    setLane(t, param, [...moved, ...pins.filter((p) => !taken.has(p.tick))]);
+    const pinned = withPins(pts, [from, to - 1, to]);
+    setLane(t, param, [
+      ...pinned.filter((p) => p.tick < to),
+      ...pinned.filter((p) => p.tick >= from && p.tick < to).map((p) => ({ ...p, tick: p.tick + len })),
+      ...pinned.filter((p) => p.tick >= to).map((p) => ({ ...p, tick: p.tick + len })),
+    ]);
   }
 }
 

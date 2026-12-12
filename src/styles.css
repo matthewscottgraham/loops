@@ -361,6 +361,10 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .auto-rest { stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.55; }
 .auto-point { fill: var(--bg); stroke: currentColor; stroke-width: 1.75; pointer-events: none; }
 .auto-point.selected { fill: #fff; stroke: #fff; }
+/* The middle of a segment: drag to bend it; filled once it's bent. */
+.auto-handle { fill: var(--bg); stroke: currentColor; stroke-width: 1.25; stroke-dasharray: 2 1.5; pointer-events: none; }
+.auto-handle.bent { fill: currentColor; stroke-dasharray: none; }
+.auto-box { fill: rgba(255, 255, 255, 0.08); stroke: rgba(255, 255, 255, 0.6); stroke-width: 1; stroke-dasharray: 3 2; pointer-events: none; }
 .auto-readout { position: absolute; z-index: 4; pointer-events: none; padding: 2px 6px; border-radius: 4px; background: var(--panel-3); border: 1px solid var(--line); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fx-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; width: 230px; }
 .fx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }

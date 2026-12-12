@@ -10,8 +10,9 @@ import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, t
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
  * 2: clips can be transposed and muted. 3: tracks can have automation lanes.
+ * 4: automation segments can curve.
  */
-export const FILE_FORMAT = 3;
+export const FILE_FORMAT = 4;
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
@@ -61,7 +62,7 @@ function readAutomation(v: unknown): Track["automation"] {
       arr(v[param])
         .filter(isObj)
         .slice(0, MAX_POINTS)
-        .map((pt) => ({ tick: num(pt.tick, NaN, 0), value: num(pt.value, NaN, 0, 1), step: bool(pt.step) })),
+        .map((pt) => ({ tick: num(pt.tick, NaN, 0), value: num(pt.value, NaN, 0, 1), step: bool(pt.step), curve: num(pt.curve, 0, -1, 1) })),
     );
     if (points.length) out[param] = points;
   }

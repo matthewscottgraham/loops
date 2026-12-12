@@ -2,7 +2,7 @@
 // the "screenshots" mode, and picked with ?shot=<name>: each one starts from
 // the demo song and sets up the screen through the app's own actions.
 
-import { automationEdits, selectPoint, showLane, toggleAutomation } from "./state/automation";
+import { automationEdits, selectPoints, showLane, toggleAutomation } from "./state/automation";
 import { useProject } from "./state/project";
 import { openRoll } from "./state/roll";
 import { useTransport } from "./state/transport";
@@ -23,6 +23,7 @@ function automation() {
   showLane(keys, "pan", 0);
   for (const [tick, v] of [[0, 0.2], [4 * BAR, 0.8], [8 * BAR, 0.2]] as const) automationEdits.add(keys, "pan", tick, v);
   automationEdits.setStep({ trackId: bass, param: "volume", index: 2 }, true);
+  automationEdits.bend({ trackId: keys, param: "pan", index: 0 }, 0.3, "screenshot");
 }
 
 const SCENES: Record<string, () => void> = {
@@ -42,6 +43,6 @@ export function stageScreenshot() {
   if (!scene) return;
   scene();
   // The selected point would draw highlighted; leave the screen at rest.
-  selectPoint(null);
+  selectPoints(null);
   document.documentElement.dataset.shot = name!;
 }

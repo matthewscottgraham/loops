@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPoint, clearLane, deletePoints, duplicateAutomation, isAutomated, laneControls, movePoint, setPointStep, shiftAutomation, trackControls, valueAt } from "./automation";
+import { addPoint, clearLane, copyPoints, curveThrough, deletePoints, duplicateAutomation, isAutomated, laneControls, movedPoints, movePoint, pastePoints, setPointStep, shape, shiftAutomation, trackControls, valueAt, withPins } from "./automation";
 import { addSection, deleteSection, duplicateSection } from "./arrange";
 import { compileProject } from "./compile";
 import { createDemoProject } from "./demoProject";
@@ -147,12 +147,12 @@ describe("sections move automation with the music", () => {
 });
 
 describe("the project file with automation", () => {
-  it("saves as format 3 and loads it back", () => {
+  it("saves as format 4 and loads it back", () => {
     const p = project();
     p.tracks[0].automation = { pan: pts([0, 0.1], [BAR, 0.9, true]) };
     const text = serializeProject(p);
-    expect(JSON.parse(text).format).toBe(3);
-    expect(FILE_FORMAT).toBe(3);
+    expect(JSON.parse(text).format).toBe(4);
+    expect(FILE_FORMAT).toBe(4);
     expect(parseProject(text)).toEqual(p);
   });
   it("cleans up bad lanes", () => {
@@ -184,5 +184,99 @@ describe("which lanes are open", () => {
     store.getState().undo();
     expect(store.getState().project.tracks[0].name).not.toBe("Piano");
     expect(store.getState().project.view).toEqual({ lanes: { keys: ["volume"] } });
+  });
+});
+
+describe("curves", () => {
+  it("keep both ends, never overshoot, and 0 is a straight line", () => {
+    for (const c of [-1, -0.4, 0, 0.5, 1]) {
+      expect(shape(0, c)).toBe(0);
+      expect(shape(1, c)).toBe(1);
+      let prev = 0;
+      for (let x = 0.05; x <= 1; x += 0.05) {
+        const v = shape(x, c);
+        expect(v).toBeGreaterThanOrEqual(prev);
+        expect(v).toBeLessThanOrEqual(1);
+        prev = v;
+      }
+    }
+    expect(shape(0.3, 0)).toBeCloseTo(0.3);
+    expect(shape(0.5, 0.5)).toBeLessThan(0.5);
+    expect(shape(0.5, -0.5)).toBeGreaterThan(0.5);
+  });
+  it("bend a segment through the value dragged to at its middle", () => {
+    const c = curveThrough(0, 1, 0.2);
+    expect(shape(0.5, c)).toBeCloseTo(0.2, 2);
+    expect(curveThrough(0.5, 0.5, 0.9)).toBe(0);
+    // Falling, but still high halfway: it starts slowly, so it bends the same way.
+    expect(curveThrough(1, 0, 0.8)).toBeGreaterThan(0);
+  });
+  it("shape the lane, and so the CCs: an ease-in starts low", () => {
+    const lane: AutoPoint[] = [{ tick: 0, value: 0, curve: 0.6 }, { tick: BAR, value: 1 }];
+    expect(valueAt(lane, BAR / 2)).toBeLessThan(0.3);
+    const ccs = laneControls(lane, 11, 2 * BAR, PPQ);
+    expect(ccs.find((c) => c.tick >= BAR / 2)!.value).toBeLessThan(40);
+  });
+  it("survive a pin that splits them, within a CC step", () => {
+    const lane: AutoPoint[] = [{ tick: 0, value: 0.1, curve: 0.7 }, { tick: 4 * BAR, value: 0.9 }];
+    const pinned = withPins(lane, [BAR + 123]);
+    expect(pinned.length).toBeGreaterThanOrEqual(3);
+    expect(pinned.length).toBeLessThanOrEqual(8);
+    for (let t = 0; t <= 4 * BAR; t += PPQ / 8) expect(Math.abs(valueAt(pinned, t) - valueAt(lane, t))).toBeLessThan(1 / 127);
+  });
+  it("move with a section that's duplicated", () => {
+    const p = project();
+    p.tracks[0].automation = { volume: [{ tick: 0, value: 0, curve: -0.5 }, { tick: 4 * BAR, value: 1 }] };
+    const lane = p.tracks[0].automation.volume!;
+    addSection(p, 0, "A", "a");
+    addSection(p, 2 * BAR, "B", "b");
+    duplicateSection(p, "a");
+    const now = p.tracks[0].automation!.volume!;
+    for (let t = 0; t < 2 * BAR; t += PPQ / 4) {
+      expect(Math.abs(valueAt(now, t) - valueAt(lane, t))).toBeLessThan(1 / 127);
+      expect(Math.abs(valueAt(now, t + 2 * BAR) - valueAt(lane, t))).toBeLessThan(1 / 127);
+    }
+  });
+});
+
+describe("editing many points", () => {
+  const lane: AutoPoint[] = pts([0, 0.2], [BAR, 0.5], [2 * BAR, 0.8], [3 * BAR, 0.4]);
+  it("moves a selection together, clamped to keep its shape", () => {
+    const { points, indices } = movedPoints(lane, [1, 2], 0, 0.5);
+    expect(points.map((p) => p.value)).toEqual([0.2, expect.closeTo(0.7), 1, 0.4]);
+    expect(indices).toEqual([1, 2]);
+    expect(movedPoints(lane, [0, 1], -BAR, 0).points[0].tick).toBe(0);
+  });
+  it("replaces the points it lands on", () => {
+    const { points, indices } = movedPoints(lane, [0, 1], 2 * BAR, 0);
+    expect(points.map((p) => p.tick)).toEqual([2 * BAR, 3 * BAR]);
+    expect(points.map((p) => p.value)).toEqual([0.2, 0.5]);
+    expect(indices).toEqual([0, 1]);
+  });
+  it("copies relative to the first point, and pastes in place of what's there", () => {
+    const clip = copyPoints(lane, [1, 2]);
+    expect(clip).toEqual(pts([0, 0.5], [BAR, 0.8]));
+    const t = { ...project().tracks[0], automation: { pan: pts([0, 0], [4 * BAR, 1]) } } as Track;
+    const before = valueAt(t.automation!.pan!, 2 * BAR - 1);
+    const after = valueAt(t.automation!.pan!, 3 * BAR + 1);
+    const idx = pastePoints(t, "pan", clip, 2 * BAR);
+    const now = t.automation!.pan!;
+    expect(idx.map((i) => now[i].tick)).toEqual([2 * BAR, 3 * BAR]);
+    expect(valueAt(now, 2 * BAR - 1)).toBeCloseTo(before);
+    expect(valueAt(now, 3 * BAR + 1)).toBeCloseTo(after);
+  });
+  it("pastes a volume shape into another lane as it is", () => {
+    const t = { ...project().tracks[0] } as Track;
+    pastePoints(t, "reverb", copyPoints(lane, [0, 1, 2, 3]), BAR);
+    expect(t.automation!.reverb!.map((p) => [p.tick, p.value])).toEqual(lane.map((p) => [p.tick + BAR, p.value]));
+  });
+  it("keeps curves and drops bad ones when loading a file", () => {
+    const p = project();
+    p.tracks[0].automation = { pan: [{ tick: 0, value: 0.1, curve: 0.25 }, { tick: BAR, value: 0.9 }] };
+    expect(parseProject(serializeProject(p)).tracks[0].automation).toEqual(p.tracks[0].automation);
+    const raw = JSON.parse(serializeProject(p));
+    raw.project.tracks[0].automation.pan[0].curve = 9;
+    raw.project.tracks[0].automation.pan[1].curve = "x";
+    expect(parseProject(JSON.stringify(raw)).tracks[0].automation!.pan).toEqual([{ tick: 0, value: 0.1, curve: 1 }, { tick: BAR, value: 0.9 }]);
   });
 });

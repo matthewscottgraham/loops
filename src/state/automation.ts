@@ -1,24 +1,59 @@
-// Automation in the timeline: which lanes each track shows, the selected
-// point, and the edits (bound to the project store, so each is an undo step).
+// Automation in the timeline: which lanes each track shows (saved with the
+// project), the selected points, the automation clipboard, and the edits
+// (bound to the project store, so each is an undo step).
 
 import { create } from "zustand";
-import { addPoint, clearLane, deletePoints, lanePoints, movePoint, paramsFor, setPointStep } from "../model/automation";
-import type { AutoParam, Project, Track } from "../model/types";
+import {
+  addPoint,
+  clearLane,
+  copyPoints,
+  curveThrough,
+  deletePoints,
+  lanePoints,
+  movedPoints,
+  paramsFor,
+  pastePoints,
+  setLanePoints,
+  setPointCurve,
+  setPointStep,
+} from "../model/automation";
+import { barTicksFor, meterAtBar, tickToPosition } from "../model/time";
+import type { AutoParam, AutoPoint, Project, Track } from "../model/types";
 import { useProject } from "./project";
-import { selectClips, selectTrack } from "./view";
+import { useTransport } from "./transport";
+import { selectClips, selectTrack, setFocus, useView } from "./view";
 
-export interface PointRef {
+export interface LaneRef {
   trackId: string;
   param: AutoParam;
+}
+
+export interface PointRef extends LaneRef {
   index: number;
 }
 
-interface AutomationView {
-  selected: PointRef | null;
+export interface PointSelection extends LaneRef {
+  /** Sorted indices into the lane's points. */
+  indices: number[];
 }
 
-/** The selected point. Which lanes are open is saved with the project (`project.view.lanes`). */
-export const useAutomation = create<AutomationView>()(() => ({ selected: null }));
+interface AutomationView {
+  selected: PointSelection | null;
+  /** The last lane clicked: where ⌘V pastes when no points are selected. */
+  lane: LaneRef | null;
+  /** Copied points, ticks from 0. Separate from the clip and note clipboards. */
+  clipboard: AutoPoint[];
+}
+
+export const useAutomation = create<AutomationView>()(() => ({ selected: null, lane: null, clipboard: [] }));
+
+const project = () => useProject.getState().project;
+const trackById = (p: Project, id: string) => p.tracks.find((t) => t.id === id);
+const edit = (...args: Parameters<ReturnType<typeof useProject.getState>["edit"]>) => useProject.getState().edit(...args);
+const pointsOf = (ref: LaneRef) => {
+  const t = trackById(project(), ref.trackId);
+  return t ? lanePoints(t, ref.param) : [];
+};
 
 const shownLanes = () => project().view?.lanes ?? {};
 const setLanes = (trackId: string, lanes: AutoParam[]) =>
@@ -28,10 +63,6 @@ const setLanes = (trackId: string, lanes: AutoParam[]) =>
     else delete all[trackId];
     v.lanes = all;
   });
-
-const project = () => useProject.getState().project;
-const trackById = (p: Project, id: string) => p.tracks.find((t) => t.id === id);
-const edit = (...args: Parameters<ReturnType<typeof useProject.getState>["edit"]>) => useProject.getState().edit(...args);
 
 /** Lanes to show when a track's automation is opened: those with points, else Volume. */
 function defaultLanes(t: Track): AutoParam[] {
@@ -50,7 +81,7 @@ export function toggleAutomation(trackId: string) {
   const opening = !shownLanes()[trackId];
   setLanes(trackId, opening ? defaultLanes(t) : []);
   const sel = useAutomation.getState().selected;
-  if (!opening && sel?.trackId === trackId) useAutomation.setState({ selected: null });
+  if (!opening && sel?.trackId === trackId) useAutomation.setState({ selected: null, lane: null });
 }
 
 /** Show `param` in the lane at `slot` (or add it as a new lane when `slot` is past the end). */
@@ -68,43 +99,95 @@ export function hideLane(trackId: string, param: AutoParam) {
   useAutomation.setState({ selected: null });
 }
 
-export function selectPoint(ref: PointRef | null) {
-  useAutomation.setState({ selected: ref });
-  if (ref) {
-    selectClips([]);
-    selectTrack(ref.trackId);
-  }
+/** Edit commands go to automation while a lane was clicked last. */
+export const automationFocused = () => useView.getState().focus === "automation" && useAutomation.getState().lane !== null;
+
+/** A lane was clicked: edit commands now act on automation, pasting there. */
+export function focusLane(ref: LaneRef) {
+  const { lane, selected } = useAutomation.getState();
+  if (lane?.trackId !== ref.trackId || lane.param !== ref.param) useAutomation.setState({ lane: ref, selected: selected && sameLane(selected, ref) ? selected : null });
+  setFocus("automation");
+  selectClips([]);
+  selectTrack(ref.trackId);
 }
 
-const label = (param: AutoParam) => `${param[0].toUpperCase()}${param.slice(1)} automation`;
+const sameLane = (a: LaneRef, b: LaneRef) => a.trackId === b.trackId && a.param === b.param;
+
+export function selectPoints(sel: PointSelection | null) {
+  const clean = sel && sel.indices.length ? { ...sel, indices: [...new Set(sel.indices)].sort((a, b) => a - b) } : null;
+  useAutomation.setState({ selected: clean });
+  if (clean) focusLane(clean);
+}
+
+/** Select one point, or with `add`, toggle it in the lane's selection. */
+export function selectPoint(ref: PointRef, add = false) {
+  const sel = useAutomation.getState().selected;
+  if (add && sel && sameLane(sel, ref)) {
+    const has = sel.indices.includes(ref.index);
+    selectPoints({ ...sel, indices: has ? sel.indices.filter((i) => i !== ref.index) : [...sel.indices, ref.index] });
+  } else selectPoints({ trackId: ref.trackId, param: ref.param, indices: [ref.index] });
+}
+
+export const isPointSelected = (sel: PointSelection | null, ref: PointRef) => !!sel && sameLane(sel, ref) && sel.indices.includes(ref.index);
+
+const label = (param: AutoParam) => `${param} automation`;
+const playhead = () => {
+  const s = useTransport.getState();
+  return Math.round(s.playing ? s.displayTick : s.cursorTick);
+};
 
 export const automationEdits = {
   /** Add a point and select it; returns its index. */
   add(trackId: string, param: AutoParam, tick: number, value: number): number {
     let index = -1;
-    edit(`Add ${label(param).toLowerCase()} point`, (d) => {
+    edit(`Add ${label(param)} point`, (d) => {
       const t = trackById(d, trackId);
       if (t) index = addPoint(t, param, { tick, value });
     });
-    selectPoint({ trackId, param, index });
+    selectPoints({ trackId, param, indices: [index] });
     return index;
   },
 
-  /** Move a point while dragging; `gesture` merges one drag into one undo step. Returns its new index. */
-  move(ref: PointRef, to: { tick: number; value: number }, gesture: string): number {
-    let index = ref.index;
-    edit(`Move ${label(ref.param).toLowerCase()} point`, (d) => {
+  /**
+   * Move points by a delta from where they were when the drag began
+   * (`from`), so passing over other points doesn't delete them for good.
+   * `gesture` merges one drag into one undo step. Returns the new indices.
+   */
+  moveFrom(ref: LaneRef, from: AutoPoint[], indices: number[], dTick: number, dValue: number, gesture: string): number[] {
+    const moved = movedPoints(from, indices, dTick, dValue);
+    edit(`Move ${label(ref.param)}`, (d) => {
       const t = trackById(d, ref.trackId);
-      if (t) index = movePoint(t, ref.param, ref.index, to);
+      if (t) setLanePoints(t, ref.param, moved.points);
     }, { coalesceKey: `auto:${gesture}` });
-    useAutomation.setState({ selected: { ...ref, index } });
-    return index;
+    useAutomation.setState({ selected: { ...ref, indices: moved.indices } });
+    return moved.indices;
   },
 
-  remove(ref: PointRef) {
-    edit(`Delete ${label(ref.param).toLowerCase()} point`, (d) => {
+  /** Bend the segment after point `ref` so it passes through `mid` halfway; `gesture` as for moves. */
+  bend(ref: PointRef, mid: number, gesture: string) {
+    const pts = pointsOf(ref);
+    const a = pts[ref.index];
+    const b = pts[ref.index + 1];
+    if (!a || !b) return;
+    const curve = curveThrough(a.value, b.value, mid);
+    edit("Bend automation", (d) => {
       const t = trackById(d, ref.trackId);
-      if (t) deletePoints(t, ref.param, [ref.index]);
+      if (t) setPointCurve(t, ref.param, ref.index, curve);
+    }, { coalesceKey: `auto:${gesture}` });
+  },
+
+  straighten(ref: PointRef) {
+    edit("Straighten automation", (d) => {
+      const t = trackById(d, ref.trackId);
+      if (t) setPointCurve(t, ref.param, ref.index, 0);
+    });
+  },
+
+  remove(ref: LaneRef, indices: number[]) {
+    if (!indices.length) return;
+    edit(`Delete ${label(ref.param)} point${indices.length > 1 ? "s" : ""}`, (d) => {
+      const t = trackById(d, ref.trackId);
+      if (t) deletePoints(t, ref.param, indices);
     });
     useAutomation.setState({ selected: null });
   },
@@ -117,19 +200,71 @@ export const automationEdits = {
   },
 
   clear(trackId: string, param: AutoParam) {
-    edit(`Clear ${label(param).toLowerCase()}`, (d) => {
+    edit(`Clear ${label(param)}`, (d) => {
       const t = trackById(d, trackId);
       if (t) clearLane(t, param);
     });
     useAutomation.setState({ selected: null });
   },
 
-  /** ⌫ in the timeline: delete the selected point. False when none is selected. */
+  // ── The Editor commands (commands.ts), while automation has the focus ──
+
   deleteSelected(): boolean {
     const sel = useAutomation.getState().selected;
-    const t = sel && trackById(project(), sel.trackId);
-    if (!sel || !t || !lanePoints(t, sel.param)[sel.index]) return false;
-    automationEdits.remove(sel);
+    if (!sel) return false;
+    automationEdits.remove(sel, sel.indices);
     return true;
   },
+
+  copy(): boolean {
+    const sel = useAutomation.getState().selected;
+    if (!sel) return false;
+    useAutomation.setState({ clipboard: copyPoints(pointsOf(sel), sel.indices) });
+    return true;
+  },
+
+  cut(): boolean {
+    return automationEdits.copy() && automationEdits.deleteSelected();
+  },
+
+  /** Paste at the playhead into the selected points' lane, else the last lane clicked. */
+  paste(at = playhead()): boolean {
+    const { clipboard, selected, lane } = useAutomation.getState();
+    const target = selected ?? lane;
+    if (!clipboard.length || !target || !trackById(project(), target.trackId)) return false;
+    let indices: number[] = [];
+    edit(`Paste ${label(target.param)}`, (d) => {
+      const t = trackById(d, target.trackId);
+      if (t) indices = pastePoints(t, target.param, clipboard, at);
+    });
+    selectPoints({ trackId: target.trackId, param: target.param, indices });
+    return true;
+  },
+
+  selectAll() {
+    const target = useAutomation.getState().selected ?? useAutomation.getState().lane;
+    if (target) selectPoints({ trackId: target.trackId, param: target.param, indices: pointsOf(target).map((_, i) => i) });
+  },
+
+  /** Repeat the selection straight after itself, in whole bars (at least one). */
+  duplicate() {
+    const sel = useAutomation.getState().selected;
+    if (!sel) return;
+    const pts = pointsOf(sel);
+    const chosen = sel.indices.map((i) => pts[i]).filter(Boolean);
+    if (!chosen.length) return;
+    const p = project();
+    const first = chosen[0].tick;
+    const span = chosen[chosen.length - 1].tick - first;
+    const bar = barTicksFor(p.ppq, meterAtBar(p.meterMap, tickToPosition(p.ppq, p.meterMap, first).bar));
+    const clip = copyPoints(pts, sel.indices);
+    let indices: number[] = [];
+    edit(`Duplicate ${label(sel.param)}`, (d) => {
+      const t = trackById(d, sel.trackId);
+      if (t) indices = pastePoints(t, sel.param, clip, first + Math.max(1, Math.ceil((span + 1) / bar)) * bar);
+    });
+    selectPoints({ ...sel, indices });
+  },
+
+  makeUnique() {},
 };

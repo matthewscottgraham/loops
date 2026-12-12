@@ -1,51 +1,100 @@
 // One automation lane under a track: a header naming the parameter (with its
-// value at the playhead and a menu), and the line of points to draw on.
-// Click to add a point (and drag it), drag a point to move it (⇧ for the
-// value alone, finely), double-click to delete; right-click for Step/Delete.
-// On a touch screen, tap to add, drag a point to move it, tap a selected
-// point for its menu.
+// value at the playhead, or how many points are selected, and a menu), and
+// the line of points to draw on.
+//
+// Mouse: click empty space to add a point; drag empty space to box-select
+// (⇧ adds); drag a point to move it with the rest of the selection (⇧ moves
+// values only, finely; ⌘ ignores Snap); ⇧-click toggles a point; double-click
+// deletes one. A segment's middle handle (or ⌥-drag on the segment) bends it;
+// double-click the handle to straighten it. Right-click for a menu.
+// Touch: tap to add, drag a point to move, hold then drag to box-select, tap a
+// selected point for its menu; handles show on selected points' segments.
 
 import { useRef, useState } from "react";
-import { AUTO_PARAMS, lanePoints, paramsFor, valueAt } from "../../model/automation";
+import { AUTO_PARAMS, lanePoints, paramsFor, shape, valueAt } from "../../model/automation";
 import { snapTick } from "../../model/time";
-import type { AutoParam, Track } from "../../model/types";
-import { automationEdits, hideLane, selectPoint, showLane, useAutomation, type PointRef } from "../../state/automation";
+import type { AutoParam, AutoPoint, Track } from "../../model/types";
+import { automationEdits, focusLane, hideLane, isPointSelected, selectPoint, selectPoints, showLane, useAutomation } from "../../state/automation";
 import { useProject } from "../../state/project";
 import { useTransport } from "../../state/transport";
 import { useView } from "../../state/view";
 import { useCompact } from "../../compact";
-import { holdTouchScroll } from "../../touch";
+import { holdTouchScroll, HOLD_MS } from "../../touch";
 import { MoreIcon } from "../Icons";
 import { Menu, Popover, type MenuItem } from "../Popover";
 
 const PAD = 6;
 const DRAG_THRESHOLD = 4;
 let gestures = 0;
+const nextGesture = (lane: string) => `${lane}:${++gestures}`;
 
-export function AutomationLane({ track, param, slot, lanes, k, width }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number }) {
+type Box = { x0: number; y0: number; x1: number; y1: number };
+
+/** Follow the pointer until it's released; `move` gets each pointermove, `up` the release. */
+function track(el: HTMLElement, e: React.PointerEvent, move: (ev: PointerEvent) => void, up: (ev: PointerEvent) => void) {
+  el.setPointerCapture(e.pointerId);
+  const done = (ev: PointerEvent) => {
+    el.removeEventListener("pointermove", move);
+    el.removeEventListener("pointerup", done);
+    el.removeEventListener("pointercancel", done);
+    up(ev);
+  };
+  el.addEventListener("pointermove", move);
+  el.addEventListener("pointerup", done);
+  el.addEventListener("pointercancel", done);
+}
+
+export function AutomationLane({ track: trk, param, slot, lanes, k, width }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number }) {
   const compact = useCompact();
   const h = compact ? 40 : 48;
   const info = AUTO_PARAMS[param];
-  const points = lanePoints(track, param);
+  const points = lanePoints(trk, param);
   const selected = useAutomation((s) => s.selected);
   const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
   const laneRef = useRef<HTMLDivElement>(null);
-  const [menu, setMenu] = useState<{ at: { x: number; y: number }; index: number | null } | null>(null);
+  const [menu, setMenu] = useState<{ at: { x: number; y: number }; index: number | null; tick: number } | null>(null);
   const [readout, setReadout] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [box, setBox] = useState<Box | null>(null);
+  const [hoverSeg, setHoverSeg] = useState<number | null>(null);
 
-  const rest = info.rest(track);
+  const lane = { trackId: trk.id, param };
+  const laneKey = `${trk.id}:${param}`;
+  const rest = info.rest(trk);
+  const selHere = selected && selected.trackId === trk.id && selected.param === param ? selected.indices : [];
+  const isSel = (i: number) => isPointSelected(selected, { ...lane, index: i });
   const now = points.length ? valueAt(points, tick) : rest;
   const y = (v: number) => PAD + (1 - v) * (h - 2 * PAD);
   const valueFromY = (py: number) => Math.min(1, Math.max(0, 1 - (py - PAD) / (h - 2 * PAD)));
-  const isSel = (i: number) => selected?.trackId === track.id && selected.param === param && selected.index === i;
+  const fineValue = (dy: number) => -dy / (4 * (h - 2 * PAD));
 
-  // The line: held from the start to the first point, ramps (or steps) between, held to the end.
+  // A segment can bend when it ramps between two different values.
+  const bendable = (i: number) => {
+    const a = points[i];
+    const b = points[i + 1];
+    return !!a && !!b && !a.step && b.tick > a.tick && Math.abs(b.value - a.value) > 1e-6;
+  };
+  const handleAt = (i: number) => {
+    const a = points[i];
+    const b = points[i + 1];
+    const t = (a.tick + b.tick) / 2;
+    return { x: t * k, y: y(valueAt(points, t)) };
+  };
+  const handles = [...new Set([...selHere, ...(hoverSeg !== null ? [hoverSeg] : [])])].filter(bendable);
+
+  // The line: held before the first point and after the last; ramps, curves or holds between.
   let d = "";
   if (points.length) {
     d = `M0 ${y(points[0].value)}`;
     points.forEach((p, i) => {
       const prev = points[i - 1];
       if (prev?.step) d += ` L${p.tick * k} ${y(prev.value)}`;
+      else if (prev?.curve) {
+        const n = Math.max(8, Math.min(48, Math.round(((p.tick - prev.tick) * k) / 4)));
+        for (let j = 1; j < n; j++) {
+          const f = j / n;
+          d += ` L${(prev.tick + (p.tick - prev.tick) * f) * k} ${y(prev.value + (p.value - prev.value) * shape(f, prev.curve))}`;
+        }
+      }
       d += ` L${p.tick * k} ${y(p.value)}`;
     });
     d += ` L${width} ${y(points[points.length - 1].value)}`;
@@ -55,43 +104,10 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
     const r = laneRef.current!.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
-  const snapped = (x: number) => {
+  const snapped = (tickIn: number, free = false) => {
+    if (free) return Math.max(0, Math.round(tickIn));
     const p = useProject.getState().project;
-    return Math.max(0, Math.round(snapTick(p.ppq, p.meterMap, x / k, useView.getState().snap)));
-  };
-
-  /** Drag point `ref` with the pointer from `e`; ⇧ moves the value only, finely. */
-  const drag = (e: React.PointerEvent, start: PointRef) => {
-    const el = laneRef.current!;
-    const touch = e.pointerType === "touch";
-    el.setPointerCapture(e.pointerId);
-    if (touch) holdTouchScroll(true);
-    const gesture = `${track.id}:${param}:${++gestures}`;
-    const origin = lanePoints(useProject.getState().project.tracks.find((t) => t.id === track.id)!, param)[start.index];
-    const from = { x: e.clientX, y: e.clientY };
-    let ref = start;
-    let moved = false;
-    const move = (ev: PointerEvent) => {
-      if (!moved && Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_THRESHOLD) return;
-      moved = true;
-      const pos = local(ev);
-      const fine = ev.shiftKey;
-      const value = fine ? Math.min(1, Math.max(0, origin.value - (ev.clientY - from.y) / (4 * (h - 2 * PAD)))) : valueFromY(pos.y);
-      const t = fine ? origin.tick : snapped(pos.x);
-      ref = { ...ref, index: automationEdits.move(ref, { tick: t, value }, gesture) };
-      setReadout({ x: t * k, y: y(value), text: info.format(value) });
-    };
-    const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
-      if (touch) holdTouchScroll(false);
-      setReadout(null);
-    };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    return () => moved;
+    return Math.max(0, Math.round(snapTick(p.ppq, p.meterMap, tickIn, useView.getState().snap)));
   };
 
   /** The point nearest the pointer, if within reach (measured, so it doesn't depend on what the web view hit-tests). */
@@ -100,68 +116,188 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
     let best: number | null = null;
     let bestD = (compact ? 18 : 10) ** 2;
     points.forEach((p, i) => {
-      const d = (p.tick * k - pos.x) ** 2 + (y(p.value) - pos.y) ** 2;
-      if (d <= bestD) {
+      const dd = (p.tick * k - pos.x) ** 2 + (y(p.value) - pos.y) ** 2;
+      if (dd <= bestD) {
         best = i;
-        bestD = d;
+        bestD = dd;
       }
     });
     return best;
   };
+  /** A shown bend handle under the pointer. */
+  const handleUnder = (e: { clientX: number; clientY: number }): number | null => {
+    const pos = local(e);
+    const reach = (compact ? 16 : 9) ** 2;
+    return handles.find((i) => {
+      const hp = handleAt(i);
+      return (hp.x - pos.x) ** 2 + (hp.y - pos.y) ** 2 <= reach;
+    }) ?? null;
+  };
+  /** The segment under the pointer's time, if it can bend. */
+  const segmentUnder = (e: { clientX: number; clientY: number }): number | null => {
+    const t = local(e).x / k;
+    const i = points.findIndex((p, j) => p.tick <= t && points[j + 1]?.tick > t);
+    return i >= 0 && bendable(i) ? i : null;
+  };
+
+  /** Drag the selection (which includes point `index`) from the pointer at `e`. */
+  const dragPoints = (e: React.PointerEvent, index: number, indices: number[], onTap?: () => void) => {
+    const el = laneRef.current!;
+    const touch = e.pointerType === "touch";
+    if (touch) holdTouchScroll(true);
+    const gesture = nextGesture(laneKey);
+    const from = points;
+    const anchor = from[index];
+    const start = { x: e.clientX, y: e.clientY };
+    let moved = false;
+    track(el, e, (ev) => {
+      if (!moved && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DRAG_THRESHOLD) return;
+      moved = true;
+      const dx = (ev.clientX - start.x) / k;
+      const dTick = ev.shiftKey ? 0 : snapped(anchor.tick + dx, ev.metaKey) - anchor.tick;
+      const dValue = ev.shiftKey ? fineValue(ev.clientY - start.y) : valueFromY(local(ev).y) - anchor.value;
+      const now = automationEdits.moveFrom(lane, from, indices, dTick, dValue, gesture);
+      const moved1 = lanePoints(useProject.getState().project.tracks.find((t) => t.id === trk.id) ?? trk, param);
+      const at = now.map((i) => moved1[i]).find((p) => p && p.tick === Math.max(0, anchor.tick + dTick)) ?? moved1[now[0]];
+      if (at) setReadout({ x: at.tick * k, y: y(at.value), text: indices.length > 1 ? `${info.format(at.value)} · ${indices.length} points` : info.format(at.value) });
+    }, () => {
+      if (touch) holdTouchScroll(false);
+      setReadout(null);
+      if (!moved) onTap?.();
+    });
+  };
+
+  /** Bend segment `index` by dragging its handle (or the segment, with ⌥). */
+  const dragBend = (e: React.PointerEvent, index: number) => {
+    const el = laneRef.current!;
+    const touch = e.pointerType === "touch";
+    if (touch) holdTouchScroll(true);
+    const gesture = nextGesture(laneKey);
+    const ref = { ...lane, index };
+    track(el, e, (ev) => {
+      const mid = valueFromY(local(ev).y);
+      automationEdits.bend(ref, mid, gesture);
+      const hp = handleAt(index);
+      setReadout({ x: hp.x, y: local(ev).y, text: "Curve" });
+    }, () => {
+      if (touch) holdTouchScroll(false);
+      setReadout(null);
+    });
+  };
+
+  /** Box-select from the pointer at `e` (⇧ adds to the selection); a click without a box runs `onClick`. */
+  const dragBox = (e: React.PointerEvent, add: boolean, onClick?: () => void, startNow = false) => {
+    const el = laneRef.current!;
+    const p0 = local(e);
+    const base = add ? selHere : [];
+    let boxing = startNow;
+    const update = (ev: { clientX: number; clientY: number }) => {
+      const p1 = local(ev);
+      const b = { x0: Math.min(p0.x, p1.x), y0: Math.min(p0.y, p1.y), x1: Math.max(p0.x, p1.x), y1: Math.max(p0.y, p1.y) };
+      setBox(b);
+      const inside = points.flatMap((p, i) => (p.tick * k >= b.x0 && p.tick * k <= b.x1 && y(p.value) >= b.y0 && y(p.value) <= b.y1 ? [i] : []));
+      selectPoints({ ...lane, indices: [...base, ...inside] });
+    };
+    if (startNow) update(e);
+    track(el, e, (ev) => {
+      if (!boxing && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
+      boxing = true;
+      update(ev);
+    }, () => {
+      if (e.pointerType === "touch") holdTouchScroll(false);
+      setBox(null);
+      if (!boxing) onClick?.();
+    });
+  };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    focusLane(lane);
     // ⌃-click is a right-click on a Mac: leave it to the context menu.
     if (e.button !== 0 || e.ctrlKey) return;
+    e.stopPropagation();
+    const hnd = handleUnder(e);
+    if (hnd !== null) return dragBend(e, hnd);
     const i = pointAt(e);
     if (i !== null) {
-      e.stopPropagation();
+      if (e.shiftKey && e.pointerType !== "touch") return selectPoint({ ...lane, index: i }, true);
       const wasSelected = isSel(i);
-      const ref = { trackId: track.id, param, index: i };
-      selectPoint(ref);
-      const moved = drag(e, ref);
+      const indices = wasSelected ? selHere : [i];
+      if (!wasSelected) selectPoint({ ...lane, index: i });
       // A tap on a point that was already selected opens its menu (touch has no right-click).
-      if (e.pointerType === "touch" && wasSelected) {
-        const at = { x: e.clientX, y: e.clientY };
-        laneRef.current!.addEventListener("pointerup", () => !moved() && setMenu({ at, index: i }), { once: true });
-      }
-      return;
+      const at = { x: e.clientX, y: e.clientY };
+      return dragPoints(e, i, indices, e.pointerType === "touch" && wasSelected ? () => setMenu({ at, index: i, tick: points[i].tick }) : undefined);
+    }
+    if (e.altKey) {
+      const seg = segmentUnder(e);
+      if (seg !== null) return dragBend(e, seg);
     }
     const pos = local(e);
+    const addHere = () => automationEdits.add(trk.id, param, snapped(pos.x / k), valueFromY(pos.y));
     if (e.pointerType === "touch") {
-      // A finger scrolls the timeline: add a point only on a tap.
-      const from = { x: e.clientX, y: e.clientY };
+      // A finger scrolls the timeline: a tap adds a point; hold, then drag, to box-select.
+      const start = { x: e.clientX, y: e.clientY };
       const el = laneRef.current!;
+      let held = false;
+      const timer = window.setTimeout(() => {
+        held = true;
+        holdTouchScroll(true);
+        dragBox(e, false, undefined, true);
+      }, HOLD_MS);
+      const cancel = (ev: PointerEvent) => {
+        if (Math.hypot(ev.clientX - start.x, ev.clientY - start.y) >= DRAG_THRESHOLD) stop();
+      };
+      const stop = () => {
+        window.clearTimeout(timer);
+        el.removeEventListener("pointermove", cancel);
+      };
+      el.addEventListener("pointermove", cancel);
       el.addEventListener(
         "pointerup",
         (ev) => {
-          if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < DRAG_THRESHOLD) automationEdits.add(track.id, param, snapped(pos.x), valueFromY(pos.y));
+          stop();
+          if (!held && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < DRAG_THRESHOLD) addHere();
         },
         { once: true },
       );
       return;
     }
-    const index = automationEdits.add(track.id, param, snapped(pos.x), valueFromY(pos.y));
-    drag(e, { trackId: track.id, param, index });
+    dragBox(e, e.shiftKey, () => {
+      if (!e.shiftKey) addHere();
+    });
   };
 
   const onDoubleClick = (e: React.MouseEvent) => {
+    const hnd = handleUnder(e);
+    if (hnd !== null) return automationEdits.straighten({ ...lane, index: hnd });
     const i = pointAt(e);
-    if (i !== null) automationEdits.remove({ trackId: track.id, param, index: i });
+    if (i !== null) automationEdits.remove(lane, [i]);
   };
 
   const onContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    const i = pointAt(e);
-    if (i !== null) selectPoint({ trackId: track.id, param, index: i });
-    setMenu({ at: { x: e.clientX, y: e.clientY }, index: i });
+    focusLane(lane);
+    const i = pointAt(e) ?? handleUnder(e);
+    if (i !== null && !isSel(i)) selectPoint({ ...lane, index: i });
+    setMenu({ at: { x: e.clientX, y: e.clientY }, index: i, tick: snapped(local(e).x / k) });
   };
 
-  const hint = track.isDrum ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)." : "";
+  const onHover = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.buttons !== 0 || e.pointerType === "touch") return;
+    const seg = handleUnder(e) ?? segmentUnder(e);
+    if (seg !== hoverSeg) setHoverSeg(seg);
+    e.currentTarget.style.cursor = handleUnder(e) !== null ? "ns-resize" : pointAt(e) !== null ? "grab" : "";
+  };
+
+  const hint = trk.isDrum ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)." : "";
   const r = compact ? 6 : 4.5;
+  const hr = compact ? 5 : 3.5;
+  const many = selHere.length > 1;
+  // The compact header has room for a short count only.
+  const headerValue = many ? (compact ? `${selHere.length} pts` : `${selHere.length} selected`) : info.format(now);
 
   return (
     <div className="row auto-row" style={{ height: h }}>
-      <LaneHeader track={track} param={param} slot={slot} lanes={lanes} value={info.format(now)} automated={points.length > 0} hint={hint} />
+      <LaneHeader track={trk} param={param} slot={slot} lanes={lanes} value={headerValue} valueTitle={many ? `${selHere.length} points selected` : undefined} automated={points.length > 0 || many} hint={hint} />
       <div
         ref={laneRef}
         className="lane auto-lane"
@@ -169,27 +305,29 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
         onPointerDown={onPointerDown}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
-        onPointerMove={(e) => {
-          if (e.buttons === 0) e.currentTarget.style.cursor = pointAt(e) !== null ? "grab" : "";
-        }}
-        title={points.length ? "Click to add a point; drag to move one (⇧ for fine value); double-click to delete" : `Click to add a point. Until then ${info.label.toLowerCase()} stays at the track's setting.`}
+        onPointerMove={onHover}
+        onPointerLeave={() => setHoverSeg(null)}
+        title={
+          points.length
+            ? "Click to add a point, drag to box-select; drag points to move them (⇧ fine value); drag a segment's middle handle to curve it"
+            : `Click to add a point. Until then ${info.label.toLowerCase()} stays at the track's setting.`
+        }
       >
-        <svg className="auto-svg" width={width} height={h} style={{ color: track.color }}>
-          {points.length ? (
-            <path d={d} className="auto-line" />
-          ) : (
-            <line x1={0} x2={width} y1={y(rest)} y2={y(rest)} className="auto-rest" />
+        <svg className="auto-svg" width={width} height={h} style={{ color: trk.color }}>
+          {points.length ? <path d={d} className="auto-line" /> : <line x1={0} x2={width} y1={y(rest)} y2={y(rest)} className="auto-rest" />}
+          {handles.map((i) => {
+            const hp = handleAt(i);
+            return <circle key={`h${points[i].tick}`} cx={hp.x} cy={hp.y} r={hr} className={`auto-handle ${points[i].curve ? "bent" : ""}`} />;
+          })}
+          {points.map((p, i) =>
+            p.step ? (
+              // A held value: a square, so it reads differently from a ramp's round point.
+              <rect key={p.tick} x={p.tick * k - r} y={y(p.value) - r} width={2 * r} height={2 * r} className={`auto-point ${isSel(i) ? "selected" : ""}`} />
+            ) : (
+              <circle key={p.tick} cx={p.tick * k} cy={y(p.value)} r={r} className={`auto-point ${isSel(i) ? "selected" : ""}`} />
+            ),
           )}
-          {points.map((p, i) => (
-            <g key={`${p.tick}`} data-point={i}>
-              {p.step ? (
-                // A held value: a square, so it reads differently from a ramp's round point.
-                <rect x={p.tick * k - r} y={y(p.value) - r} width={2 * r} height={2 * r} className={`auto-point ${isSel(i) ? "selected" : ""}`} />
-              ) : (
-                <circle cx={p.tick * k} cy={y(p.value)} r={r} className={`auto-point ${isSel(i) ? "selected" : ""}`} />
-              )}
-            </g>
-          ))}
+          {box && <rect x={box.x0} y={box.y0} width={box.x1 - box.x0} height={box.y1 - box.y0} className="auto-box" />}
         </svg>
         {readout && (
           <div className="auto-readout" style={{ left: readout.x + 10, top: Math.max(0, readout.y - 22) }}>
@@ -199,35 +337,51 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
       </div>
       {menu && (
         <Popover at={menu.at} onClose={() => setMenu(null)}>
-          <PointMenu track={track} param={param} index={menu.index} onClose={() => setMenu(null)} />
+          <PointMenu track={trk} param={param} index={menu.index} tick={menu.tick} onClose={() => setMenu(null)} />
         </Popover>
       )}
     </div>
   );
 }
 
-function PointMenu({ track, param, index, onClose }: { track: Track; param: AutoParam; index: number | null; onClose: () => void }) {
-  const point = index !== null ? lanePoints(track, param)[index] : undefined;
-  const ref = { trackId: track.id, param, index: index ?? 0 };
+function PointMenu({ track: trk, param, index, tick, onClose }: { track: Track; param: AutoParam; index: number | null; tick: number; onClose: () => void }) {
+  const points = lanePoints(trk, param);
+  const point: AutoPoint | undefined = index !== null ? points[index] : undefined;
+  const selected = useAutomation((s) => s.selected);
+  const canPaste = useAutomation((s) => s.clipboard.length > 0);
+  const lane = { trackId: trk.id, param };
+  const sel = selected && selected.trackId === trk.id && selected.param === param ? selected.indices : [];
+  const many = sel.length > 1;
+  const ref = { ...lane, index: index ?? 0 };
+  const paste = { label: "Paste here", shortcut: "⌘V", onSelect: () => automationEdits.paste(tick), disabled: !canPaste };
   const items: (MenuItem | "separator")[] = point
     ? [
-        {
-          label: point.step ? "Ramp to the next point" : "Hold until the next point",
-          onSelect: () => automationEdits.setStep(ref, !point.step),
-          title: point.step ? "Change smoothly from this value to the next" : "Keep this value, then jump at the next point",
-        },
-        { label: "Delete point", shortcut: "⌫", onSelect: () => automationEdits.remove(ref), danger: true },
+        ...(many
+          ? []
+          : [
+              {
+                label: point.step ? "Ramp to the next point" : "Hold until the next point",
+                onSelect: () => automationEdits.setStep(ref, !point.step),
+                title: point.step ? "Change smoothly from this value to the next" : "Keep this value, then jump at the next point",
+              },
+              ...(point.curve ? [{ label: "Straighten", onSelect: () => automationEdits.straighten(ref), title: "Make the segment after this point a straight line" }] : []),
+              "separator" as const,
+            ]),
+        { label: many ? `Copy ${sel.length} points` : "Copy", shortcut: "⌘C", onSelect: () => automationEdits.copy() },
+        { label: many ? `Duplicate ${sel.length} points` : "Duplicate", shortcut: "⌘D", onSelect: () => automationEdits.duplicate(), title: "Repeat after the selection, in whole bars" },
+        paste,
+        "separator",
+        { label: many ? `Delete ${sel.length} points` : "Delete point", shortcut: "⌫", onSelect: () => automationEdits.deleteSelected(), danger: true },
       ]
     : [
-        ...(lanePoints(track, param).length
-          ? [{ label: "Right-click a point to hold or delete it", onSelect: () => {}, disabled: true }, "separator" as const]
-          : []),
-        { label: `Clear ${AUTO_PARAMS[param].label.toLowerCase()} lane`, onSelect: () => automationEdits.clear(track.id, param), disabled: !lanePoints(track, param).length, danger: true },
+        paste,
+        "separator",
+        { label: `Clear ${AUTO_PARAMS[param].label.toLowerCase()} lane`, onSelect: () => automationEdits.clear(trk.id, param), disabled: !points.length, danger: true },
       ];
   return <Menu items={items} onClose={onClose} />;
 }
 
-function LaneHeader({ track, param, slot, lanes, value, automated, hint }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; value: string; automated: boolean; hint: string }) {
+function LaneHeader({ track, param, slot, lanes, value, valueTitle, automated, hint }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; value: string; valueTitle?: string; automated: boolean; hint: string }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const unshown = paramsFor(track).filter((p) => !lanes.includes(p));
   const items: (MenuItem | "separator")[] = [
@@ -251,7 +405,11 @@ function LaneHeader({ track, param, slot, lanes, value, automated, hint }: { tra
           </option>
         ))}
       </select>
-      <span className={`auto-value ${automated ? "" : "resting"}`} title={automated ? "Value at the playhead" : "No points: the track's own setting"}>
+      <span
+        className={`auto-value ${automated ? "" : "resting"}`}
+        title={valueTitle ?? (automated ? "Value at the playhead" : "No points: the track's own setting")}
+        aria-label={valueTitle}
+      >
         {value}
       </span>
       <button

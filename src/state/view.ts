@@ -14,7 +14,7 @@ interface ViewState {
   /** The Loops panel beside the timeline. */
   loopsPanel: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
-  focus: "timeline" | "roll";
+  focus: "timeline" | "roll" | "automation";
   /** The top bar's view switch: the arrangement alone, or with the open loop's editor. */
   page: "sequence" | "loop";
 }
