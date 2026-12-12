@@ -19,7 +19,7 @@ import { useProject } from "../../state/project";
 import { useTransport } from "../../state/transport";
 import { useView } from "../../state/view";
 import { useCompact } from "../../compact";
-import { holdTouchScroll, HOLD_MS } from "../../touch";
+import { claimPress, holdTouchScroll, HOLD_MS } from "../../touch";
 import { MoreIcon } from "../Icons";
 import { Menu, Popover, type MenuItem } from "../Popover";
 
@@ -240,6 +240,8 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width }: { t
       let held = false;
       const timer = window.setTimeout(() => {
         held = true;
+        // Ours, not the long press's: no menu.
+        claimPress();
         holdTouchScroll(true);
         dragBox(e, false, undefined, true);
       }, HOLD_MS);
