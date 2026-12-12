@@ -69,3 +69,8 @@ jobs:
       - name: Engine tests
         working-directory: src-tauri
         run: cargo test --locked
+
+      # The app bundles every dependency's licence; a dependency change must
+      # come with `npm run licenses` and the regenerated file.
+      - name: Third-party licences up to date
+        run: npm run licenses -- --check

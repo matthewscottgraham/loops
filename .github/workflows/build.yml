@@ -78,6 +78,11 @@ jobs:
           workspaces: src-tauri
           key: release
 
+      # Never ship a build whose bundled licences miss a dependency.
+      - name: Third-party licences up to date
+        if: matrix.name == 'macos'
+        run: npm run licenses -- --check
+
       # tauri build runs `npm run build` first (beforeBuildCommand).
       - name: Build the app
         run: npx tauri build ${{ matrix.args }}

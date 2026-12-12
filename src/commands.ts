@@ -4,6 +4,7 @@
 
 import type { CommandId } from "./commandIds";
 import { automationEdits, automationFocused } from "./state/automation";
+import { openAcknowledgements } from "./components/Acknowledgements";
 import { toggleShortcuts } from "./components/Shortcuts";
 import { clipEdits } from "./state/clipEdits";
 import { fileCommands } from "./state/document";
@@ -101,6 +102,7 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   "appearance-system": () => setAppearance("system"),
   "appearance-light": () => setAppearance("light"),
   "appearance-dark": () => setAppearance("dark"),
+  acknowledgements: openAcknowledgements,
   shortcuts: toggleShortcuts,
   quit: fileCommands.quit,
   "close-requested": fileCommands.quit,

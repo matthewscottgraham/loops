@@ -28,6 +28,7 @@ export const COMMAND_IDS = [
   "appearance-system",
   "appearance-light",
   "appearance-dark",
+  "acknowledgements",
   "shortcuts",
   "quit",
   // Sent by the Rust side, not a menu item.

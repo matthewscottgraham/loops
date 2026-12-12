@@ -81,6 +81,25 @@ fn bundled_soundfont(app: &tauri::AppHandle) -> tauri::Result<std::path::PathBuf
     app.path().resolve("resources/GeneralUser-GS.sf2", BaseDirectory::Resource)
 }
 
+/// Most the licences file may be: it's ours, but a cap keeps a bad bundle from
+/// pushing an enormous string over IPC.
+const MAX_LICENSES_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The licences of everything bundled with the app, for Acknowledgements.
+/// scripts/third-party-licenses.mjs writes the file; tauri.conf.json bundles it.
+#[tauri::command]
+async fn third_party_licenses(app: tauri::AppHandle) -> Result<String, String> {
+    let path = app
+        .path()
+        .resolve("resources/THIRD-PARTY-LICENSES.txt", BaseDirectory::Resource)
+        .map_err(|e| e.to_string())?;
+    let size = std::fs::metadata(&path).map_err(|e| format!("Couldn't find the licences: {e}"))?.len();
+    if size > MAX_LICENSES_BYTES {
+        return Err("The licences file is too large to show.".into());
+    }
+    std::fs::read_to_string(&path).map_err(|e| format!("Couldn't read the licences: {e}"))
+}
+
 /// Pick a .sf2 file and switch to it (remembered for next time).
 /// Returns false if the dialog was cancelled.
 #[tauri::command]
@@ -288,6 +307,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                     ..Default::default()
                 }),
             )?,
+            &MenuItem::with_id(app, "acknowledgements", "Acknowledgements", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "choose-soundfont", "Choose SoundFont…", true, None::<&str>)?,
             &MenuItem::with_id(app, "bundled-soundfont", "Use Built-in SoundFont", true, None::<&str>)?,
@@ -564,6 +584,7 @@ pub fn run() {
             choose_soundfont,
             files::take_opened_file,
             use_bundled_soundfont,
+            third_party_licenses,
             files::open_file,
             files::save_file,
             files::ask_unsaved,

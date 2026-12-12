@@ -618,6 +618,39 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .shortcut-sections dt { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .shortcut-sections dd { margin: 0; color: var(--muted); }
 
+/* Acknowledgements: the licence texts, scrolling inside the sheet */
+.acknowledgements {
+  width: min(760px, calc(100vw - 48px - var(--safe-left, 0px) - var(--safe-right, 0px)));
+  height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  padding: 16px 22px 20px;
+}
+.acknowledgements header { display: flex; align-items: center; justify-content: space-between; }
+.acknowledgements h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.ack-intro, .ack-note { margin: 0; color: var(--muted); line-height: 1.45; }
+.ack-error { color: var(--text); }
+.ack-text {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+  color: var(--text);
+  font: 11px/1.5 "SF Mono", Menlo, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) { .acknowledgements header button { min-height: 36px; min-width: 64px; } }
+
 /* Piano roll tool shelf and its cards */
 .roll-main { flex: 1; min-height: 0; display: flex; }
 .roll-main .roll-body { flex: 1; min-width: 0; }

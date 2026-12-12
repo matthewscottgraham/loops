@@ -39,7 +39,8 @@
     ],
     "resources": [
       "resources/GeneralUser-GS.sf2",
-      "resources/GeneralUser-GS-LICENSE.txt"
+      "resources/GeneralUser-GS-LICENSE.txt",
+      "resources/THIRD-PARTY-LICENSES.txt"
     ],
     "macOS": {
       "minimumSystemVersion": "12.0"

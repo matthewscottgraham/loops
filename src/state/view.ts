@@ -11,6 +11,8 @@ interface ViewState {
   selectedClipIds: string[];
   snap: SnapMode;
   shortcutsOpen: boolean;
+  /** The Acknowledgements sheet (third-party licences). */
+  acknowledgementsOpen: boolean;
   /** The Loops panel beside the timeline. */
   loopsPanel: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
@@ -25,6 +27,7 @@ export const useView = create<ViewState>()(() => ({
   selectedClipIds: [],
   snap: "bar",
   shortcutsOpen: false,
+  acknowledgementsOpen: false,
   loopsPanel: false,
   focus: "timeline",
   // A finger scrolls by default; a mouse has the wheel for that.

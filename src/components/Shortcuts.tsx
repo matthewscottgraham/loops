@@ -1,5 +1,5 @@
-import { useEffect } from "react";
 import { useView } from "../state/view";
+import { useEscapeToClose } from "./useEscapeToClose";
 
 type Row = [keys: string, action: string];
 
@@ -70,18 +70,7 @@ export const toggleShortcuts = () => useView.setState((s) => ({ shortcutsOpen: !
 const close = () => useView.setState({ shortcutsOpen: false });
 
 export function Shortcuts() {
-  useEffect(() => {
-    // Capture phase, so Esc closes this before the editors see it.
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        e.preventDefault();
-        close();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, []);
+  useEscapeToClose(close);
   return (
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="shortcuts" role="dialog" aria-label="Keyboard shortcuts">

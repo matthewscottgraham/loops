@@ -12,3 +12,6 @@ src-tauri/gen/apple/looper.xcodeproj/project.pbxproj filter=strip-team
 
 # README screenshots stay plain files, so GitHub shows them without LFS bandwidth.
 docs/screenshots/*.png -filter -diff -merge binary
+
+# Written by scripts/third-party-licenses.mjs; CI checks it byte for byte.
+src-tauri/resources/THIRD-PARTY-LICENSES.txt text eol=lf linguist-generated -diff

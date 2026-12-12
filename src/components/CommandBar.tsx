@@ -12,12 +12,14 @@ import { useProject } from "../state/project";
 import { Menu, Popover } from "./Popover";
 import { engine } from "../engine/api";
 import { currentAppearance, setAppearance, type Appearance } from "../theme/applyTheme";
+import { openAcknowledgements } from "./Acknowledgements";
 
 /**
  * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
  * is automatic (document.ts), so it has New, Open, Save As and Share; Share
  * opens its own list (the project, or the song or a loop as MIDI or audio), and
- * Appearance picks light, dark or follow the system.
+ * Appearance picks light, dark or follow the system; Acknowledgements shows
+ * the licences of what the app is built with.
  */
 type Page = "file" | "share" | "appearance";
 
@@ -70,6 +72,7 @@ export function FileMenuButton() {
                     { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
                     "separator",
                     { label: "Appearance…", onSelect: () => open("appearance"), title: "Light, dark or follow the system" },
+                    { label: "Acknowledgements", onSelect: openAcknowledgements, title: "Licences of the sounds and libraries in Loops" },
                   ]
                 : page === "appearance"
                   ? APPEARANCE_ITEMS.map(({ value, label }) => ({ label, checked: currentAppearance() === value, onSelect: () => setAppearance(value) }))

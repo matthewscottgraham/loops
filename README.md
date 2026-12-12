@@ -60,7 +60,7 @@ cd src-tauri && cargo test                       # engine tests
 cd src-tauri && cargo test -- --include-ignored  # also plays through the audio device
 ```
 
-CI runs the type-check, the UI tests, clippy (no warnings allowed) and the engine tests on every push to main and on pull requests.
+CI runs the type-check, the UI tests, clippy (no warnings allowed), the engine tests and a check that the third-party licences are current, on every push to main and on pull requests.
 
 ## Screenshots
 
@@ -80,3 +80,9 @@ The images above come from `npm run screenshots` (needs Google Chrome). It build
 ## Licence
 
 Loops is free software under the [GNU General Public License v3.0](LICENSE) or later. The bundled GeneralUser GS SoundFont is © S. Christian Collins, under [its own licence](src-tauri/resources/GeneralUser-GS-LICENSE.txt).
+
+The app also bundles the licence of every Rust crate and npm package it ships with, in [`THIRD-PARTY-LICENSES.txt`](src-tauri/resources/THIRD-PARTY-LICENSES.txt), and shows it under Loops → Acknowledgements (File → Acknowledgements on iPhone and iPad). After adding, removing or updating a dependency, regenerate it and commit the result; CI fails if it's out of date:
+
+```bash
+npm run licenses
+```

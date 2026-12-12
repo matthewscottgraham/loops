@@ -88,7 +88,8 @@ function onKey(e: KeyboardEvent) {
     toggleShortcuts();
     return;
   }
-  if (useView.getState().shortcutsOpen) return;
+  const { shortcutsOpen, acknowledgementsOpen } = useView.getState();
+  if (shortcutsOpen || acknowledgementsOpen) return;
   if (rollFocused() && rollKey(e)) {
     e.preventDefault();
     return;
