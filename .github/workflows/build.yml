@@ -6,10 +6,13 @@
 # App updates: with the TAURI_SIGNING_PRIVATE_KEY secret (and its _PASSWORD)
 # set, each build also makes signed update bundles, and the release gets a
 # latest.json listing them. Installed copies of Loops find that file at
-# releases/latest, so publishing the draft is what ships the update.
+# releases/latest, so publishing the draft is what ships the update. Write the
+# notes on the draft: release-notes.yml copies them into latest.json when the
+# release is published (and when its notes are edited later).
 #
-# The builds are unsigned: on macOS, right-click the app and choose Open the
-# first time; on Windows, SmartScreen asks before the installer runs.
+# The builds aren't signed with an Apple Developer ID or notarized: macOS
+# blocks the first open (System Settings → Privacy & Security → Open Anyway);
+# on Windows, SmartScreen asks before the installer runs.
 name: Build
 
 on:
@@ -143,8 +146,8 @@ jobs:
           --repo "$GITHUB_REPOSITORY" --draft --generate-notes
           --title "Loops ${GITHUB_REF_NAME#v}"
 
-      # latest.json carries the release notes, so it's made once they exist.
-      # Edit the notes before publishing? Re-run this job to refresh it.
+      # latest.json starts with the generated notes; release-notes.yml swaps
+      # in the final ones when the release is published.
       - name: Add latest.json for app updates
         env:
           GH_TOKEN: ${{ github.token }}

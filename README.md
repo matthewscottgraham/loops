@@ -20,6 +20,15 @@ Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place link
 
 Press **⌘/** (or **?**) in the app for every keyboard shortcut. [DESIGN.md](DESIGN.md) has the design, the file formats and how each feature works.
 
+## Install
+
+Download the Mac `.dmg` or the Windows installer from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Loops updates itself.
+
+The builds aren't signed with an Apple Developer ID or a Windows code-signing certificate, so each system asks once:
+
+- **Mac:** drag Loops to Applications and open it. macOS says it can't check the app; choose **Done**, then open **System Settings → Privacy & Security**, scroll to *"Loops" was blocked*, and choose **Open Anyway**. Updates installed from inside the app don't ask again.
+- **Windows:** SmartScreen may say it protected your PC; choose **More info → Run anyway**.
+
 ## Build and run
 
 Needs Rust (stable), Node 22+, Xcode command-line tools and [Git LFS](https://git-lfs.com) (for the SoundFont and icons).
@@ -33,7 +42,7 @@ npm run tauri dev
 
 ### Releases and updates
 
-Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Publishing that release ships it: the Mac and Windows apps check `releases/latest` at launch and daily (and on Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
+Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
 
 Updates are signed. The private key lives outside the repo, in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; its public half is in `tauri.conf.json` (`plugins.updater.pubkey`), and the app refuses any update not signed with it. Losing the key means installed copies can't update again, so keep a backup. Without the secret, the workflow still builds installers but no update files.
 

@@ -1,0 +1,44 @@
+# Keeps a release's latest.json in step with its notes. The Build workflow
+# writes latest.json when it drafts the release, before the notes are
+# written; this rewrites its "notes" (what the app's update notice shows
+# under "What's new") from the release's notes when the release is published,
+# and again whenever a published release's notes are edited. Everything else
+# in latest.json (version, files, signatures) is left as built.
+name: Release notes
+
+on:
+  release:
+    types: [published, edited]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-notes-${{ github.event.release.tag_name }}
+
+jobs:
+  update-notes:
+    if: ${{ !github.event.release.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Put the release notes in latest.json
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          # Passed through the environment, never pasted into the script.
+          NOTES: ${{ github.event.release.body }}
+        run: |
+          set -euo pipefail
+          if ! gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir old 2>/dev/null; then
+            echo "::notice::$TAG has no latest.json (no signed update bundles); nothing to update"
+            exit 0
+          fi
+          mkdir new
+          printf '%s' "$NOTES" > notes.md
+          jq --rawfile notes notes.md '.notes = ($notes | sub("^\\s+"; "") | sub("\\s+$"; ""))' old/latest.json > new/latest.json
+          if cmp -s old/latest.json new/latest.json; then
+            echo "latest.json already has these notes"
+            exit 0
+          fi
+          gh release upload "$TAG" new/latest.json --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Updated latest.json for $TAG"
