@@ -1,5 +1,5 @@
 // The open document: where it lives on disk, whether it has unsaved
-// changes, and the File menu commands.
+// changes, autosave, and the File menu commands.
 
 import { create } from "zustand";
 import { exportLoopMidi, exportMidi } from "../files/midiExport";
@@ -73,24 +73,31 @@ async function replaceProject(project: Project, path: string | null) {
   await seek(0);
 }
 
-/** Write the project. `path` null asks where. Returns false if cancelled. */
-async function saveTo(path: string | null): Promise<boolean> {
+/** The iOS app saves into its own Documents folder with no system dialog (files.rs), so names are asked for in the app. */
+const namesInApp = () => fileIO.canSaveInPlace && shareInsteadOfSave;
+const encode = (project: Project) => new TextEncoder().encode(serializeProject(project));
+/** A saved file's name, without folder or extension. */
+const fileNameOf = (path: string) => path.split("/").pop()!.replace(/\.(loops|17t)$/i, "");
+
+/**
+ * Write the project. `path` null asks where (on iPhone/iPad, for a name)
+ * unless `ask` is false: autosave keeps the current name. Returns false if cancelled.
+ */
+async function saveTo(path: string | null, ask = true): Promise<boolean> {
   let { name } = useDocument.getState();
-  // The iOS app saves into its own Documents folder with no system dialog
-  // (files.rs), so the name is asked for here.
-  if (!path && fileIO.canSaveInPlace && shareInsteadOfSave) {
+  if (!path && ask && namesInApp()) {
     const picked = await askName("Save As", name);
     if (!picked) return false;
     name = safeName(picked);
   }
   const project = useProject.getState().project;
-  const written = await fileIO.saveFile("project", path, `${name}.loops`, new TextEncoder().encode(serializeProject(project)));
+  const written = await fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(project));
   if (!written) {
     // The browser preview downloads a copy; count that as saved.
     if (!path && !fileIO.canSaveInPlace) useDocument.setState({ saved: project });
     return false;
   }
-  const fileName = written.split("/").pop()!.replace(/\.(loops|17t)$/i, "");
+  const fileName = fileNameOf(written);
   // The name follows the file; it isn't an undoable edit.
   const named = project.name === fileName ? project : { ...project, name: fileName };
   if (named !== project) useProject.setState({ project: named });
@@ -98,8 +105,8 @@ async function saveTo(path: string | null): Promise<boolean> {
   return true;
 }
 
-function newProjectContent(): Project {
-  return produce(emptyProject("Untitled"), (d) => {
+function newProjectContent(name: string): Project {
+  return produce(emptyProject(name), (d) => {
     addTrack(d, { isDrum: false, id: newId("trk") });
   });
 }
@@ -210,10 +217,58 @@ function keepRecoveryCopy() {
   useDocument.subscribe(changed);
 }
 
+/**
+ * Autosave: shortly after edits, write the project back to its file. On
+ * iPhone/iPad a project that has no file yet (imported, recovered) gets one
+ * in the app's Documents folder under its name (a name already taken gets a
+ * number, so nothing is overwritten). On the Mac that takes a save dialog, so
+ * such a project waits for Save, with the recovery copy kept meanwhile.
+ */
+function autoSave() {
+  const DELAY_MS = 1500;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const writable = () => fileIO.canSaveInPlace && (useDocument.getState().path !== null || namesInApp());
+  const write = async () => {
+    timer = undefined;
+    if (!isDirty() || !writable()) return;
+    // A file dialog is open (or another save is running): try again after it.
+    if (busy) return void (timer = setTimeout(write, DELAY_MS));
+    busy = true;
+    try {
+      await saveTo(useDocument.getState().path, false);
+    } catch (e) {
+      // The title keeps "Edited", and the next edit tries again.
+      console.warn("autosave failed", e);
+    } finally {
+      busy = false;
+    }
+  };
+  const changed = () => {
+    if (isDirty() && writable()) timer ??= setTimeout(write, DELAY_MS);
+  };
+  useProject.subscribe(changed);
+  useDocument.subscribe(changed);
+}
+
 export const fileCommands = {
+  /** A new project, named first and written straight away, so autosave has a file to keep up to date. */
   newProject: () =>
     exclusive(async () => {
-      if (await settleUnsaved("start a new project")) await replaceProject(newProjectContent(), null);
+      if (!(await settleUnsaved("start a new project"))) return;
+      let name = "Untitled";
+      // The Mac's save dialog asks for the name itself.
+      if (!fileIO.canSaveInPlace || namesInApp()) {
+        const picked = await askName("New Project", name, "Create");
+        if (!picked) return;
+        name = safeName(picked);
+      }
+      const project = newProjectContent(name);
+      // The browser preview has nowhere to write; its Save downloads a copy.
+      if (!fileIO.canSaveInPlace) return replaceProject(project, null);
+      const path = await fileIO.saveFile("project", null, `${name}.loops`, encode(project));
+      if (!path) return;
+      const fileName = fileNameOf(path);
+      await replaceProject(fileName === name ? project : { ...project, name: fileName }, path);
     }),
 
   open: () =>
@@ -243,7 +298,7 @@ export const fileCommands = {
   shareProject: () =>
     exclusive(async () => {
       const { name } = useDocument.getState();
-      await exportFile("project", `${safeName(name)}.loops`, new TextEncoder().encode(serializeProject(useProject.getState().project)));
+      await exportFile("project", `${safeName(name)}.loops`, encode(useProject.getState().project));
     }),
 
   exportMidi: () =>
@@ -335,6 +390,7 @@ export function initDocument() {
   useProject.subscribe(update);
   useDocument.subscribe(update);
   keepRecoveryCopy();
+  autoSave();
   // Recover from a crash first; then a file double-clicked in Finder may have launched the app.
   exclusive(async () => {
     await offerRecovery();

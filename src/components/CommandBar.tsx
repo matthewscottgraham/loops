@@ -4,21 +4,34 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { headerWidth, isCompact, useCompact } from "../compact";
 import { MenuIcon } from "./Icons";
-import { clipEdits } from "../state/clipEdits";
+import { clipEdits, selectedClips } from "../state/clipEdits";
 import { fileCommands } from "../state/document";
 import { chordEdits, noteEdits, openRoll, useRoll } from "../state/roll";
-import { soundfontCommands } from "../state/soundfont";
 import { useView } from "../state/view";
 import { useProject } from "../state/project";
 import { Menu, Popover } from "./Popover";
 
-/** File menu: what the Mac app's File menu (and SoundFont items) do. */
+/**
+ * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
+ * is automatic (document.ts), so it has New, Open, Save As and Share; Share
+ * opens its own list (the project, or the song or a loop as MIDI).
+ */
 export function FileMenuButton() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [page, setPage] = useState<"file" | "share">("file");
   // Phones: a menu icon, as there's little room in the transport.
   const phone = useCompact();
   const close = () => setAt(null);
   const button = useRef<HTMLButtonElement>(null);
+  const hasClips = useProject((s) => s.project.clips.length > 0);
+  const hasRegion = useProject((s) => !!s.project.loopRegion && s.project.loopRegion.endTick > s.project.loopRegion.startTick);
+  // Read when the menu opens (that re-renders): the clip open in the piano roll, else the selection.
+  const hasLoop = !!useRoll.getState().clipId || selectedClips().length > 0;
+  const open = (which: "file" | "share") => {
+    const r = button.current!.getBoundingClientRect();
+    setPage(which);
+    setAt({ x: r.left, y: r.bottom + 4 });
+  };
   return (
     <>
       <button
@@ -27,11 +40,8 @@ export function FileMenuButton() {
         aria-label="File"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        title="New, open, save and import"
-        onClick={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { x: r.left, y: r.bottom + 4 });
-        }}
+        title="New, open, save as and share"
+        onClick={() => (at ? close() : open("file"))}
       >
         {phone ? <MenuIcon size={18} /> : "File"}
       </button>
@@ -39,18 +49,23 @@ export function FileMenuButton() {
         <Popover at={at} onClose={close} anchor={button.current}>
           <Menu
             onClose={close}
-            items={[
-              { label: "New", onSelect: fileCommands.newProject },
-              { label: "Open…", onSelect: fileCommands.open },
-              { label: "Save", onSelect: fileCommands.save },
-              { label: "Save As…", onSelect: fileCommands.saveAs },
-              "separator",
-              { label: "Import MIDI…", onSelect: fileCommands.importMidi },
-              { label: "Import TuxGuitar…", onSelect: fileCommands.importTuxGuitar },
-              "separator",
-              { label: "Choose SoundFont…", onSelect: soundfontCommands.choose },
-              { label: "Use Built-in SoundFont", onSelect: soundfontCommands.useBundled },
-            ]}
+            items={
+              page === "file"
+                ? [
+                    { label: "New…", onSelect: fileCommands.newProject },
+                    { label: "Open…", onSelect: fileCommands.open },
+                    { label: "Save As…", onSelect: fileCommands.saveAs, title: "Save a copy under another name; changes save automatically" },
+                    "separator",
+                    { label: "Share…", onSelect: () => open("share"), title: "Send the project or a MIDI file to another device" },
+                  ]
+                : [
+                    { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Loops on the Mac" },
+                    "separator",
+                    { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
+                    { label: "Selected loop as MIDI", onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },
+                    { label: "Loop region as MIDI", onSelect: fileCommands.exportRegion, disabled: !hasRegion || !hasClips },
+                  ]
+            }
           />
         </Popover>
       )}
