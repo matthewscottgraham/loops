@@ -109,13 +109,14 @@ impl Sequencer {
     /// Apply a mixer change live: sends only changed CCs and silences notes
     /// on tracks that became inaudible. Returns the old mix.
     pub fn set_mix(&mut self, mix: Arc<ResolvedMix>, sink: &mut impl MidiSink) -> Arc<ResolvedMix> {
-        for ch in 0..NUM_CHANNELS {
+        for (ch, sent) in self.sent.iter_mut().enumerate().take(NUM_CHANNELS) {
             for (slot, (cc, value)) in mix.channel_ccs(ch).into_iter().enumerate() {
                 if let Some(v) = value
-                    && self.sent[ch][slot] != Some(v) {
-                        sink.control_change(ch as u8, cc, v);
-                        self.sent[ch][slot] = Some(v);
-                    }
+                    && sent[slot] != Some(v)
+                {
+                    sink.control_change(ch as u8, cc, v);
+                    sent[slot] = Some(v);
+                }
             }
         }
         let mut i = 0;
