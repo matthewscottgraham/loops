@@ -7,6 +7,13 @@ edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+# The desktop binary is named for the app, so `tauri dev` shows "Loops" in
+# the Dock. (The package keeps its old name: the iOS project is generated
+# from it, and its build patches that project rather than recreating it.)
+[[bin]]
+name = "Loops"
+path = "src/main.rs"
+
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.

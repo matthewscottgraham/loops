@@ -247,8 +247,6 @@ function targetNotes(): string[] {
   return sel.length ? sel : (rollTarget()?.pattern.notes.map((n) => n.id) ?? []);
 }
 
-/** Swing only makes sense on straight grids. */
-
 
 /** What a chord part is, apart from where it sits. */
 export type ChordPartFields = Omit<ChordPart, "id" | "startTick" | "lengthTicks">;

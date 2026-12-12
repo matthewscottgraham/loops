@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/matthewscottgraham/loops/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewscottgraham/loops/actions/workflows/ci.yml)
 
-Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (Loops → Choose SoundFont…).
+Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (Loops → Choose SoundFont… on the Mac, or the audio status menu).
 
 ![The arrangement: tracks of linked loops, with volume and pan automation lanes open](docs/screenshots/arrange.png)
 
 ## What it does
 
-- **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Repeat a loop by dragging a clip's edge; split, trim, transpose or mute single clips. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo, time signature and key can change during the song.
-- **Write loops:** a piano roll with chords and arpeggios, key and scale highlighting, quantize with swing, humanize and strum, a velocity lane, and the other tracks drawn faintly behind. Drum loops open in a step grid.
+- **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Drag loops in from the Loops panel, repeat one by dragging a clip's edge, and split, trim, transpose or mute single clips. Extract loop turns part of the song into a new loop. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo (with tap tempo), time signature and key can change during the song.
+- **Write loops:** a piano roll that snaps to the grid, shades notes outside the song's key and moves notes by steps of its scale, with a collapsible velocity lane and the other tracks drawn faintly behind. A Chords view builds a loop from chord blocks played as block chords or arpeggios. Drum loops open in a step grid.
 - **Mix:** volume, pan, mute, solo, and reverb and chorus sends per track, plus automation lanes for volume, pan, reverb, chorus and vibrato: box-select, move, copy and paste points, and bend segments into curves. Automation moves, copies and pastes with the clips above it (toggle beside Snap). Up to 15 instrument tracks (one MIDI channel each) and any number of drum tracks. Play with the metronome on, with a count-in.
-- **Files:** projects save as `.loops` files, and crash recovery keeps a copy of unsaved changes. Imports MIDI and TuxGuitar (`.tg` 0.9–1.1). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
+- **Files:** projects save as `.loops` files, with Open Recent, and crash recovery keeps a copy of unsaved changes. Imports MIDI (controller changes become automation lanes) and TuxGuitar (`.tg` 0.9–1.1). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
 
 | Loop editor | Drum steps |
 |---|---|
