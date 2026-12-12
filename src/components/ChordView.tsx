@@ -7,7 +7,7 @@
 //
 // Navigation matches the other editors: a finger scrolls, a tap selects a
 // chord (or sets a hit) and a selected chord drags. On empty chord lane a tap
-// opens a menu there (Add chord), a double-tap adds the chord, and a mouse
+// (or a right-click) opens a menu there (Add chord, Paste), a double-tap adds the chord, and a mouse
 // drag (or a finger held still a moment, then dragged) selects the chords it
 // crosses.
 
@@ -212,6 +212,15 @@ export function ChordView({ target }: { target: RollTarget }) {
     lane.addEventListener("pointercancel", up);
   };
 
+  /** Right-click on empty chord lane: the same menu a tap opens. */
+  const onChordLaneMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if ((e.target as HTMLElement).closest("[data-chord-id]")) return;
+    const tick = floorTick(e.clientX);
+    useRoll.setState({ insertTick: tick });
+    setTapMenu({ at: { x: e.clientX, y: e.clientY }, tick });
+  };
+
   // ── Chord lane ──
   const lastDown = useRef({ t: 0, x: 0 });
   const onChordLaneDown = (e: React.PointerEvent) => {
@@ -344,7 +353,7 @@ export function ChordView({ target }: { target: RollTarget }) {
 
           <div className="cv-row cv-chords">
             <div className="cv-label">Chords</div>
-            <div className="cv-lane" onPointerDown={onChordLaneDown} onContextMenu={(e) => e.preventDefault()}>
+            <div className="cv-lane" onPointerDown={onChordLaneDown} onContextMenu={onChordLaneMenu}>
               {emptyHint && (
                 <span className="cv-hint">{coarsePointer ? "Tap to add the chord from the Chord tool, or drag one in" : "Double-click to add the chord from the Chord tool, or drag one in"}</span>
               )}
@@ -397,7 +406,17 @@ export function ChordView({ target }: { target: RollTarget }) {
         <Popover at={tapMenu.at} onClose={() => setTapMenu(null)}>
           <Menu
             onClose={() => setTapMenu(null)}
-            items={[{ label: `Add ${degreeLabel(keyAt(keys, clip.startTick + tapMenu.tick), partFields(chordSettings))} here`, onSelect: () => addHere(tapMenu.tick) }]}
+            items={[
+              { label: `Add ${degreeLabel(keyAt(keys, clip.startTick + tapMenu.tick), partFields(chordSettings))} here`, onSelect: () => addHere(tapMenu.tick) },
+              {
+                label: "Paste here",
+                disabled: !chordEdits.hasClipboard(),
+                onSelect: () => {
+                  useRoll.setState({ insertTick: tapMenu.tick });
+                  chordEdits.paste();
+                },
+              },
+            ]}
           />
         </Popover>
       )}

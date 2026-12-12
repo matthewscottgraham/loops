@@ -20,7 +20,7 @@ import {
 import type { ArpPattern, ChordNote } from "../model/chords";
 import { transposeInScale } from "../model/groove";
 import { keyAt } from "../model/keys";
-import { addChordPart, chordPartNotes, chordPartToNotes, deleteChordParts, duplicateChordParts, loopKeyAt, updateChordPart } from "../model/chordParts";
+import { addChordPart, chordPartNotes, chordPartToNotes, copyChordParts, deleteChordParts, duplicateChordParts, loopKeyAt, pasteChordParts, updateChordPart, type ChordClipboard } from "../model/chordParts";
 import { newId, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
@@ -229,6 +229,8 @@ export function selectedNotes(): string[] {
 }
 
 let clipboard: NoteClipboard | null = null;
+/** Chords copied in the Chords view (kept apart from notes: each pastes into its own view). */
+let chordClipboard: ChordClipboard | null = null;
 
 const editPattern = (label: string, fn: (d: Project, patternId: string) => void, coalesceKey?: string) => {
   const t = rollTarget();
@@ -298,6 +300,31 @@ export const chordEdits = {
   selectAll() {
     set({ selectedChordIds: (rollTarget()?.pattern.chords ?? []).map((c) => c.id) });
   },
+  copy() {
+    const t = rollTarget();
+    const data = t && copyChordParts(t.pattern, chordEdits.selected());
+    if (!data) return false;
+    chordClipboard = data;
+    return true;
+  },
+  cut() {
+    const ids = chordEdits.selected();
+    if (!chordEdits.copy()) return false;
+    editPattern(ids.length > 1 ? "Cut chords" : "Cut chord", (d, pid) => deleteChordParts(d, pid, ids));
+    set({ selectedChordIds: [] });
+    return true;
+  },
+  hasClipboard: () => chordClipboard !== null,
+  /** Paste at the insert marker; the pasted chords end up selected. */
+  paste() {
+    const data = chordClipboard;
+    if (!data || !rollTarget()) return false;
+    const ids = data.chords.map(() => newId("chord"));
+    let created: string[] = [];
+    editPattern(ids.length > 1 ? "Paste chords" : "Paste chord", (d, pid) => void (created = pasteChordParts(d, pid, data, get().insertTick, ids)));
+    set({ selectedChordIds: created });
+    return true;
+  },
   /** Change the selected chords (degree, type, voicing) from the Chord tool. */
   updateSelected(patch: Partial<ChordPartFields>) {
     const ids = chordEdits.selected();
@@ -333,6 +360,7 @@ export const noteEdits = {
   },
 
   copy() {
+    if (chordViewActive()) return chordEdits.copy();
     const t = rollTarget();
     const data = t && copyNotesToClipboard(t.project, t.pattern.id, selectedNotes());
     if (!data) return false;
@@ -341,15 +369,17 @@ export const noteEdits = {
   },
 
   cut() {
+    if (chordViewActive()) return chordEdits.cut();
     if (!noteEdits.copy()) return false;
     editPattern("Cut notes", (d, pid) => deleteNotes(d, pid, selectedNotes()));
     selectNotes([]);
     return true;
   },
 
-  hasClipboard: () => clipboard !== null,
+  hasClipboard: () => (chordViewActive() ? chordEdits.hasClipboard() : clipboard !== null),
 
   paste() {
+    if (chordViewActive()) return chordEdits.paste();
     const data = clipboard;
     if (!data || !rollTarget()) return false;
     const created = freshIds(data.notes.length);

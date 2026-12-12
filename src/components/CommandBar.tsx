@@ -106,6 +106,9 @@ export function SelectionBar() {
   if (inRoll && chordView === "chords" && chordIds.length) {
     what = chordIds.length === 1 ? "1 chord" : `${chordIds.length} chords`;
     actions = [
+      { label: "Copy", run: chordEdits.copy },
+      { label: "Cut", run: chordEdits.cut },
+      { label: "Paste", run: chordEdits.paste, disabled: !chordEdits.hasClipboard(), title: "At the insert marker" },
       { label: "Duplicate", run: chordEdits.duplicateSelected },
       { label: "Delete", run: chordEdits.deleteSelected, danger: true },
     ];

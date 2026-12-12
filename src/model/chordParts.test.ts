@@ -1,6 +1,6 @@
 import { produce } from "immer";
 import { describe, expect, it } from "vitest";
-import { addChordPart, chordPartNotes, chordPartToNotes, loopKeyAt, patternNotes, setChordRhythm, setHit, updateChordPart } from "./chordParts";
+import { addChordPart, chordPartNotes, chordPartToNotes, copyChordParts, loopKeyAt, pasteChordParts, patternNotes, setChordRhythm, setHit, updateChordPart } from "./chordParts";
 import { addTrack } from "./actions";
 import { compileProject } from "./compile";
 import { setKeyAt } from "./keys";
@@ -85,5 +85,20 @@ describe("chord parts", () => {
     // C F, then (in D) D G.
     expect([...roots.values()]).toEqual([60, 65, 62, 67]);
     expect(chordPartNotes(p.patterns.pat, loopKeyAt(p, 2 * BAR))[0].pitch).toBe(62);
+  });
+
+  it("paste copied chords at a point, keeping their spacing and the loop's end", () => {
+    const data = copyChordParts(loop().patterns.pat, ["c", "f"])!;
+    expect(data.chords.map((c) => [c.degree, c.startTick])).toEqual([[0, 0], [3, BAR]]);
+    // From halfway: C lands over the second half of the old C and F; F would start past the end.
+    const p = produce(loop(), (d) => void pasteChordParts(d, "pat", data, BAR, ["c2", "f2"]));
+    expect(p.patterns.pat.chords!.map((c) => [c.id, c.degree, c.startTick, c.lengthTicks])).toEqual([
+      ["c", 0, 0, BAR],
+      ["c2", 0, BAR, BAR],
+    ]);
+  });
+
+  it("copy nothing when none of the chords are there", () => {
+    expect(copyChordParts(loop().patterns.pat, ["missing"])).toBeNull();
   });
 });

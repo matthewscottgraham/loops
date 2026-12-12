@@ -138,6 +138,34 @@ export function duplicateChordParts(p: Project, patternId: string, ids: string[]
   sel.forEach((c, i) => addChordPart(p, patternId, { ...c, id: newIds[i], startTick: c.startTick + span }));
 }
 
+/** Chords copied from a chord part, their starts relative to the earliest. */
+export type ChordClipboard = { chords: Omit<ChordPart, "id">[] };
+
+/** Copy chords for pasting elsewhere (null if none of `ids` are there). */
+export function copyChordParts(pattern: Pattern, ids: string[]): ChordClipboard | null {
+  const sel = (pattern.chords ?? []).filter((c) => ids.includes(c.id));
+  if (!sel.length) return null;
+  const start = Math.min(...sel.map((c) => c.startTick));
+  return { chords: sel.map(({ id: _id, ...c }) => ({ ...c, startTick: c.startTick - start })) };
+}
+
+/**
+ * Paste copied chords from `at` (pattern ticks), keeping their spacing; any
+ * that would start past the loop's end are left out. Returns the new ids.
+ */
+export function pasteChordParts(p: Project, patternId: string, data: ChordClipboard, at: number, newIds: string[]): string[] {
+  const pt = pat(p, patternId);
+  if (!pt) return [];
+  const created: string[] = [];
+  data.chords.forEach((c, i) => {
+    const startTick = Math.max(0, Math.round(at)) + c.startTick;
+    if (startTick >= pt.lengthTicks) return;
+    addChordPart(p, patternId, { ...c, id: newIds[i], startTick });
+    created.push(newIds[i]);
+  });
+  return created;
+}
+
 export function setChordRhythm(p: Project, patternId: string, patch: Partial<ChordRhythm>) {
   const pt = pat(p, patternId);
   if (!pt) return;
