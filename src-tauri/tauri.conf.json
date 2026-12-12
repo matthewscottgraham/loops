@@ -89,5 +89,16 @@
         "rank": "Alternate"
       }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc3QkZCNkIzMzBBMkZEMDgKUldRSS9hSXdzN2EvZDhGMmFycWdSbnBGT2pKOGhqTGFnRXpzUlBkNUVjU296MDVOVnZidWE0TW4K",
+      "endpoints": [
+        "https://github.com/matthewscottgraham/loops/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

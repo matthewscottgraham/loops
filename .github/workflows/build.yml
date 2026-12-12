@@ -3,6 +3,11 @@
 # the installers as workflow artifacts; a tag also gets a draft GitHub
 # release with them attached, to check and publish by hand.
 #
+# App updates: with the TAURI_SIGNING_PRIVATE_KEY secret (and its _PASSWORD)
+# set, each build also makes signed update bundles, and the release gets a
+# latest.json listing them. Installed copies of Loops find that file at
+# releases/latest, so publishing the draft is what ships the update.
+#
 # The builds are unsigned: on macOS, right-click the app and choose Open the
 # first time; on Windows, SmartScreen asks before the installer runs.
 name: Build
@@ -36,6 +41,7 @@ jobs:
             args: --target universal-apple-darwin
             bundle-dir: src-tauri/target/universal-apple-darwin/release/bundle
             files: dmg/*.dmg
+            update-files: macos/*.app.tar.gz macos/*.app.tar.gz.sig
           # The config lists the macOS bundles; Windows gets its own.
           - name: windows
             runner: windows-latest
@@ -43,6 +49,7 @@ jobs:
             args: --bundles nsis,msi
             bundle-dir: src-tauri/target/release/bundle
             files: nsis/*.exe msi/*.msi
+            update-files: nsis/*-setup.exe.sig
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -84,14 +91,27 @@ jobs:
         run: npm run licenses -- --check
 
       # tauri build runs `npm run build` first (beforeBuildCommand).
+      # Signed update bundles only when the signing key is set, so builds
+      # without it (forks, a missing secret) still make installers.
       - name: Build the app
-        run: npx tauri build ${{ matrix.args }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY isn't set: no update bundles"
+            npx tauri build ${{ matrix.args }}
+          fi
 
       - name: Collect installers
         working-directory: ${{ matrix.bundle-dir }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp ${{ matrix.files }} "$GITHUB_WORKSPACE/out/"
+          shopt -s nullglob
+          for f in ${{ matrix.update-files }}; do cp "$f" "$GITHUB_WORKSPACE/out/"; done
           ls -l "$GITHUB_WORKSPACE/out"
 
       - uses: actions/upload-artifact@v4
@@ -107,6 +127,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -119,3 +142,17 @@ jobs:
           gh release create "$GITHUB_REF_NAME" out/*
           --repo "$GITHUB_REPOSITORY" --draft --generate-notes
           --title "Loops ${GITHUB_REF_NAME#v}"
+
+      # latest.json carries the release notes, so it's made once they exist.
+      # Edit the notes before publishing? Re-run this job to refresh it.
+      - name: Add latest.json for app updates
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! ls out/*.sig >/dev/null 2>&1; then
+            echo "::warning::No signed update bundles: the release has no latest.json"
+            exit 0
+          fi
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body > notes.md
+          node scripts/latest-json.mjs out "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" notes.md
+          gh release upload "$GITHUB_REF_NAME" out/latest.json --repo "$GITHUB_REPOSITORY" --clobber

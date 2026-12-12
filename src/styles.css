@@ -997,3 +997,27 @@ button.danger-text { color: var(--danger-text); align-self: flex-start; }
   .selection-count { padding: 0 4px 0 6px; }
 }
 
+
+/* Update notice (UpdateNotice.tsx), bottom left above the editors. */
+.update-notice {
+  position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 150;
+  width: min(340px, calc(100vw - 24px)); padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--popover); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.update-notice p { margin: 0; }
+.update-title { font-weight: 600; }
+.update-detail { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.update-detail.error { color: var(--danger-text); overflow-wrap: anywhere; }
+.update-notes { font-size: 12px; }
+.update-notes summary { cursor: pointer; color: var(--muted); }
+.update-notes p { margin-top: 4px; max-height: 160px; overflow-y: auto; white-space: pre-wrap; line-height: 1.4; -webkit-user-select: text; user-select: text; }
+.update-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
+.update-progress { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.update-progress > div { height: 100%; background: var(--accent); transition: width 120ms linear; }
+.update-progress > .indeterminate { width: 30%; animation: update-slide 1.2s ease-in-out infinite alternate; }
+@keyframes update-slide { from { transform: translateX(-10%); } to { transform: translateX(240%); } }
+@media (prefers-reduced-motion: reduce) {
+  .update-progress > .indeterminate { animation: none; width: 100%; opacity: 0.5; }
+}

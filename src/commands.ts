@@ -13,6 +13,7 @@ import { loopShown, noteEdits } from "./state/roll";
 import { soundfontCommands } from "./state/soundfont";
 import { useView } from "./state/view";
 import { setAppearance } from "./theme/applyTheme";
+import { checkForUpdates } from "./state/updates";
 
 export { COMMAND_IDS, type CommandId } from "./commandIds";
 
@@ -103,6 +104,7 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   "appearance-light": () => setAppearance("light"),
   "appearance-dark": () => setAppearance("dark"),
   acknowledgements: openAcknowledgements,
+  "check-updates": () => checkForUpdates(true),
   shortcuts: toggleShortcuts,
   quit: fileCommands.quit,
   "close-requested": fileCommands.quit,

@@ -415,6 +415,9 @@ export const fileCommands = {
       selectClips(created.filter((id) => exists.has(id)));
     }),
 
+  /** Before installing an update (it restarts the app): settle unsaved changes. False means stop. */
+  settleBeforeUpdate: () => settleUnsaved("update and restart"),
+
   /** Window close / Quit: settle unsaved changes, then quit. */
   quit: () =>
     exclusive(async () => {

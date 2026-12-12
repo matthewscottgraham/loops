@@ -10,6 +10,7 @@ import { initDocument } from "./state/document";
 import { initMetronome } from "./state/metronome";
 import { initTransport } from "./state/transport";
 import { initTheme } from "./theme/applyTheme";
+import { initUpdates } from "./state/updates";
 import { initTouch } from "./touch";
 
 /** Start the app's global wiring; returns a function that removes its listeners. */
@@ -20,6 +21,7 @@ export function startApp(): () => void {
   initTransport();
   initDocument();
   void initMetronome();
+  const stopUpdates = initUpdates();
 
   // Cut/copy/paste arrive as DOM clipboard events (from the Edit menu or ⌘-keys).
   const clipboard = (action: "copy" | "cut" | "paste") => (e: ClipboardEvent) => {
@@ -34,6 +36,7 @@ export function startApp(): () => void {
   return () => {
     for (const [type, handler] of Object.entries(handlers)) document.removeEventListener(type as "copy", handler);
     stopTheme();
+    stopUpdates();
     stopMenu();
     stopKeyboard();
   };

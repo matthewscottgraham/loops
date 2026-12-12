@@ -3,6 +3,7 @@ mod engine;
 mod files;
 mod frame;
 mod settings;
+mod updates;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -308,6 +309,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
                 }),
             )?,
             &MenuItem::with_id(app, "acknowledgements", "Acknowledgements", true, None::<&str>)?,
+            &MenuItem::with_id(app, "check-updates", "Check for Updates\u{2026}", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "choose-soundfont", "Choose SoundFont…", true, None::<&str>)?,
             &MenuItem::with_id(app, "bundled-soundfont", "Use Built-in SoundFont", true, None::<&str>)?,
@@ -491,6 +493,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(files::Files::default())
+        .manage(updates::Pending::default())
         .manage(Renders::default())
         .on_window_event(|window, event| match event {
             // Closing the window with unsaved changes: let the UI ask first.
@@ -508,6 +511,7 @@ pub fn run() {
             app.state::<files::Files>().set_app(app.handle().clone());
             #[cfg(desktop)]
             {
+                app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
                 app.set_menu(build_menu(app.handle())?)?;
                 app.on_menu_event(|app, event| {
                     let id = event.id().as_ref();
@@ -581,6 +585,8 @@ pub fn run() {
             metronome,
             set_metronome,
             set_appearance_menu,
+            updates::check_update,
+            updates::install_update,
             choose_soundfont,
             files::take_opened_file,
             use_bundled_soundfont,

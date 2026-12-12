@@ -31,6 +31,12 @@ npm run tauri dev
 
 `npm run tauri build` makes an unsigned `.app` and `.dmg` in `src-tauri/target/release/bundle/`. The first time you open it, right-click the app and choose Open. `npm run dev` runs the UI alone in a browser at http://localhost:1420, with a silent stand-in for the engine.
 
+### Releases and updates
+
+Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Publishing that release ships it: the Mac and Windows apps check `releases/latest` at launch and daily (and on Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
+
+Updates are signed. The private key lives outside the repo, in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; its public half is in `tauri.conf.json` (`plugins.updater.pubkey`), and the app refuses any update not signed with it. Losing the key means installed copies can't update again, so keep a backup. Without the secret, the workflow still builds installers but no update files.
+
 ### iPhone and iPad
 
 | Arrangement | Chords |

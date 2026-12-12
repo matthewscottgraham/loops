@@ -317,11 +317,18 @@ pub fn set_document(app: AppHandle, files: State<'_, Files>, title: String, dirt
 
 /// Quit without asking again (the UI already dealt with unsaved changes).
 #[tauri::command]
-pub fn exit_app(app: AppHandle, files: State<'_, Files>) {
-    files.dirty.store(false, Ordering::Relaxed);
-    // Unsaved changes were saved or deliberately discarded: nothing to recover.
-    let _ = clear_recovery(app.clone());
+pub fn exit_app(app: AppHandle) {
+    forget_unsaved(&app);
     app.exit(0);
+}
+
+/// Unsaved changes were saved or deliberately discarded (before quitting or
+/// installing an update): stop asking about them, and there's nothing to recover.
+pub fn forget_unsaved(app: &AppHandle) {
+    if let Some(files) = app.try_state::<Files>() {
+        files.dirty.store(false, Ordering::Relaxed);
+    }
+    let _ = clear_recovery(app.clone());
 }
 
 pub fn is_dirty(app: &AppHandle) -> bool {

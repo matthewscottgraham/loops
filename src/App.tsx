@@ -6,6 +6,7 @@ import { shareInsteadOfSave } from "./files/io";
 import { PianoRoll } from "./components/PianoRoll";
 import { Timeline } from "./components/Timeline";
 import { Transport } from "./components/Transport";
+import { UpdateNotice } from "./components/UpdateNotice";
 import { useView } from "./state/view";
 import "./styles.css";
 
@@ -26,6 +27,7 @@ export default function App() {
       {shortcutsOpen && <Shortcuts />}
       {acknowledgementsOpen && <Acknowledgements />}
       <AudioExportDialog />
+      <UpdateNotice />
     </div>
   );
 }
