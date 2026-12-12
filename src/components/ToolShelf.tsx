@@ -1,7 +1,8 @@
 // The piano roll's tool shelf (left edge) and the Chord card it opens.
 // There are no tool modes (useRollGestures.ts): the shelf holds Chord, which
-// opens a card docked beside it (the grid narrows) until closed. Drum tracks
-// have no shelf. Notes always snap to the Grid setting.
+// opens a card docked beside it (the grid narrows) until closed. The Chords
+// view keeps the card open (narrower, no close button) and needs no shelf;
+// drum tracks have neither. Notes always snap to the Grid setting.
 
 import type { ReactNode } from "react";
 import { ROLL_GRIDS, type RollGrid } from "../model/notes";
@@ -11,7 +12,8 @@ import { ChordIcon, CloseIcon } from "./Icons";
 
 export function ToolShelf({ isDrum }: { isDrum: boolean }) {
   const card = useRoll((s) => s.card);
-  if (isDrum) return null;
+  const chordsView = useRoll((s) => s.chordView === "chords");
+  if (isDrum || chordsView) return null;
   return (
     <div className="tool-shelf" role="toolbar" aria-label="Tools" aria-orientation="vertical">
       <ShelfButton label="Chord" hint="Add chords and arpeggios" active={card === "chord"} onClick={() => toggleCard("chord")}>
@@ -32,14 +34,17 @@ export function ShelfButton({ label, hint, active, onClick, children }: { label:
 /** The Chord card, docked between the shelf and the keyboard (drum tracks have no Chord tool). */
 export function ToolCard({ target }: { target: RollTarget }) {
   const card = useRoll((s) => s.card);
+  const chordsView = useRoll((s) => s.chordView === "chords");
   if (!card || target.track.isDrum) return null;
   return (
-    <section className="tool-card" aria-label="Chord">
+    <section className={`tool-card ${chordsView ? "narrow" : ""}`} aria-label="Chord">
       <header>
         <h3>Chord</h3>
-        <button className="small ghost" onClick={closeCard} title="Close (Esc)" aria-label="Close">
-          <CloseIcon size={12} />
-        </button>
+        {!chordsView && (
+          <button className="small ghost" onClick={closeCard} title="Close (Esc)" aria-label="Close">
+            <CloseIcon size={12} />
+          </button>
+        )}
       </header>
       <ChordCard target={target} />
     </section>

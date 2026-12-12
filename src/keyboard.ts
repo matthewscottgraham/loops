@@ -7,7 +7,7 @@ import { toggleShortcuts } from "./components/Shortcuts";
 import { toggleLoop } from "./model/actions";
 import { selectedClips } from "./state/clipEdits";
 import { useProject } from "./state/project";
-import { closeCard, gridTicksNow, loopShown, showLoop, showSequence, noteEdits, openRoll, selectedNotes, selectNotes, useRoll } from "./state/roll";
+import { chordViewActive, closeCard, gridTicksNow, loopShown, showLoop, showSequence, noteEdits, openRoll, selectedNotes, selectNotes, useRoll } from "./state/roll";
 import { seek, stop, useTransport } from "./state/transport";
 import { togglePlayback } from "./state/playback";
 import { selectClips, useView } from "./state/view";
@@ -48,7 +48,7 @@ function rollKey(e: KeyboardEvent): boolean {
     }
     case "Escape":
       if (selectedNotes().length) selectNotes([]);
-      else if (useRoll.getState().card) closeCard();
+      else if (useRoll.getState().card && !chordViewActive()) closeCard();
       else showSequence();
       return true;
   }

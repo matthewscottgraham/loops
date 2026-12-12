@@ -1,6 +1,5 @@
 import { create } from "zustand";
 import type { SnapMode } from "../model/time";
-import { coarsePointer } from "../compact";
 
 export const MIN_PX_PER_QUARTER = 4;
 export const MAX_PX_PER_QUARTER = 160;
@@ -16,8 +15,6 @@ interface ViewState {
   loopsPanel: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
   focus: "timeline" | "roll";
-  /** What a drag on an empty part of the arrangement does: scroll it, or draw a selection box. */
-  tool: "pan" | "select";
   /** The top bar's view switch: the arrangement alone, or with the open loop's editor. */
   page: "sequence" | "loop";
 }
@@ -31,11 +28,9 @@ export const useView = create<ViewState>()(() => ({
   loopsPanel: false,
   focus: "timeline",
   // A finger scrolls by default; a mouse has the wheel for that.
-  tool: coarsePointer ? "pan" : "select",
   page: "sequence",
 }));
 
-export const setTool = (tool: ViewState["tool"]) => useView.setState({ tool });
 
 export const setFocus = (focus: ViewState["focus"]) => {
   if (useView.getState().focus !== focus) useView.setState({ focus });

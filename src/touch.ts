@@ -18,6 +18,11 @@ const LONG_PRESS_MS = 500;
 /** A finger that moves further than this isn't pressing or tapping. */
 const SLOP_PX = 10;
 const DOUBLE_TAP_MS = 350;
+/**
+ * How long a finger rests on empty space before a drag draws a selection box
+ * instead of scrolling (the editors' hold-to-select, ahead of the long press).
+ */
+export const HOLD_MS = 400;
 const DOUBLE_TAP_PX = 30;
 
 type Zoom = (factor: number, clientX: number, clientY: number) => void;

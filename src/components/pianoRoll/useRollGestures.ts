@@ -11,10 +11,10 @@ import { useRef, type RefObject } from "react";
 import { deleteNotes, floorToGrid, moveNotes, resizeNotes, setVelocities, addNote, snapToGrid } from "../../model/notes";
 import { newId, type Note } from "../../model/types";
 import { useProject } from "../../state/project";
-import { claimPress } from "../../touch";
+import { claimPress, HOLD_MS } from "../../touch";
 import { noteEdits, rollTarget, selectNotes, useRoll, type RollTarget } from "../../state/roll";
 import { hitTest as hitTestNotes, marqueeSelection, minLength, pitchAtY as pitchAt } from "./geometry";
-import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, HOLD_MS, type Drag, type Geometry, type Hit } from "./types";
+import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, type Drag, type Geometry, type Hit } from "./types";
 
 type RollState = ReturnType<typeof useRoll.getState>;
 

@@ -110,8 +110,12 @@ export const useRoll = create<RollState>()(() => ({
 
 export type RollCard = "chord";
 /** Opens a tool card, or closes it if it's already open. */
-export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card ? null : card }));
-export const closeCard = () => set({ card: null });
+/** The Chords view keeps the Chord tool open: it's how chords are added there. */
+const cardLocked = () => chordViewActive();
+export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card && !cardLocked() ? null : card }));
+export const closeCard = () => {
+  if (!cardLocked()) set({ card: null });
+};
 export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
 export const toggleOtherTracks = () => set((s) => ({ showOtherTracks: !s.showOtherTracks }));
 export const toggleVelocity = () => set((s) => ({ showVelocity: !s.showVelocity }));

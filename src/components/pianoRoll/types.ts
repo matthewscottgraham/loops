@@ -8,8 +8,6 @@ export const VEL_H_COMPACT = 44;
 /** The velocity lane collapsed to its header bar. */
 export const VEL_BAR_H = 26;
 export const VEL_BAR_H_COMPACT = 32;
-/** How long a finger rests on empty space before a drag selects instead of scrolling. */
-export const HOLD_MS = 400;
 export const DRAG_THRESHOLD = 3;
 export const DOUBLE_CLICK_MS = 350;
 

@@ -65,7 +65,6 @@ export function ChordCard({ target }: { target: RollTarget }) {
   const insertTick = useRoll((s) => s.insertTick);
   const velocity = useRoll((s) => s.velocity);
   const chordsView = useRoll((s) => s.chordView === "chords") && !track.isDrum;
-  const selectedChords = useRoll((s) => s.selectedChordIds.length);
 
   const at = clip.startTick + insertTick;
   const key = keyAt(project, at);
@@ -224,9 +223,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
 
   return (
     <div className="chord-card">
-      {chordsView ? (
-        <p className="card-note">{selectedChords ? "Changes here apply to the selected chord." : "Add chords to the chord lane; select one to change it here."}</p>
-      ) : (
+      {!chordsView && (
         <div className="segmented full">
           <button className={c.mode === "chord" ? "on" : ""} onClick={() => change({ mode: "chord" })}>
             Chord

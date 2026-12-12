@@ -1,5 +1,12 @@
 // Pointer gestures in the track lanes: select, move (Alt = linked copy),
-// resize (right edge repeats the loop, left edge trims), pan and marquee.
+// resize (right edge repeats the loop, left edge trims) and marquee.
+//
+// There are no tool modes; the pointer decides. A mouse drag on empty lane
+// draws a selection box (the wheel scrolls). A finger scrolls the song (the
+// system does it, styles.css lets it): a tap selects a clip, a selected clip
+// drags, and a long press opens the clip's menu (touch.ts). On empty lane a
+// tap opens the lane's menu, and a finger held still a moment then drags a
+// selection box.
 
 import { useRef, useState, type RefObject } from "react";
 import { copyClips, moveClips, resizeClip } from "../../model/clips";
@@ -7,7 +14,7 @@ import { gridTicks, snapTick } from "../../model/time";
 import { newId } from "../../model/types";
 import { useProject } from "../../state/project";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../../state/view";
-import { holdTouchScroll } from "../../touch";
+import { claimPress, holdTouchScroll, HOLD_MS } from "../../touch";
 import type { Drag } from "./previewClips";
 
 const DRAG_THRESHOLD = 4;
@@ -31,9 +38,11 @@ export interface LaneGestureContext {
   containerRef: RefObject<HTMLDivElement | null>;
   /** While a clip is being renamed, presses in the lanes do nothing. */
   renaming: string | null;
+  /** A tap on empty lane (touch): open the lane's menu there. */
+  onEmptyTap: (trackId: string, lane: HTMLElement, clientX: number, clientY: number) => void;
 }
 
-export function useLaneGestures({ k, containerRef, renaming }: LaneGestureContext) {
+export function useLaneGestures({ k, containerRef, renaming, onEmptyTap }: LaneGestureContext) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [marquee, setMarquee] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -43,7 +52,7 @@ export function useLaneGestures({ k, containerRef, renaming }: LaneGestureContex
     setDrag(d);
   };
 
-  /** Touch with the Pan tool: the system scrolls on a swipe; only a tap (pointerup) acts. */
+  /** Touch: the system scrolls on a swipe; only a tap (pointerup) acts. */
   const onTap = (lane: HTMLElement, action: () => void) =>
     untilUp(lane, null, (ev) => {
       if (ev.type === "pointerup") action();
@@ -62,10 +71,10 @@ export function useLaneGestures({ k, containerRef, renaming }: LaneGestureContex
     let ids = useView.getState().selectedClipIds.filter((x) => p.clips.some((c) => c.id === x));
     const wasSelected = ids.includes(id);
     const lane = e.currentTarget as HTMLElement;
-    // Touch with the Pan tool: a swipe scrolls the view (styles.css lets it),
-    // so a clip that wasn't selected is only selected by a tap (the system
-    // cancels the touch if it scrolls instead). Selected clips drag.
-    if (e.pointerType === "touch" && !wasSelected && useView.getState().tool === "pan") {
+    // Touch: a swipe scrolls the view (styles.css lets it), so a clip that
+    // wasn't selected is only selected by a tap (the system cancels the touch
+    // if it scrolls instead). Selected clips drag.
+    if (e.pointerType === "touch" && !wasSelected) {
       onTap(lane, () => selectClips([id]));
       return;
     }
@@ -120,30 +129,19 @@ export function useLaneGestures({ k, containerRef, renaming }: LaneGestureContex
     });
   };
 
-  /** Pan tool, mouse: drag the view; a click clears the selection. */
-  const panGesture = (e: React.PointerEvent) => {
-    const scroller = (e.currentTarget as HTMLElement).closest<HTMLElement>(".timeline");
-    const lane = e.currentTarget as HTMLElement;
-    lane.setPointerCapture(e.pointerId);
-    let last = { x: e.clientX, y: e.clientY };
-    let moved = false;
-    lane.classList.add("panning");
-    const move = (ev: PointerEvent) => {
-      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < DRAG_THRESHOLD) return;
-      moved = true;
-      if (scroller) {
-        scroller.scrollLeft -= ev.clientX - last.x;
-        scroller.scrollTop -= ev.clientY - last.y;
-      }
-      last = { x: ev.clientX, y: ev.clientY };
-    };
-    untilUp(lane, move, (ev) => {
-      lane.classList.remove("panning");
-      if (!moved && ev.type === "pointerup") selectClips([]);
+  /** Show the box from (x0, y0) to the pointer and select the clips it touches, plus `initial`. */
+  const boxTo = (x0: number, y0: number, ev: { clientX: number; clientY: number }, initial: string[]) => {
+    const rect = { left: Math.min(x0, ev.clientX), right: Math.max(x0, ev.clientX), top: Math.min(y0, ev.clientY), bottom: Math.max(y0, ev.clientY) };
+    setMarquee({ x: rect.left, y: rect.top, w: rect.right - rect.left, h: rect.bottom - rect.top });
+    const hits: string[] = [];
+    containerRef.current?.querySelectorAll<HTMLElement>(".clip[data-clip-id]").forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.right > rect.left && r.left < rect.right && r.bottom > rect.top && r.top < rect.bottom) hits.push(el.dataset.clipId!);
     });
+    selectClips([...new Set([...initial, ...hits])]);
   };
 
-  /** Drag a box to select the clips it touches (Shift adds to the selection). */
+  /** Mouse: drag a box to select the clips it touches (Shift adds to the selection). */
   const marqueeGesture = (e: React.PointerEvent) => {
     const additive = e.shiftKey;
     const initial = additive ? useView.getState().selectedClipIds : [];
@@ -157,24 +155,49 @@ export function useLaneGestures({ k, containerRef, renaming }: LaneGestureContex
     const move = (ev: PointerEvent) => {
       if (!active && Math.hypot(ev.clientX - startX, ev.clientY - startY) < DRAG_THRESHOLD) return;
       active = true;
-      const rect = { left: Math.min(startX, ev.clientX), right: Math.max(startX, ev.clientX), top: Math.min(startY, ev.clientY), bottom: Math.max(startY, ev.clientY) };
-      setMarquee({ x: rect.left, y: rect.top, w: rect.right - rect.left, h: rect.bottom - rect.top });
-      const hits: string[] = [];
-      containerRef.current?.querySelectorAll<HTMLElement>(".clip[data-clip-id]").forEach((el) => {
-        const r = el.getBoundingClientRect();
-        if (r.right > rect.left && r.left < rect.right && r.bottom > rect.top && r.top < rect.bottom) hits.push(el.dataset.clipId!);
-      });
-      selectClips([...new Set([...initial, ...hits])]);
+      boxTo(startX, startY, ev, initial);
     };
     untilUp(lane, move, () => setMarquee(null));
   };
 
+  /**
+   * A finger on empty lane: a swipe scrolls (the system takes the touch), a
+   * tap opens the lane's menu (New loop here, Paste…), and a finger held
+   * still a moment then drags a selection box.
+   */
+  const touchEmptyGesture = (e: React.PointerEvent, trackId: string) => {
+    const lane = e.currentTarget as HTMLElement;
+    const { clientX: x, clientY: y, pointerId } = e;
+    let boxing = false;
+    const hold = window.setTimeout(() => {
+      boxing = true;
+      // The press is ours now: no long-press menu, and the lane stops scrolling.
+      claimPress();
+      holdTouchScroll(true);
+      lane.setPointerCapture(pointerId);
+      selectClips([]);
+      setMarquee({ x, y, w: 0, h: 0 });
+    }, HOLD_MS);
+    const move = (ev: PointerEvent) => {
+      if (boxing) boxTo(x, y, ev, []);
+    };
+    untilUp(lane, move, (ev) => {
+      window.clearTimeout(hold);
+      if (boxing) {
+        holdTouchScroll(false);
+        setMarquee(null);
+        return;
+      }
+      // Cancelled: the system scrolled instead.
+      if (ev.type !== "pointerup") return;
+      selectClips([]);
+      onEmptyTap(trackId, lane, x, y);
+    });
+  };
+
   const onEmptyPointerDown = (e: React.PointerEvent, trackId: string) => {
     selectTrack(trackId);
-    const pan = useView.getState().tool === "pan";
-    // Pan tool, touch: dragging on an empty lane scrolls the view; a tap clears the selection.
-    if (pan && e.pointerType === "touch") return onTap(e.currentTarget as HTMLElement, () => selectClips([]));
-    if (pan && !e.shiftKey) return panGesture(e);
+    if (e.pointerType === "touch") return touchEmptyGesture(e, trackId);
     marqueeGesture(e);
   };
 

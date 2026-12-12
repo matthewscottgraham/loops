@@ -9,6 +9,7 @@ import { useProject } from "../state/project";
 import { openRoll, useRoll } from "../state/roll";
 import { selectClips, selectTrack, useView } from "../state/view";
 import { Menu, Popover } from "./Popover";
+import { coarsePointer } from "../compact";
 import { TrackHeader } from "./TrackHeader";
 import { AddTrackRow } from "./clips/AddTrackRow";
 import { ClipMenu } from "./clips/ClipMenu";
@@ -20,13 +21,19 @@ import { useLoopDrop } from "./clips/useLoopDrop";
 
 export function TrackLanes({ project, k }: { project: Project; k: number }) {
   const selected = useView((s) => s.selectedClipIds);
-  const tool = useView((s) => s.tool);
   const [menu, setMenu] = useState<{ clipId: string; at: { x: number; y: number } } | null>(null);
   const editingClipId = useRoll((s) => s.clipId);
   const [laneMenu, setLaneMenu] = useState<{ trackId: string; tick: number; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const { drag, marquee, onLanePointerDown } = useLaneGestures({ k, containerRef, renaming });
+  /** The lane's menu (New loop here, Paste…) at a point: right-click, or a tap on a phone. */
+  const openLaneMenu = (trackId: string, lane: HTMLElement, clientX: number, clientY: number) => {
+    const raw = (clientX - lane.getBoundingClientRect().left) / k;
+    const tick = snapAtOrBefore(useProject.getState().project, raw, useView.getState().snap);
+    selectTrack(trackId);
+    setLaneMenu({ trackId, tick, at: { x: clientX, y: clientY } });
+  };
+  const { drag, marquee, onLanePointerDown } = useLaneGestures({ k, containerRef, renaming, onEmptyTap: openLaneMenu });
   const drop = useLoopDrop(containerRef, k);
 
   const display = useMemo(() => previewClips(project, drag), [project, drag]);
@@ -58,7 +65,8 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
       openRoll(clipEl.dataset.clipId!);
       return;
     }
-    if ((e.target as HTMLElement).closest(".clip")) return;
+    // On empty lane a double-click adds a loop; a finger taps for the lane menu instead (useLaneGestures.ts).
+    if ((e.target as HTMLElement).closest(".clip") || coarsePointer) return;
     newLoop(trackId, gridFloor(e));
   };
 
@@ -66,8 +74,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
     const clipEl = (e.target as HTMLElement).closest<HTMLElement>(".clip[data-clip-id]");
     if (!clipEl) {
       e.preventDefault();
-      selectTrack(trackId);
-      setLaneMenu({ trackId, tick: gridFloor(e), at: { x: e.clientX, y: e.clientY } });
+      openLaneMenu(trackId, e.currentTarget as HTMLElement, e.clientX, e.clientY);
       return;
     }
     e.preventDefault();
@@ -77,7 +84,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
   };
 
   return (
-    <div ref={containerRef} className={`tool-${tool}`}>
+    <div ref={containerRef}>
       {project.tracks.map((t, i) => (
         <div className="row track-row" key={t.id}>
           <TrackHeader track={t} index={i} count={project.tracks.length} />
@@ -87,7 +94,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
             onDoubleClick={(e) => onLaneDoubleClick(e, t.id)}
             onContextMenu={(e) => onLaneContextMenu(e, t.id)}
             data-track-id={t.id}
-            title="Double-click to add a loop. Drag to select."
+            title={coarsePointer ? "Tap for New loop and Paste. Hold, then drag to select." : "Double-click to add a loop. Drag to select."}
           >
             {drop?.trackId === t.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: t.color }} />}
             {!project.clips.some((c) => c.trackId === t.id) && !drop && <NewLoopButton trackId={t.id} k={k} hint={i === 0 && project.clips.length === 0} />}

@@ -547,7 +547,6 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .shelf-button { width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); }
 .shelf-button:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
 .shelf-button.on, .shelf-button.on:hover:not(:disabled) { background: var(--accent-soft); border-color: transparent; color: var(--accent); }
-.shelf-sep { width: 20px; height: 1px; margin: 3px 0; background: var(--line); }
 
 .tool-card {
   width: 290px;
@@ -570,7 +569,6 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .card-controls input[type="range"] { flex: 1; min-width: 0; }
 .card-value { min-width: 54px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
 .card-section { display: flex; flex-direction: column; gap: 6px; }
-.card-note { margin: 0; color: var(--muted); line-height: 1.4; }
 .card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .card-footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 6px; margin: 0 -12px -12px; padding: 8px 12px; border-top: 1px solid var(--line); background: #26272b; }
 .card-footer .chord-notes { flex: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -588,6 +586,12 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .segmented button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .chord-card .degrees { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
 .chord-card .degrees button { padding: 0; font-variant-numeric: tabular-nums; }
+/* The Chords view's card (ToolShelf.tsx): narrower, the chords in two rows, labels above their controls. */
+.tool-card.narrow { width: 190px; }
+.tool-card.narrow .degrees { grid-template-columns: repeat(4, 1fr); }
+.tool-card.narrow .card-grid { grid-template-columns: 1fr; gap: 4px; }
+.tool-card.narrow .card-footer { flex-wrap: wrap; }
+.tool-card.narrow .card-footer .chord-notes { flex-basis: 100%; }
 
 /* Zoom cluster, floating in an editor's bottom-right corner (clear of the scrollbar). */
 .zoom-controls { z-index: 6; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4); border-radius: var(--radius); }
@@ -753,11 +757,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .key-editor-note { margin: 0; color: var(--muted); font-size: 11px; }
 button.danger-text { color: #f0857f; align-self: flex-start; }
 
-/* Arrangement tool shelf (Timeline.tsx): Pan scrolls, Select draws a box. */
+/* Arrangement shelf (Timeline.tsx): the Loops panel toggle. */
 .arrange-shelf { border-right: 1px solid var(--line); }
-.tool-pan .lane.clip-lane { cursor: grab; }
-.tool-pan .lane.clip-lane.panning { cursor: grabbing; }
-.tool-select .lane.clip-lane { touch-action: none; }
 
 /* Phones and tablets: no keyboard, so no key equivalents in menus or buttons. */
 @media (pointer: coarse) {

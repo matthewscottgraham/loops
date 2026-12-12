@@ -42,7 +42,7 @@ export function NewLoopButton({ trackId, k, hint }: Props) {
       >
         <PlusIcon size={12} /> New loop
       </button>
-      {hint && <span className="new-loop-hint">{coarsePointer ? "or double-tap anywhere in a lane" : "or double-click anywhere in a lane"}</span>}
+      {hint && <span className="new-loop-hint">{coarsePointer ? "or tap anywhere in a lane" : "or double-click anywhere in a lane"}</span>}
     </div>
   );
 }

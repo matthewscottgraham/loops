@@ -77,12 +77,6 @@ export const PlusIcon = (p: P) => (
     <path d="M8 3v10M3 8h10" />
   </Icon>
 );
-export const PencilIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M10.5 2.5l3 3-8 8H2.5v-3z" />
-    <path d="M9 4l3 3" />
-  </Icon>
-);
 export const ChordIcon = (p: P) => (
   <Icon {...p}>
     <path d="M3 4h6M5 8h6M3 12h6" strokeWidth={2.2} />
@@ -114,16 +108,6 @@ export const ZoomOutIcon = (p: P) => (
 export const FitIcon = (p: P) => (
   <Icon {...p}>
     <path d="M2.5 4v8M13.5 4v8M5 8h6M6.5 6 5 8l1.5 2M9.5 6 11 8l-1.5 2" />
-  </Icon>
-);
-export const PointerIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M4 2.5v10l2.6-2.4 1.9 4 1.7-.8-1.9-3.9 3.5-.2z" strokeWidth={1.3} />
-  </Icon>
-);
-export const HandIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7.5V2.8a1 1 0 0 1 2 0v4.7M9.5 7.5V3.8a1 1 0 0 1 2 0V9.5M5.5 8.5l-.9-1.2a1.1 1.1 0 0 0-1.8 1.2l2.1 3.6A3.7 3.7 0 0 0 8.1 14h.9a3.5 3.5 0 0 0 3.5-3.5V5.8" strokeWidth={1.3} />
   </Icon>
 );
 export const ListIcon = (p: P) => (
