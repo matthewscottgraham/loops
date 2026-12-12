@@ -168,10 +168,16 @@ export function initTransport() {
   // rebuild the song in the engine.
   let pending = false;
   let lastSent: Project | null = null;
+  // Opening or closing automation lanes changes nothing the engine plays.
+  const onlyViewChanged = (a: Project, b: Project) =>
+    (Object.keys({ ...a, ...b }) as (keyof Project)[]).every((k) => k === "view" || a[k] === b[k]);
   const push = () => {
     pending = false;
     const project = useProject.getState().project;
-    if (project === lastSent) return;
+    if (project === lastSent || (lastSent && onlyViewChanged(lastSent, project))) {
+      lastSent = project;
+      return;
+    }
     if (lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project));
     else engine.setPlaybackModel(compileProject(project));
     lastSent = project;

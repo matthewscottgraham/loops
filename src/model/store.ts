@@ -1,9 +1,9 @@
 // Project store: the single source of truth for song data, with undo/redo
 // built on Immer patches. Transient UI state lives in ../state/ui.ts.
 
-import { applyPatches, enablePatches, produceWithPatches, type Patch } from "immer";
+import { applyPatches, enablePatches, produce, produceWithPatches, type Patch } from "immer";
 import { create } from "zustand";
-import type { Project } from "./types";
+import type { Project, ProjectView } from "./types";
 
 enablePatches();
 
@@ -33,6 +33,8 @@ export interface ProjectStore {
   redo: () => void;
   /** Replace the whole project and clear history (new/open/import). */
   load: (project: Project) => void;
+  /** Change how the project is shown (saved with it, so it marks it edited) without an undo step. */
+  setView: (recipe: (view: ProjectView) => void) => void;
 }
 
 export function createProjectStore(initial: Project, now: () => number = Date.now) {
@@ -80,6 +82,15 @@ export function createProjectStore(initial: Project, now: () => number = Date.no
 
     load(project) {
       set({ project, past: [], future: [] });
+    },
+
+    setView(recipe) {
+      // Undo patches never touch `view`, so changing it outside history is safe.
+      const project = produce(get().project, (d) => {
+        d.view ??= {};
+        recipe(d.view);
+      });
+      if (project !== get().project) set({ project });
     },
   }));
 }

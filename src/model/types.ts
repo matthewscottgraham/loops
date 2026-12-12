@@ -150,6 +150,13 @@ export interface Project {
   keyChanges?: KeyChange[];
   /** Sorted by tick. */
   sections: Section[];
+  /** How the project was left on screen: saved with it, but not undo steps. */
+  view?: ProjectView;
+}
+
+export interface ProjectView {
+  /** Automation lanes shown under each track, by track id, in order. */
+  lanes?: Record<Id, AutoParam[]>;
 }
 
 let counter = 0;

@@ -12,7 +12,7 @@ import { Menu, Popover, type MenuItem } from "./Popover";
 import { levelFill, panFill } from "./rangeFill";
 import { useCompact } from "../compact";
 import { isAutomated } from "../model/automation";
-import { toggleAutomation, useAutomation } from "../state/automation";
+import { toggleAutomation } from "../state/automation";
 
 type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number } } | null;
 
@@ -23,7 +23,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
   const [renaming, setRenaming] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
-  const lanesOpen = useAutomation((s) => !!s.open[track.id]);
+  const lanesOpen = useProject((s) => !!s.project.view?.lanes?.[track.id]);
   const anyAutomation = !!track.automation && Object.keys(track.automation).length > 0;
   const panAuto = isAutomated(track, "pan");
 

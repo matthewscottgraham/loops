@@ -4,7 +4,7 @@
 import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
-import { normalizePoints } from "../model/automation";
+import { normalizePoints, paramsFor } from "../model/automation";
 import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
 
 /**
@@ -207,7 +207,21 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     key,
     keyChanges,
     sections,
+    ...readView(p.view, tracks),
   };
+}
+
+/** Which automation lanes each track shows: known tracks and parameters only, once each. */
+function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
+  const raw = isObj(v) && isObj(v.lanes) ? v.lanes : null;
+  if (!raw) return {};
+  const lanes: Record<string, AutoParam[]> = {};
+  for (const t of tracks) {
+    const shown = arr(raw[t.id]).filter((p): p is AutoParam => typeof p === "string" && paramsFor(t).includes(p as AutoParam));
+    const unique = [...new Set(shown)];
+    if (unique.length) lanes[t.id] = unique;
+  }
+  return Object.keys(lanes).length ? { view: { lanes } } : {};
 }
 
 /** A fresh, empty project. */

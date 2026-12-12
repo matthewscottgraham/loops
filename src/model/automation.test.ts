@@ -3,6 +3,7 @@ import { addPoint, clearLane, deletePoints, duplicateAutomation, isAutomated, la
 import { addSection, deleteSection, duplicateSection } from "./arrange";
 import { compileProject } from "./compile";
 import { createDemoProject } from "./demoProject";
+import { createProjectStore } from "./store";
 import { PPQ, type AutoPoint, type Project, type Track } from "./types";
 import { exportModel } from "../files/exportModel";
 import { exportMidi } from "../files/midiExport";
@@ -159,5 +160,29 @@ describe("the project file with automation", () => {
     raw.project.tracks[0].automation = { pan: [{ tick: 50, value: 9 }, { tick: "x", value: 0.2 }, { tick: 10, value: 0.5 }], bogus: [{ tick: 0, value: 1 }], volume: [] };
     const back = parseProject(JSON.stringify(raw));
     expect(back.tracks[0].automation).toEqual({ pan: pts([10, 0.5], [50, 1]) });
+  });
+});
+
+describe("which lanes are open", () => {
+  it("is saved with the project, and only for real tracks and parameters", () => {
+    const p = project();
+    p.view = { lanes: { keys: ["pan", "volume"], drums: ["volume"] } };
+    expect(parseProject(serializeProject(p)).view).toEqual(p.view);
+    const raw = JSON.parse(serializeProject(project()));
+    raw.project.view = { lanes: { keys: ["pan", "pan", "bogus", 3], drums: ["pan"], gone: ["volume"] } };
+    expect(parseProject(JSON.stringify(raw)).view).toEqual({ lanes: { keys: ["pan"] } });
+    raw.project.view = "nonsense";
+    expect(parseProject(JSON.stringify(raw)).view).toBeUndefined();
+  });
+  it("changes without an undo step, and undo leaves it alone", () => {
+    const store = createProjectStore(project());
+    store.getState().edit("Rename", (d) => void (d.tracks[0].name = "Piano"));
+    const before = store.getState().project;
+    store.getState().setView((v) => void (v.lanes = { keys: ["volume"] }));
+    expect(store.getState().project).not.toBe(before);
+    expect(store.getState().past).toHaveLength(1);
+    store.getState().undo();
+    expect(store.getState().project.tracks[0].name).not.toBe("Piano");
+    expect(store.getState().project.view).toEqual({ lanes: { keys: ["volume"] } });
   });
 });

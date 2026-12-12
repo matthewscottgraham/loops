@@ -14,12 +14,20 @@ export interface PointRef {
 }
 
 interface AutomationView {
-  /** Lanes shown under each track, in order. A track missing here shows none. */
-  open: Record<string, AutoParam[]>;
   selected: PointRef | null;
 }
 
-export const useAutomation = create<AutomationView>()(() => ({ open: {}, selected: null }));
+/** The selected point. Which lanes are open is saved with the project (`project.view.lanes`). */
+export const useAutomation = create<AutomationView>()(() => ({ selected: null }));
+
+const shownLanes = () => project().view?.lanes ?? {};
+const setLanes = (trackId: string, lanes: AutoParam[]) =>
+  useProject.getState().setView((v) => {
+    const all = { ...(v.lanes ?? {}) };
+    if (lanes.length) all[trackId] = lanes;
+    else delete all[trackId];
+    v.lanes = all;
+  });
 
 const project = () => useProject.getState().project;
 const trackById = (p: Project, id: string) => p.tracks.find((t) => t.id === id);
@@ -32,35 +40,32 @@ function defaultLanes(t: Track): AutoParam[] {
 }
 
 /** The lanes a track shows now (dropping any its kind can't have, e.g. after becoming a drum track). */
-export function openLanes(t: Track): AutoParam[] {
-  const shown = useAutomation.getState().open[t.id];
-  return shown ? shown.filter((p) => paramsFor(t).includes(p)) : [];
+export function openLanes(p: Project, t: Track): AutoParam[] {
+  return (p.view?.lanes?.[t.id] ?? []).filter((param) => paramsFor(t).includes(param));
 }
 
 export function toggleAutomation(trackId: string) {
   const t = trackById(project(), trackId);
   if (!t) return;
-  const open = { ...useAutomation.getState().open };
-  if (open[trackId]) delete open[trackId];
-  else open[trackId] = defaultLanes(t);
+  const opening = !shownLanes()[trackId];
+  setLanes(trackId, opening ? defaultLanes(t) : []);
   const sel = useAutomation.getState().selected;
-  useAutomation.setState({ open, selected: sel && open[sel.trackId] ? sel : null });
+  if (!opening && sel?.trackId === trackId) useAutomation.setState({ selected: null });
 }
 
 /** Show `param` in the lane at `slot` (or add it as a new lane when `slot` is past the end). */
 export function showLane(trackId: string, param: AutoParam, slot?: number) {
-  const lanes = [...(useAutomation.getState().open[trackId] ?? [])].filter((p) => p !== param);
-  if (slot === undefined || slot >= lanes.length) lanes.push(param);
-  else lanes.splice(slot, 1, param);
-  useAutomation.setState((s) => ({ open: { ...s.open, [trackId]: lanes }, selected: null }));
+  const lanes = [...(shownLanes()[trackId] ?? [])];
+  if (slot !== undefined && slot < lanes.length) lanes.splice(slot, 1, param);
+  else lanes.push(param);
+  // A parameter shows in one lane at most: drop it from any other slot.
+  setLanes(trackId, lanes.filter((p, i) => p !== param || i === lanes.indexOf(param)));
+  useAutomation.setState({ selected: null });
 }
 
 export function hideLane(trackId: string, param: AutoParam) {
-  const lanes = (useAutomation.getState().open[trackId] ?? []).filter((p) => p !== param);
-  const open = { ...useAutomation.getState().open };
-  if (lanes.length) open[trackId] = lanes;
-  else delete open[trackId];
-  useAutomation.setState({ open, selected: null });
+  setLanes(trackId, (shownLanes()[trackId] ?? []).filter((p) => p !== param));
+  useAutomation.setState({ selected: null });
 }
 
 export function selectPoint(ref: PointRef | null) {

@@ -12,7 +12,7 @@ import { Menu, Popover } from "./Popover";
 import { coarsePointer } from "../compact";
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLane } from "./timeline/AutomationLane";
-import { openLanes, useAutomation } from "../state/automation";
+import { openLanes } from "../state/automation";
 import { AddTrackRow } from "./clips/AddTrackRow";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
@@ -22,7 +22,6 @@ import { useLaneGestures } from "./clips/useLaneGestures";
 import { useLoopDrop } from "./clips/useLoopDrop";
 
 export function TrackLanes({ project, k, width }: { project: Project; k: number; width: number }) {
-  const openAutomation = useAutomation((s) => s.open);
   const selected = useView((s) => s.selectedClipIds);
   const [menu, setMenu] = useState<{ clipId: string; at: { x: number; y: number } } | null>(null);
   const editingClipId = useRoll((s) => s.clipId);
@@ -133,8 +132,7 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
               })}
           </div>
         </div>
-        {openAutomation[t.id] &&
-          openLanes(t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} />)}
+        {openLanes(project, t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} />)}
         </Fragment>
       ))}
       <AddTrackRow />
