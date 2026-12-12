@@ -10,9 +10,10 @@
 # notes on the draft: release-notes.yml copies them into latest.json when the
 # release is published (and when its notes are edited later).
 #
-# The builds aren't signed with an Apple Developer ID or notarized: macOS
-# blocks the first open (System Settings → Privacy & Security → Open Anyway);
-# on Windows, SmartScreen asks before the installer runs.
+# macOS: with the APPLE_* secrets set (see the README's Releases and
+# updates), the app is signed with the Developer ID and notarized, so it
+# opens without a warning. Without them it's unsigned and macOS blocks the
+# first open. Windows builds aren't signed: SmartScreen asks once.
 name: Build
 
 on:
@@ -96,16 +97,63 @@ jobs:
       # tauri build runs `npm run build` first (beforeBuildCommand).
       # Signed update bundles only when the signing key is set, so builds
       # without it (forks, a missing secret) still make installers.
+      #
+      # macOS: with the APPLE_CERTIFICATE secrets set, Tauri imports the
+      # Developer ID certificate into a throwaway keychain, signs the app
+      # (hardened runtime) and, with the APPLE_ID ones too, notarizes and
+      # staples it. The variables are only exported when set: Tauri treats
+      # an empty one as present.
       - name: Build the app
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          SECRET_APPLE_CERTIFICATE: ${{ matrix.name == 'macos' && secrets.APPLE_CERTIFICATE || '' }}
+          SECRET_APPLE_CERTIFICATE_PASSWORD: ${{ matrix.name == 'macos' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          SECRET_APPLE_SIGNING_IDENTITY: ${{ matrix.name == 'macos' && secrets.APPLE_SIGNING_IDENTITY || '' }}
+          SECRET_APPLE_ID: ${{ matrix.name == 'macos' && secrets.APPLE_ID || '' }}
+          SECRET_APPLE_PASSWORD: ${{ matrix.name == 'macos' && secrets.APPLE_PASSWORD || '' }}
+          SECRET_APPLE_TEAM_ID: ${{ matrix.name == 'macos' && secrets.APPLE_TEAM_ID || '' }}
         run: |
+          if [ "${{ matrix.name }}" = macos ]; then
+            if [ -n "$SECRET_APPLE_CERTIFICATE" ] && [ -n "$SECRET_APPLE_CERTIFICATE_PASSWORD" ] && [ -n "$SECRET_APPLE_SIGNING_IDENTITY" ]; then
+              export APPLE_CERTIFICATE="$SECRET_APPLE_CERTIFICATE"
+              export APPLE_CERTIFICATE_PASSWORD="$SECRET_APPLE_CERTIFICATE_PASSWORD"
+              export APPLE_SIGNING_IDENTITY="$SECRET_APPLE_SIGNING_IDENTITY"
+              if [ -n "$SECRET_APPLE_ID" ] && [ -n "$SECRET_APPLE_PASSWORD" ] && [ -n "$SECRET_APPLE_TEAM_ID" ]; then
+                export APPLE_ID="$SECRET_APPLE_ID" APPLE_PASSWORD="$SECRET_APPLE_PASSWORD" APPLE_TEAM_ID="$SECRET_APPLE_TEAM_ID"
+              else
+                echo "::warning::APPLE_ID, APPLE_PASSWORD or APPLE_TEAM_ID isn't set: signed but not notarized, so macOS still blocks the first open"
+              fi
+            else
+              echo "::warning::APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD or APPLE_SIGNING_IDENTITY isn't set: the Mac app is unsigned"
+            fi
+          fi
+          unset SECRET_APPLE_CERTIFICATE SECRET_APPLE_CERTIFICATE_PASSWORD SECRET_APPLE_SIGNING_IDENTITY SECRET_APPLE_ID SECRET_APPLE_PASSWORD SECRET_APPLE_TEAM_ID
           if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             npx tauri build ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
           else
             echo "::warning::TAURI_SIGNING_PRIVATE_KEY isn't set: no update bundles"
             npx tauri build ${{ matrix.args }}
+          fi
+
+      # A signed build that Gatekeeper would still refuse fails here, not on
+      # someone's Mac.
+      - name: Check the Mac app's signature
+        if: matrix.name == 'macos'
+        working-directory: ${{ matrix.bundle-dir }}
+        env:
+          SIGNED: ${{ secrets.APPLE_SIGNING_IDENTITY != '' }}
+          NOTARIZED: ${{ secrets.APPLE_ID != '' }}
+        run: |
+          app=$(ls -d macos/*.app)
+          codesign -dv --verbose=2 "$app" 2>&1 | grep -E "^(Authority|TeamIdentifier|Runtime|Signature)" || true
+          if [ "$SIGNED" != true ]; then exit 0; fi
+          codesign --verify --deep --strict --verbose=2 "$app"
+          if [ "$NOTARIZED" = true ]; then
+            xcrun stapler validate "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+            dmg=$(ls dmg/*.dmg)
+            spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg" || echo "::notice::The disk image itself isn't notarized; the app inside it is, which is what Gatekeeper checks"
           fi
 
       - name: Collect installers

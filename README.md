@@ -24,9 +24,9 @@ Press **⌘/** (or **?**) in the app for every keyboard shortcut. [DESIGN.md](DE
 
 Download the Mac `.dmg` or the Windows installer from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Loops updates itself.
 
-The builds aren't signed with an Apple Developer ID or a Windows code-signing certificate, so each system asks once:
+From 1.0.2, the Mac app is signed with a Developer ID and notarized by Apple, so it opens like any other app. Earlier versions and the Windows installer aren't signed, so the system asks once:
 
-- **Mac:** drag Loops to Applications and open it. macOS says it can't check the app; choose **Done**, then open **System Settings → Privacy & Security**, scroll to *"Loops" was blocked*, and choose **Open Anyway**. Updates installed from inside the app don't ask again.
+- **Mac (1.0.1 and earlier):** open Loops, choose **Done** when macOS says it can't check it, then in **System Settings → Privacy & Security** choose **Open Anyway** beside *"Loops" was blocked*.
 - **Windows:** SmartScreen may say it protected your PC; choose **More info → Run anyway**.
 
 ## Build and run
@@ -45,6 +45,19 @@ npm run tauri dev
 Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
 
 Updates are signed. The private key lives outside the repo, in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; its public half is in `tauri.conf.json` (`plugins.updater.pubkey`), and the app refuses any update not signed with it. Losing the key means installed copies can't update again, so keep a backup. Without the secret, the workflow still builds installers but no update files.
+
+The Mac build is signed and notarized when these repository secrets are set (without them it's unsigned, and macOS blocks it):
+
+| Secret | What it is |
+|---|---|
+| `APPLE_CERTIFICATE` | The Developer ID Application certificate and its private key, exported from Keychain Access as a `.p12`, base64-encoded |
+| `APPLE_CERTIFICATE_PASSWORD` | The password chosen when exporting the `.p12` |
+| `APPLE_SIGNING_IDENTITY` | The certificate's name, `Developer ID Application: Name (TEAMID)` (`security find-identity -v -p codesigning` lists it) |
+| `APPLE_ID` | The Apple Account email of the developer membership |
+| `APPLE_PASSWORD` | An app-specific password for that account (account.apple.com → Sign-In and Security → App-Specific Passwords), not the account password |
+| `APPLE_TEAM_ID` | The 10-character team ID, in brackets at the end of the certificate's name |
+
+The build checks the signature, notarization and stapled ticket, and fails if Gatekeeper would refuse the app.
 
 ### iPhone and iPad
 
