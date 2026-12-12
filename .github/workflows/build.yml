@@ -1,0 +1,116 @@
+# Builds the desktop app for macOS and Windows. Runs by hand (Actions → Build
+# → Run workflow) and on a version tag (v0.9.0 and so on). Each run uploads
+# the installers as workflow artifacts; a tag also gets a draft GitHub
+# release with them attached, to check and publish by hand.
+#
+# The builds are unsigned: on macOS, right-click the app and choose Open the
+# first time; on Windows, SmartScreen asks before the installer runs.
+name: Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # One app for Apple silicon and Intel Macs.
+          - name: macos
+            runner: macos-latest
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            args: --target universal-apple-darwin
+            bundle-dir: src-tauri/target/universal-apple-darwin/release/bundle
+            files: dmg/*.dmg
+          # The config lists the macOS bundles; Windows gets its own.
+          - name: windows
+            runner: windows-latest
+            rust-targets: x86_64-pc-windows-msvc
+            args: --bundles nsis,msi
+            bundle-dir: src-tauri/target/release/bundle
+            files: nsis/*.exe msi/*.msi
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # The SoundFont is in Git LFS and is bundled with the app: fetch it
+      # once, then from the cache to spare the bandwidth. (The macOS job
+      # shares CI's cache; Windows keeps its own.)
+      - name: List LFS files
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-ids
+      - uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-ids') }}
+      - name: Fetch LFS files
+        run: git lfs pull
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: release
+
+      # tauri build runs `npm run build` first (beforeBuildCommand).
+      - name: Build the app
+        run: npx tauri build ${{ matrix.args }}
+
+      - name: Collect installers
+        working-directory: ${{ matrix.bundle-dir }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp ${{ matrix.files }} "$GITHUB_WORKSPACE/out/"
+          ls -l "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: loops-${{ matrix.name }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Draft a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" out/*
+          --repo "$GITHUB_REPOSITORY" --draft --generate-notes
+          --title "Loops ${GITHUB_REF_NAME#v}"
