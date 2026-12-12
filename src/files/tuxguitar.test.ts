@@ -1,5 +1,5 @@
 /// <reference types="node" />
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compileProject } from "../model/compile";
@@ -7,13 +7,17 @@ import { PPQ } from "../model/types";
 import { importTuxGuitar, tgToProject } from "./tgImport";
 import { readTg, type TgSong, type TgTrack } from "./tuxguitar";
 
+// Sample songs aren't in the repository (they're the author's own music);
+// tests that read them run only where the folder exists.
 const DIR = join(import.meta.dirname, "../../sampleTGs");
+const SAMPLES = existsSync(DIR) ? readdirSync(DIR).filter((f) => f.endsWith(".tg")) : [];
+const itSample = it.skipIf(SAMPLES.length === 0);
 const sample = (f: string) => new Uint8Array(readFileSync(join(DIR, f)));
 const BAR = PPQ * 4;
 const STANDARD = [64, 59, 55, 50, 45, 40];
 
 describe("TuxGuitar reader (0.9, 1.0, 1.1)", () => {
-  it.each(readdirSync(DIR).filter((f) => f.endsWith(".tg")))("reads %s completely", (f) => {
+  itSample.each(SAMPLES.length ? SAMPLES : ["(no samples)"])("reads %s completely", (f) => {
     const song = readTg(sample(f));
     expect(song.trailingBytes).toBe(0);
     for (const tr of song.tracks) {
@@ -30,7 +34,7 @@ describe("TuxGuitar reader (0.9, 1.0, 1.1)", () => {
     }
   });
 
-  it("reads song structure", () => {
+  itSample("reads song structure", () => {
     const s = readTg(sample("Cavelot.tg"));
     expect(s.headers).toHaveLength(56);
     expect(s.headers[0]).toMatchObject({ num: 12, den: 8, tempo: 140, length: 12 * 480 });
@@ -45,7 +49,7 @@ describe("TuxGuitar reader (0.9, 1.0, 1.1)", () => {
     expect(s.tracks[2].strings).toEqual([43, 38, 33, 28, 23]);
   });
 
-  it("reads a 0.9 file (one note per component)", () => {
+  itSample("reads a 0.9 file (one note per component)", () => {
     const s = readTg(sample("Anthem.tg"));
     expect(s.headers).toHaveLength(3);
     expect(s.headers[0]).toMatchObject({ num: 4, den: 4, tempo: 100 });
@@ -55,7 +59,7 @@ describe("TuxGuitar reader (0.9, 1.0, 1.1)", () => {
     expect(s.tracks[1].measures[0].beats[0].notes.map((n) => [n.string, n.value])).toEqual([[4, 8], [5, 8], [6, 6]]);
   });
 
-  it("reads a 1.1 file (voices, track-level solo and mute)", () => {
+  itSample("reads a 1.1 file (voices, track-level solo and mute)", () => {
     const s = readTg(sample("New.tg"));
     expect(s.headers).toHaveLength(24);
     expect(s.tracks.map((t) => [t.channel, t.program])).toEqual([[0, 25], [2, 33], [9, 0]]);
@@ -69,12 +73,15 @@ describe("TuxGuitar reader (0.9, 1.0, 1.1)", () => {
     const v12 = "TuxGuitar File Format - 1.2";
     const bytes = new Uint8Array([v12.length, ...[...v12].flatMap((c) => [0, c.charCodeAt(0)])]);
     expect(() => readTg(bytes)).toThrow(/uses “TuxGuitar File Format - 1.2”/);
+  });
+
+  itSample("stops at a file that ends early", () => {
     expect(() => readTg(sample("mindfield.tg").slice(0, 120))).toThrow(/ends unexpectedly/);
   });
 });
 
 describe("TuxGuitar import", () => {
-  it("imports a sample song", () => {
+  itSample("imports a sample song", () => {
     const { project, warnings } = importTuxGuitar(sample("Cavelot.tg"), "Cavelot");
     expect(warnings).toEqual([]);
     expect(project.tracks.map((t) => [t.name, t.isDrum, t.program])).toEqual([
@@ -97,8 +104,8 @@ describe("TuxGuitar import", () => {
     expect(Math.max(...drums)).toBeLessThanOrEqual(87);
   });
 
-  it("imports every sample", () => {
-    for (const f of readdirSync(DIR).filter((f) => f.endsWith(".tg"))) {
+  itSample("imports every sample", () => {
+    for (const f of SAMPLES) {
       const { project } = importTuxGuitar(sample(f), f);
       expect(project.tracks.length).toBeGreaterThan(0);
       expect(project.clips.length).toBe(project.tracks.length);

@@ -33,3 +33,6 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Sample songs: the author's own, kept out of the public repo (tests skip without them)
+sampleTGs/

@@ -5,3 +5,10 @@
 *.png filter=lfs diff=lfs merge=lfs -text
 *.icns filter=lfs diff=lfs merge=lfs -text
 *.ico filter=lfs diff=lfs merge=lfs -text
+
+# The Apple team comes from APPLE_DEVELOPMENT_TEAM; builds write it into the
+# Xcode project, and this filter keeps it out of commits (see README).
+src-tauri/gen/apple/looper.xcodeproj/project.pbxproj filter=strip-team
+
+# README screenshots stay plain files, so GitHub shows them without LFS bandwidth.
+docs/screenshots/*.png -filter -diff -merge binary

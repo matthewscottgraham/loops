@@ -113,7 +113,7 @@ Clip    { id, trackId, patternId, startTick: number,
 **MIDI export:** type 1 file. Track 0 holds the conductor (tempo, time signatures, track names). Then one track per project track, with program, CC7/CC10 from the mixer and the flattened notes. Muted tracks are excluded, and solo is respected (matches what you hear).
 
 **TuxGuitar `.tg` import:** parse the binary format, then walk measures → beats → voices → notes. A note's pitch is the string's tuning plus the fret. Tied notes merge into the previous note. Measure headers supply tempo and time-signature changes. Each TG track becomes a project track with its program, and the percussion flag maps to `isDrum`. Effects are ignored.
-> Sample files are in `sampleTGs/` (from 2008–09), in the legacy binary formats `TuxGuitar File Format - 0.9`, `1.0` and `1.1`. The parser reads all three, using TuxGuitar's own readers as the spec (`TuxGuitar-compat/.../io/tg/v09`, `v10`, `v11` `TGSongReaderImpl.java`). 0.9 stores notes as a flat list of components; 1.1 adds a second voice per beat and moves solo/mute into the track header. Newer `.tg` versions (1.2 on) can be added the same way.
+> Sample files (from 2008–09) are kept locally in `sampleTGs/`, not in the public repository; the tests that read them skip when the folder is missing. They are in the legacy binary formats `TuxGuitar File Format - 0.9`, `1.0` and `1.1`. The parser reads all three, using TuxGuitar's own readers as the spec (`TuxGuitar-compat/.../io/tg/v09`, `v10`, `v11` `TGSongReaderImpl.java`). 0.9 stores notes as a flat list of components; 1.1 adds a second voice per beat and moves solo/mute into the track header. Newer `.tg` versions (1.2 on) can be added the same way.
 
 **Project file (`.loops`, formerly `.17t`):** the `Project` JSON above, versioned so later versions can migrate older files. Format 2 added a clip's `transpose` and `muted`; format 3 added a track's `automation`. An older Loops refuses a newer format rather than play it wrong.
 
@@ -158,4 +158,32 @@ MIDI keyboard input/recording (not planned: Loops is mouse-first), external MIDI
 
 ## 10. To do
 
-Nothing yet.
+### Automation: edit many points at once, and curves
+
+**What changes:** select several points in a lane, then move, delete, copy or paste them together, and bend the segment between two points into a curve.
+
+**Selecting**
+- Drag on empty lane space to box-select points; a click that doesn't move still adds a point (no more click-then-drag to add and place one). On touch: hold, then drag, as on the timeline.
+- ⇧-click adds or removes a point; ⌘A selects every point in the lane holding the selection; Esc clears it.
+- A selection lives in one lane. Selected points draw filled; the lane header shows "3 selected".
+
+**Moving and deleting**
+- Dragging any selected point moves them all, keeping their shape: the move is clamped so no value leaves 0–1. ⇧ moves values only, finely; ⌘ ignores Snap.
+- Where the block lands it replaces the unselected points between its first and last tick, so the shape arrives intact (as a placed clip trims what it lands on).
+- ⌫ deletes the selection. One undo step per gesture.
+
+**Copy and paste**
+- ⌘C / ⌘X copy or cut the selection (ticks relative to its first point, values as they are). ⌘V pastes at the playhead into the lane holding the selection, else the last lane clicked. Pasting into another lane or track is allowed: values are 0–1, so a volume fade can become a reverb swell.
+- A paste replaces the points inside its span and pins the values at its edges, so the line before and after carries on (as `copyAutomation` does for sections). ⌘D duplicates the selection straight after itself.
+- An automation clipboard of its own: copying points doesn't replace copied clips. The commands' `editor()` routing gains an `automation` focus, set when a lane is clicked or a point selected, and cleared by clicking a clip or the piano roll.
+
+**Curves**
+- `AutoPoint` gains `curve?: number`, from −1 to 1, for the segment that starts at the point; 0 or missing is a straight line, and `step` still wins. The shape is a power curve, `x^(2^(3·curve))`: it keeps both ends, never overshoots, and flips between ease-in and ease-out.
+- Hovering a segment shows a handle at its middle: drag it up or down (or ⌥-drag the segment) to bend it, and double-click it to straighten it. The point menu gains Straighten. On touch, handles show on the selected points' segments.
+- `valueAt` follows the curve, so the engine, both exports and the readouts need nothing new: CC sampling every 64th note already tracks it. The lane draws curved segments as sampled paths.
+- A pin that splits a curved segment (section edits, paste edges) fits each half with the nearest curve, within one CC step. MIDI import keeps making straight lines.
+- File format 4: an older Loops would play curves as straight lines, so it refuses the file instead. `readAutomation` clamps `curve` and drops 0.
+
+**Code:** `model/automation.ts` (curve maths, `moveMany`, `pastePoints`, `setCurve`, curve-aware pins); `state/automation.ts` (selection as a set of indices, the clipboard, the focus); `AutomationLane.tsx` (box select, group drag, curve handles); `commands.ts` and `keyboard.ts` (routing ⌘A/C/X/V/D and ⌫); `projectFile.ts` (format 4); the shortcuts sheet, README and §9.
+
+**Checks:** curve maths (ends kept, monotonic, `curve` 0 equals linear, CC output for ease-in and ease-out); group moves clamp and replace what they land on; paste edges and the curve fit stay within one CC step; copy from volume and paste to pan; format 4 save, load and bad `curve` values; one undo step per gesture; the browser preview at desktop size and 844×390, mouse and touch.

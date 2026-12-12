@@ -23,6 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The Apple team ID belongs in APPLE_DEVELOPMENT_TEAM, not the repo: a
+      # clone without the strip-team filter (README) would commit it.
+      - name: No Apple team ID in the repo
+        run: "! git grep --cached -nE 'DEVELOPMENT_TEAM = \"?[A-Z0-9]{10}|\"developmentTeam\": *\"[A-Z0-9]' -- ':!.github'"
+
       # The SoundFont is in Git LFS: fetch it once, then from the cache, to
       # spare the LFS bandwidth allowance.
       - name: List LFS files
