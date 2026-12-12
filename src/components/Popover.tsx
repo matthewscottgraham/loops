@@ -64,6 +64,8 @@ export interface MenuItem {
   danger?: boolean;
   /** Key equivalent, shown right-aligned as in a native menu. */
   shortcut?: string;
+  /** For one-of-several choices: ticked when true. */
+  checked?: boolean;
 }
 
 export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: () => void }) {
@@ -75,8 +77,9 @@ export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; on
         ) : (
           <button
             key={i}
-            role="menuitem"
-            className={`menu-item ${item.danger ? "danger" : ""}`}
+            role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+            aria-checked={item.checked}
+            className={`menu-item ${item.danger ? "danger" : ""} ${item.checked === undefined ? "" : "checkable"}`}
             disabled={item.disabled}
             title={item.title}
             onClick={() => {
@@ -84,6 +87,11 @@ export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; on
               item.onSelect();
             }}
           >
+            {item.checked !== undefined && (
+              <span className="menu-check" aria-hidden="true">
+                {item.checked ? "✓" : ""}
+              </span>
+            )}
             <span>{item.label}</span>
             {item.shortcut && <span className="shortcut">{item.shortcut}</span>}
           </button>

@@ -19,6 +19,7 @@ import { useCompact } from "../../compact";
 import { dropTargets } from "../../dragOut";
 import { registerPinch } from "../../touch";
 import { ZoomControls } from "../ZoomControls";
+import { onThemeChange } from "../../theme/applyTheme";
 import { drawGrid, drawKeys, drawRuler, drawVelocity } from "./draw";
 import { displayNotes, minLength, otherTrackNotes, selectionWithDrag } from "./geometry";
 import { RULER_H, VEL_BAR_H, VEL_BAR_H_COMPACT, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
@@ -142,6 +143,8 @@ export function RollEditor({ target }: { target: RollTarget }) {
   }, [draw]);
 
   useEffect(requestDraw);
+  // Canvas colours come from the theme, so repaint when it changes.
+  useEffect(() => onThemeChange(requestDraw), [requestDraw]);
   useEffect(
     () => () => {
       cancelAnimationFrame(frame.current);

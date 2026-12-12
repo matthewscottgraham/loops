@@ -9,10 +9,12 @@ import { trackSafeArea } from "./safeArea";
 import { initDocument } from "./state/document";
 import { initMetronome } from "./state/metronome";
 import { initTransport } from "./state/transport";
+import { initTheme } from "./theme/applyTheme";
 import { initTouch } from "./touch";
 
 /** Start the app's global wiring; returns a function that removes its listeners. */
 export function startApp(): () => void {
+  const stopTheme = initTheme();
   trackSafeArea();
   initTouch();
   initTransport();
@@ -31,6 +33,7 @@ export function startApp(): () => void {
 
   return () => {
     for (const [type, handler] of Object.entries(handlers)) document.removeEventListener(type as "copy", handler);
+    stopTheme();
     stopMenu();
     stopKeyboard();
   };

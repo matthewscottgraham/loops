@@ -11,6 +11,7 @@ import { useProject } from "./state/project";
 import { loopShown, noteEdits } from "./state/roll";
 import { soundfontCommands } from "./state/soundfont";
 import { useView } from "./state/view";
+import { setAppearance } from "./theme/applyTheme";
 
 export { COMMAND_IDS, type CommandId } from "./commandIds";
 
@@ -97,6 +98,9 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   "clear-recent": fileCommands.clearRecent,
   "choose-soundfont": soundfontCommands.choose,
   "bundled-soundfont": soundfontCommands.useBundled,
+  "appearance-system": () => setAppearance("system"),
+  "appearance-light": () => setAppearance("light"),
+  "appearance-dark": () => setAppearance("dark"),
   shortcuts: toggleShortcuts,
   quit: fileCommands.quit,
   "close-requested": fileCommands.quit,

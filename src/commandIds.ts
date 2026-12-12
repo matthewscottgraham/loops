@@ -25,6 +25,9 @@ export const COMMAND_IDS = [
   "clear-recent",
   "choose-soundfont",
   "bundled-soundfont",
+  "appearance-system",
+  "appearance-light",
+  "appearance-dark",
   "shortcuts",
   "quit",
   // Sent by the Rust side, not a menu item.

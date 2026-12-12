@@ -5,6 +5,7 @@ import { GM_DRUM_NAMES } from "../../model/gm";
 import { inScale, isBlackKey, pitchName, type Key } from "../../model/scales";
 import type { Note } from "../../model/types";
 import type { RollTarget } from "../../state/roll";
+import { rollColors } from "./colors";
 import { RULER_H, VEL_H, type Drag, type Geometry, type GhostNote } from "./types";
 
 function prepare(canvas: HTMLCanvasElement | null, w: number, h: number) {
@@ -22,34 +23,9 @@ function prepare(canvas: HTMLCanvasElement | null, w: number, h: number) {
   return ctx;
 }
 
-const ACCENT = "#f0883e";
-const COLORS = {
-  white: "#222326",
-  black: "#1c1d1f",
-  outOfScale: "#18191b",
-  root: "rgba(240, 136, 62, 0.09)",
-  rowLine: "rgba(255,255,255,0.03)",
-  octave: "rgba(255,255,255,0.11)",
-  gridLine: "rgba(255,255,255,0.04)",
-  beatLine: "rgba(255,255,255,0.08)",
-  barLine: "rgba(255,255,255,0.19)",
-  outside: "rgba(8,8,10,0.55)",
-  accent: ACCENT,
-  accentSoft: "rgba(240, 136, 62, 0.1)",
-  insert: "rgba(240, 136, 62, 0.45)",
-  text: "#e6e6e8",
-  muted: "#94959b",
-  playhead: "#ffffff",
-  rulerBg: "#202124",
-  velBg: "#1c1d1f",
-  keyWhite: "#d6d7db",
-  keyWhiteOut: "#9a9ba1",
-  keyBlack: "#17181a",
-  drumRow: "#2a2b2f",
-  drumRowEmpty: "#202124",
-};
 
 function verticalLines(ctx: CanvasRenderingContext2D, w: number, h: number, sx: number, g: Geometry) {
+  const COLORS = rollColors();
   const step = g.gridT > 1 && g.gridT * g.ppt >= 5 ? g.gridT : g.beatT * g.ppt >= 5 ? g.beatT : g.barT;
   const first = Math.floor(sx / g.ppt / step) * step;
   for (let t = first; t * g.ppt - sx < w; t += step) {
@@ -82,6 +58,7 @@ export interface GridScene {
 }
 
 export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
+  const COLORS = rollColors();
   const { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key, drag, playTick, insertTick, ghosts } = scene;
   const ctx = prepare(canvas, s.w, s.h);
   if (!ctx) return;
@@ -145,7 +122,7 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
     ctx.fillStyle = sel ? lighten(color) : color;
     ctx.fillRect(x, y + 1, w, g.rowH - 2);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = sel ? "#ffffff" : "rgba(0,0,0,0.45)";
+    ctx.strokeStyle = sel ? COLORS.playhead : "rgba(0,0,0,0.45)";
     ctx.strokeRect(Math.round(x) + 0.5, Math.round(y + 1) + 0.5, Math.max(1, Math.round(w) - 1), g.rowH - 3);
     if (w > 30 && g.rowH >= 12) {
       ctx.fillStyle = "rgba(0,0,0,0.7)";
@@ -179,6 +156,7 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
 }
 
 export function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number, sy: number, g: Geometry, key: Key | null, isDrum: boolean, sounding: number | null) {
+  const COLORS = rollColors();
   const ctx = prepare(canvas, w, h);
   if (!ctx) return;
   ctx.font = "11px -apple-system, system-ui, sans-serif";
@@ -216,6 +194,7 @@ export function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number,
 }
 
 export function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: number, g: Geometry, L: number, insertTick: number, playTick: number | null) {
+  const COLORS = rollColors();
   const ctx = prepare(canvas, w, RULER_H);
   if (!ctx) return;
   ctx.fillStyle = COLORS.rulerBg;
@@ -228,7 +207,7 @@ export function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: numbe
   for (let t = first; t * g.ppt - sx < w; t += step) {
     const x = Math.round(t * g.ppt - sx) + 0.5;
     const isBar = t % g.barT === 0;
-    ctx.strokeStyle = isBar ? "rgba(255,255,255,0.35)" : "rgba(255,255,255,0.15)";
+    ctx.strokeStyle = isBar ? COLORS.rulerBar : COLORS.rulerTick;
     ctx.beginPath();
     ctx.moveTo(x, isBar ? 0 : RULER_H - 6);
     ctx.lineTo(x, RULER_H);
@@ -269,6 +248,7 @@ export function drawRuler(canvas: HTMLCanvasElement | null, w: number, sx: numbe
 }
 
 export function drawVelocity(canvas: HTMLCanvasElement | null, w: number, sx: number, g: Geometry, notes: Note[], selected: Set<string>, color: string) {
+  const COLORS = rollColors();
   const H = canvas?.clientHeight || VEL_H; // shorter in the compact layout
   const ctx = prepare(canvas, w, H);
   if (!ctx) return;
@@ -276,7 +256,7 @@ export function drawVelocity(canvas: HTMLCanvasElement | null, w: number, sx: nu
   ctx.fillRect(0, 0, w, H);
   ctx.lineWidth = 1;
   verticalLines(ctx, w, H, sx, g);
-  ctx.fillStyle = "rgba(255,255,255,0.06)";
+  ctx.fillStyle = COLORS.velGuide;
   ctx.fillRect(0, H - 3 - ((H - 8) * 100) / 127, w, 1);
   const ordered = [...notes].sort((a, b) => Number(selected.has(a.id)) - Number(selected.has(b.id)));
   for (const n of ordered) {
@@ -284,7 +264,7 @@ export function drawVelocity(canvas: HTMLCanvasElement | null, w: number, sx: nu
     if (x < -4 || x > w + 4) continue;
     const top = H - 3 - ((H - 8) * n.velocity) / 127;
     const sel = selected.has(n.id);
-    ctx.fillStyle = sel ? "#ffffff" : color;
+    ctx.fillStyle = sel ? COLORS.playhead : color;
     ctx.fillRect(x, top, 2, H - top);
     ctx.fillRect(x - 2, top - 1, 6, 3);
   }

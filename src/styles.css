@@ -499,6 +499,8 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
   border-radius: 4px;
 }
 .menu-item .shortcut { color: var(--faint); font-size: 12px; }
+.menu-item.checkable { justify-content: flex-start; gap: 6px; }
+.menu-check { width: 12px; flex-shrink: 0; color: var(--accent-text); }
 .menu-item:hover:not(:disabled) { background: var(--panel-3); }
 .menu-item.danger { color: var(--danger-text); }
 .menu-item.danger:hover:not(:disabled) { background: var(--danger); color: var(--danger-ink); }
@@ -974,17 +976,3 @@ button.danger-text { color: var(--danger-text); align-self: flex-start; }
   .selection-count { padding: 0 4px 0 6px; }
 }
 
-/* Temporary theme picker (ThemePicker.tsx), for comparing colour themes. */
-.theme-picker {
-  position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 150;
-  display: flex; align-items: center; gap: 4px; padding: 4px;
-  background: var(--popover); border: 1px solid var(--line); border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-}
-.theme-picker select { height: 28px; font-size: 12px; max-width: 190px; }
-.theme-swatches { display: flex; height: 20px; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1px var(--line); }
-.theme-swatches span { width: 10px; }
-@media (pointer: coarse) {
-  .theme-picker button.icon, .theme-picker select { height: 36px; }
-  .theme-picker button.icon { width: 36px; }
-}

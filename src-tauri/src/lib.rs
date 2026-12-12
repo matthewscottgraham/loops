@@ -14,7 +14,7 @@ use engine::{render, Command, Engine, EngineStatus, PresetInfo};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
 #[cfg(desktop)]
-use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
@@ -164,6 +164,41 @@ fn metronome(app: tauri::AppHandle) -> MetronomeSettings {
     settings::load(&app).metronome.sanitized()
 }
 
+const APPEARANCES: [&str; 3] = ["system", "light", "dark"];
+
+/// A check item anywhere in the menu tree (`Menu::get` only looks at the top level).
+#[cfg(desktop)]
+fn find_check_item(items: &[tauri::menu::MenuItemKind<tauri::Wry>], id: &str) -> Option<CheckMenuItem<tauri::Wry>> {
+    items.iter().find_map(|item| {
+        if item.id() == id {
+            return item.as_check_menuitem().cloned();
+        }
+        let children = item.as_submenu()?.items().ok()?;
+        find_check_item(&children, id)
+    })
+}
+
+/// Tick `appearance` ("system", "light" or "dark") in Loops → Appearance.
+/// The UI owns the setting; this only keeps the native menu in step.
+#[tauri::command]
+fn set_appearance_menu(app: tauri::AppHandle, appearance: String) -> Result<(), String> {
+    if !APPEARANCES.contains(&appearance.as_str()) {
+        return Err(format!("Unknown appearance: {appearance}"));
+    }
+    #[cfg(desktop)]
+    if let Some(menu) = app.menu() {
+        let items = menu.items().map_err(|e| e.to_string())?;
+        for name in APPEARANCES {
+            if let Some(item) = find_check_item(&items, &format!("appearance-{name}")) {
+                item.set_checked(name == appearance).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    #[cfg(not(desktop))]
+    let _ = app;
+    Ok(())
+}
+
 /// Change the metronome now and remember it. Returns the settings as applied (in range).
 #[tauri::command]
 fn set_metronome(app: tauri::AppHandle, engine: State<Engine>, settings: MetronomeSettings) -> Result<MetronomeSettings, String> {
@@ -226,6 +261,17 @@ fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
 /// (emitted to the UI as `menu` events), not the webview's text undo.
 #[cfg(desktop)]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    // Ticks are set by the UI (set_appearance_menu), which owns the setting.
+    let appearance_menu = Submenu::with_items(
+        app,
+        "Appearance",
+        true,
+        &[
+            &CheckMenuItem::with_id(app, "appearance-system", "Match System", true, true, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "appearance-light", "Light", true, false, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "appearance-dark", "Dark", true, false, None::<&str>)?,
+        ],
+    )?;
     let app_menu = Submenu::with_items(
         app,
         "Loops",
@@ -245,6 +291,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "choose-soundfont", "Choose SoundFont…", true, None::<&str>)?,
             &MenuItem::with_id(app, "bundled-soundfont", "Use Built-in SoundFont", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &appearance_menu,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::hide(app, None)?,
             &PredefinedMenuItem::hide_others(app, None)?,
@@ -512,6 +560,7 @@ pub fn run() {
             cancel_render,
             metronome,
             set_metronome,
+            set_appearance_menu,
             choose_soundfont,
             files::take_opened_file,
             use_bundled_soundfont,

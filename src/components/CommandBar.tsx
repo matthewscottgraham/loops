@@ -11,15 +11,25 @@ import { useView } from "../state/view";
 import { useProject } from "../state/project";
 import { Menu, Popover } from "./Popover";
 import { engine } from "../engine/api";
+import { currentAppearance, setAppearance, type Appearance } from "../theme/applyTheme";
 
 /**
  * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
  * is automatic (document.ts), so it has New, Open, Save As and Share; Share
- * opens its own list (the project, or the song or a loop as MIDI or audio).
+ * opens its own list (the project, or the song or a loop as MIDI or audio), and
+ * Appearance picks light, dark or follow the system.
  */
+type Page = "file" | "share" | "appearance";
+
+const APPEARANCE_ITEMS: { value: Appearance; label: string }[] = [
+  { value: "system", label: "Match System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
 export function FileMenuButton() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const [page, setPage] = useState<"file" | "share">("file");
+  const [page, setPage] = useState<Page>("file");
   // Phones: a menu icon, as there's little room in the transport.
   const phone = useCompact();
   const close = () => setAt(null);
@@ -28,7 +38,7 @@ export function FileMenuButton() {
   const hasRegion = useProject((s) => !!s.project.loopRegion && s.project.loopRegion.endTick > s.project.loopRegion.startTick);
   // Read when the menu opens (that re-renders): the clip open in the piano roll, else the selection.
   const hasLoop = !!useRoll.getState().clipId || selectedClips().length > 0;
-  const open = (which: "file" | "share") => {
+  const open = (which: Page) => {
     const r = button.current!.getBoundingClientRect();
     setPage(which);
     setAt({ x: r.left, y: r.bottom + 4 });
@@ -41,7 +51,7 @@ export function FileMenuButton() {
         aria-label="File"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        title="New, open, save as and share"
+        title="New, open, save as, share and appearance"
         onClick={() => (at ? close() : open("file"))}
       >
         {phone ? <MenuIcon size={18} /> : "File"}
@@ -58,8 +68,12 @@ export function FileMenuButton() {
                     { label: "Save As…", onSelect: fileCommands.saveAs, title: "Save a copy under another name; changes save automatically" },
                     "separator",
                     { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
+                    "separator",
+                    { label: "Appearance…", onSelect: () => open("appearance"), title: "Light, dark or follow the system" },
                   ]
-                : [
+                : page === "appearance"
+                  ? APPEARANCE_ITEMS.map(({ value, label }) => ({ label, checked: currentAppearance() === value, onSelect: () => setAppearance(value) }))
+                  : [
                     { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Loops on the Mac" },
                     "separator",
                     { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
