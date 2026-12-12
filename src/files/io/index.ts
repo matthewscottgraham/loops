@@ -3,13 +3,11 @@
 
 import { isTauri } from "@tauri-apps/api/core";
 import { browserFileIO } from "./browser";
+import { withInAppQuestions } from "./inAppQuestions";
 import { tauriFileIO } from "./tauri";
 import type { FileIO, FileKind } from "./types";
 
 export type { FileIO, FileKind, OpenedFile, Recovered, UnsavedChoice } from "./types";
-
-/** Files and dialogs for wherever the UI is running. */
-export const fileIO: FileIO = isTauri() ? tauriFileIO : browserFileIO;
 
 /**
  * iPhone and iPad (in the app or Safari), plus phone/tablet browsers: there is
@@ -21,6 +19,13 @@ export const shareInsteadOfSave =
   /iPhone|iPad|iPod/.test(navigator.userAgent) ||
   (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) ||
   (!isTauri() && window.matchMedia("(pointer: coarse)").matches);
+
+/**
+ * Files and dialogs for wherever the UI is running. On iPhone and iPad the
+ * questions are asked in the page (inAppQuestions.ts).
+ */
+const native: FileIO = isTauri() ? tauriFileIO : browserFileIO;
+export const fileIO: FileIO = shareInsteadOfSave ? withInAppQuestions(native) : native;
 
 const MIME: Record<FileKind, string> = { project: "application/json", midi: "audio/midi", tuxguitar: "application/octet-stream" };
 

@@ -747,6 +747,11 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .name-dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 .name-dialog-buttons button { height: 34px; padding: 0 16px; }
 .overlay:has(.name-dialog) { align-items: flex-start; padding-top: 12px; } /* clear of the on-screen keyboard */
+/* In-app questions on iPhone and iPad (askChoice.ts). */
+.choice-dialog { width: min(420px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.choice-dialog h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.choice-dialog p { margin: 0 0 6px; color: var(--muted); line-height: 1.4; }
+.choice-dialog button.danger { color: #f0857f; }
 
 /* Key lane (Timeline.tsx) */
 .key-marker.unset { color: var(--faint); font-style: italic; }
