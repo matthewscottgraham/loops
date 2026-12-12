@@ -9,7 +9,8 @@ import { keyAt } from "../../model/keys";
 import { floorToGrid, rollGridTicks } from "../../model/notes";
 import type { Key } from "../../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
-import { playheadInPattern, setRollZoom, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
+import { CaretIcon } from "../Icons";
+import { playheadInPattern, setRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
 import { useTransport } from "../../state/transport";
 import { useCompact } from "../../compact";
 import { dropTargets } from "../../dragOut";
@@ -17,13 +18,15 @@ import { registerPinch } from "../../touch";
 import { ZoomControls } from "../ZoomControls";
 import { drawGrid, drawKeys, drawRuler, drawVelocity } from "./draw";
 import { displayNotes, otherTrackNotes, selectionWithDrag } from "./geometry";
-import { RULER_H, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
+import { RULER_H, VEL_BAR_H, VEL_BAR_H_COMPACT, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
 import { useNotePreview } from "./useNotePreview";
 import { useRollGestures } from "./useRollGestures";
 
 export function RollEditor({ target }: { target: RollTarget }) {
   const roll = useRoll();
-  const velH = useCompact() ? VEL_H_COMPACT : VEL_H;
+  const compact = useCompact();
+  const velOpen = roll.showVelocity;
+  const velH = velOpen ? (compact ? VEL_H_COMPACT : VEL_H) : compact ? VEL_BAR_H_COMPACT : VEL_BAR_H;
   const playing = useTransport((s) => s.playing);
   const auditionClipId = useTransport((s) => s.auditionClipId);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -219,7 +222,6 @@ export function RollEditor({ target }: { target: RollTarget }) {
     target,
     geo,
     roll,
-    key,
     requestDraw,
     previewOn,
     previewOff,
@@ -245,8 +247,11 @@ export function RollEditor({ target }: { target: RollTarget }) {
           if (scrollRef.current) scrollRef.current.scrollLeft = 0;
         }}
       />
-      <div className="roll-vel-label">Velocity</div>
-      <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />
+      <button className={`roll-vel-toggle ${velOpen ? "open" : ""}`} onClick={toggleVelocity} aria-expanded={velOpen} title={velOpen ? "Hide the velocity lane" : "Show the velocity lane: how hard each note is played"}>
+        <CaretIcon />
+        Velocity
+      </button>
+      {velOpen && <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />}
     </div>
   );
 }

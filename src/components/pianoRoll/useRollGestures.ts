@@ -1,15 +1,20 @@
 // Pointer gestures for the piano roll: the note grid (select, move, resize,
 // draw, erase, marquee, pan), the keyboard, the ruler and the velocity lane.
 // Each gesture previews through `dragRef` and edits the project on release.
+//
+// There are no tool modes; the pointer decides. On empty space a mouse drag
+// draws a selection box (the wheel scrolls), a finger drag scrolls, and a
+// finger held still for a moment then drags a box. A double-click or
+// double-tap adds a note, and dragging on stretches it.
 
 import { useRef, type RefObject } from "react";
 import { deleteNotes, floorToGrid, moveNotes, resizeNotes, setVelocities, addNote, snapToGrid } from "../../model/notes";
-import { snapToScale, type Key } from "../../model/scales";
 import { newId, type Note } from "../../model/types";
 import { useProject } from "../../state/project";
+import { claimPress } from "../../touch";
 import { noteEdits, rollTarget, selectNotes, useRoll, type RollTarget } from "../../state/roll";
 import { hitTest as hitTestNotes, marqueeSelection, minLength, pitchAtY as pitchAt } from "./geometry";
-import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, type Drag, type Geometry, type Hit } from "./types";
+import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, HOLD_MS, type Drag, type Geometry, type Hit } from "./types";
 
 type RollState = ReturnType<typeof useRoll.getState>;
 
@@ -19,13 +24,12 @@ export interface GestureContext {
   target: RollTarget;
   geo: Geometry;
   roll: RollState;
-  key: Key | null;
   requestDraw: () => void;
   previewOn: (pitch: number, velocity: number) => void;
   previewOff: () => void;
 }
 
-export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, requestDraw, previewOn, previewOff }: GestureContext) {
+export function useRollGestures({ scrollRef, dragRef, target, geo, roll, requestDraw, previewOn, previewOff }: GestureContext) {
   const lastDown = useRef({ t: 0, x: 0, y: 0 });
   const { pattern } = target;
   const edit = useProject.getState().edit;
@@ -39,7 +43,6 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
   const pitchAtY = (y: number) => pitchAt(y, geo);
   const hitTest = (x: number, y: number): Hit | null => hitTestNotes(pattern.notes, x, y, geo);
   const snap = (tick: number, free: boolean) => (free ? Math.round(tick) : snapToGrid(tick, geo.gridT));
-  const scalePitch = (pitch: number, dir: 1 | -1) => (roll.scaleSnap && key ? snapToScale(pitch, key, dir) : pitch);
 
   const setDrag = (d: Drag | null) => {
     dragRef.current = d;
@@ -61,7 +64,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
     el.addEventListener("pointercancel", up);
   };
 
-  /** Scroll the roll with the pointer (one finger, or a mouse with the Pan tool); `onTap` if it never moved. */
+  /** Scroll the roll with a finger; `onTap` if it never moved. */
   const startPan = (e: React.PointerEvent, el: HTMLElement, onTap: () => void) => {
     const x0 = e.clientX;
     const y0 = e.clientY;
@@ -119,7 +122,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
     const n = hit.note;
     // A double-click on a note deletes it, once released without moving: a
     // quick tap-then-drag (select, then move it) stays a move.
-    const deleteOnRelease = isDouble && roll.tool !== "draw";
+    const deleteOnRelease = isDouble;
     const deleteHit = () => {
       edit("Delete note", (d) => deleteNotes(d, pid, [n.id]));
       selectNotes(useRoll.getState().selectedNoteIds.filter((id) => id !== n.id));
@@ -131,9 +134,9 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
       return;
     }
     let ids = useRoll.getState().selectedNoteIds.filter((id) => pattern.notes.some((m) => m.id === id));
-    // Pan tool, touch: as with clips, a finger on a note that isn't
-    // selected scrolls; a tap selects it, and then it drags.
-    if (roll.tool === "pan" && e.pointerType === "touch" && !ids.includes(n.id)) {
+    // A finger on a note that isn't selected scrolls, as with clips; a tap
+    // selects it, and then it drags.
+    if (e.pointerType === "touch" && !ids.includes(n.id)) {
       startPan(e, el, () => {
         if (deleteOnRelease) return deleteHit();
         selectNotes([n.id]);
@@ -160,7 +163,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
         if (hit.zone === "body") {
           const start = Math.max(0, snap(n.startTick + dx, free));
           const rawPitch = pitchAtY(p.y);
-          const pitch = scalePitch(rawPitch, rawPitch >= n.pitch ? 1 : -1);
+          const pitch = rawPitch;
           setDrag({ kind: "move", ids, dTick: start - n.startTick, dPitch: pitch - n.pitch, copy: ev.altKey });
           previewOn(pitch, n.velocity);
         } else {
@@ -185,11 +188,11 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
     );
   };
 
-  /** Draw tool or double-click on empty space: add a note, dragging to stretch it. */
+  /** Double-click or double-tap on empty space: add a note, dragging on to stretch it. */
   const drawGesture = (e: React.PointerEvent, el: HTMLElement, x: number, y: number) => {
     const pid = pattern.id;
     const start = Math.max(0, floorToGrid(x / geo.ppt, geo.gridT));
-    const pitch = scalePitch(pitchAtY(y), 1);
+    const pitch = pitchAtY(y);
     const note: Note = { id: newId("note"), pitch, startTick: start, durationTicks: Math.max(minLength(geo), roll.noteLength), velocity: roll.velocity };
     setDrag({ kind: "draw", note });
     previewOn(pitch, note.velocity);
@@ -235,6 +238,48 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
     );
   };
 
+  /** A finger on empty space: drag to scroll, or hold still a moment and then drag a selection box. A tap clears the selection. */
+  const touchEmptyGesture = (e: React.PointerEvent, el: HTMLElement, x: number, y: number) => {
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const left = el.scrollLeft;
+    const top = el.scrollTop;
+    let mode: "wait" | "pan" | "box" = "wait";
+    const box = (x1: number, y1: number) => setDrag({ kind: "marquee", x0: x, y0: y, x1, y1, base: [] });
+    const hold = window.setTimeout(() => {
+      mode = "box";
+      claimPress();
+      selectNotes([]);
+      box(x, y);
+    }, HOLD_MS);
+    track(
+      e,
+      el,
+      (ev) => {
+        if (mode === "wait") {
+          if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_THRESHOLD * 2) return;
+          window.clearTimeout(hold);
+          mode = "pan";
+        }
+        if (mode === "pan") {
+          el.scrollLeft = left - (ev.clientX - x0);
+          el.scrollTop = top - (ev.clientY - y0);
+          return;
+        }
+        const p = toContent(ev);
+        box(p.x, p.y);
+      },
+      (ev) => {
+        window.clearTimeout(hold);
+        const d = dragRef.current;
+        if (mode === "box") {
+          setDrag(null);
+          if (d?.kind === "marquee" && ev.type === "pointerup") selectNotes(marqueeSelection(pattern.notes, d, geo));
+        } else if (mode === "wait" && ev.type === "pointerup") selectNotes([]);
+      },
+    );
+  };
+
   const onGridPointerDown = (e: React.PointerEvent) => {
     const el = scrollRef.current!;
     const { x, y } = toContent(e);
@@ -252,9 +297,8 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
 
     // Empty space.
     useRoll.setState({ insertTick: Math.max(0, floorToGrid(x / geo.ppt, geo.gridT)) });
-    if (roll.tool === "draw" || isDouble) return drawGesture(e, el, x, y);
-    // Pan tool: drag the view; a tap clears the selection.
-    if (roll.tool === "pan" && !e.shiftKey) return startPan(e, el, () => selectNotes([]));
+    if (isDouble) return drawGesture(e, el, x, y);
+    if (e.pointerType === "touch") return touchEmptyGesture(e, el, x, y);
     marqueeGesture(e, el, x, y);
   };
 
@@ -263,7 +307,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, key, re
     const { x, y } = toContent(e);
     const hit = hitTest(x, y);
     const el = scrollRef.current!;
-    el.style.cursor = hit ? (hit.zone === "body" ? "grab" : "ew-resize") : roll.tool === "draw" ? "crosshair" : roll.tool === "pan" ? "grab" : "default";
+    el.style.cursor = hit ? (hit.zone === "body" ? "grab" : "ew-resize") : "default";
   };
 
   // ── Keys ──

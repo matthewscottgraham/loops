@@ -16,7 +16,7 @@ import {
   setPatternLength,
   setVelocities,
 } from "./notes";
-import { inScale, pitchName, snapToScale } from "./scales";
+import { inScale, pitchName } from "./scales";
 import { PPQ, type Project } from "./types";
 
 const BAR = PPQ * 4;
@@ -116,16 +116,12 @@ describe("grids and scales", () => {
     expect(rollGridTicks(PPQ, "1/16")).toBe(240);
     expect(rollGridTicks(PPQ, "1/8T")).toBe(320);
     expect(rollGridTicks(PPQ, "1/4T")).toBe(640);
-    expect(rollGridTicks(PPQ, "off")).toBe(1);
   });
 
-  it("knows scales and snaps to them", () => {
+  it("knows scales", () => {
     const aMinor = { root: 9, scale: "minor" };
     expect(pitchName(60)).toBe("C4");
     expect(inScale(61, aMinor)).toBe(false);
-    expect(snapToScale(61, aMinor, 1)).toBe(62);
-    expect(snapToScale(61, aMinor, -1)).toBe(60);
-    expect(snapToScale(61, null)).toBe(61);
   });
 });
 

@@ -230,6 +230,15 @@ function onNativeDblClick(e: MouseEvent) {
   }
 }
 
+/**
+ * Keep the finger that's down from becoming a long press: an editor that
+ * gives a held finger its own meaning (the piano roll's hold-to-select) calls
+ * this when it takes the press over.
+ */
+export function claimPress() {
+  clearLongPress();
+}
+
 let scrollHeld = false;
 
 /**

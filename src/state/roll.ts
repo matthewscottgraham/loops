@@ -18,24 +18,18 @@ import {
   type RollGrid,
 } from "../model/notes";
 import type { ArpPattern, ChordNote } from "../model/chords";
-import type { Key } from "../model/scales";
-import { humanizeNotes, strumNotes, transposeInScale } from "../model/groove";
-import { keyAt, keyStartAt, setKeyAt } from "../model/keys";
+import { transposeInScale } from "../model/groove";
+import { keyAt } from "../model/keys";
 import { addChordPart, chordPartNotes, chordPartToNotes, deleteChordParts, duplicateChordParts, loopKeyAt, updateChordPart } from "../model/chordParts";
-import { bpmAt } from "../model/time";
 import { newId, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
-import { selectClips, setFocus } from "./view";
+import { selectClips, setFocus, useView } from "./view";
 
 export const MIN_ROLL_PX_PER_QUARTER = 12;
 export const MAX_ROLL_PX_PER_QUARTER = 600;
 export const MIN_ROW = 6;
 export const MAX_ROW = 28;
-
-export type RollTool = "pan" | "select" | "draw";
-/** A finger pans by default, as in the arrangement; a mouse has the wheel for that. */
-const DEFAULT_ROLL_TOOL: RollTool = coarsePointer ? "pan" : "select";
 
 interface RollState {
   /** Clip open in the editor (its pattern is what gets edited). */
@@ -48,8 +42,6 @@ interface RollState {
    * What a press on empty space does: pan scrolls the roll (as in the
    * arrangement), select draws a selection box, draw adds a note.
    */
-  tool: RollTool;
-  scaleSnap: boolean;
   /** Length and velocity for new notes: the last ones you set. */
   noteLength: number;
   velocity: number;
@@ -60,11 +52,10 @@ interface RollState {
   card: RollCard | null;
   /** Chord tool settings (kept between uses). */
   chord: ChordSettings;
-  /** Quantize swing: the share of each pair of grid steps the first takes (0.5 = straight). */
-  swing: number;
-  groove: GrooveSettings;
   /** Draw other tracks' notes faintly behind this loop's. */
   showOtherTracks: boolean;
+  /** The velocity lane under the notes is open (it starts collapsed). */
+  showVelocity: boolean;
   /** Drum tracks: a step grid (one row per sound) or the full roll. */
   drumView: "steps" | "roll";
   /** Drum sounds added to the step grid by hand (MIDI notes). */
@@ -73,16 +64,6 @@ interface RollState {
   chordView: "notes" | "chords";
   /** Chords selected in the Chords view. */
   selectedChordIds: string[];
-}
-
-export interface GrooveSettings {
-  /** Humanize: largest timing change, in milliseconds. */
-  timingMs: number;
-  /** Humanize: largest velocity change. */
-  velocity: number;
-  /** Strum: gap between notes, in milliseconds. */
-  strumMs: number;
-  strumDirection: "up" | "down";
 }
 
 export interface ChordSettings {
@@ -113,31 +94,27 @@ export const useRoll = create<RollState>()(() => ({
   pxPerQuarter: 96,
   rowHeight: coarsePointer ? 18 : 12, // taller rows for fingers
   selectedNoteIds: [],
-  tool: DEFAULT_ROLL_TOOL,
-  scaleSnap: false,
   noteLength: 240,
   velocity: 100,
   insertTick: 0,
   height: 340,
   card: null,
   chord: { mode: "chord", octave: 4, inversion: 0, sevenths: false, degree: 0, shift: 0, quality: null, length: "bar", pattern: "up", rate: "1/16", range: 1 },
-  swing: 0.5,
-  groove: { timingMs: 12, velocity: 12, strumMs: 25, strumDirection: "up" },
   showOtherTracks: true,
+  showVelocity: false,
   drumView: "steps",
   extraDrumRows: [],
   chordView: "notes",
   selectedChordIds: [],
 }));
 
-export type RollCard = "chord" | "quantize" | "key" | "groove";
+export type RollCard = "chord";
 /** Opens a tool card, or closes it if it's already open. */
 export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card ? null : card }));
 export const closeCard = () => set({ card: null });
 export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
-export const setGroove = (g: Partial<GrooveSettings>) => set((s) => ({ groove: { ...s.groove, ...g } }));
-export const setSwing = (swing: number) => set({ swing });
 export const toggleOtherTracks = () => set((s) => ({ showOtherTracks: !s.showOtherTracks }));
+export const toggleVelocity = () => set((s) => ({ showVelocity: !s.showVelocity }));
 export const setDrumView = (drumView: RollState["drumView"]) => set({ drumView, selectedNoteIds: [] });
 export const addDrumRow = (pitch: number) => set((s) => ({ extraDrumRows: s.extraDrumRows.includes(pitch) ? s.extraDrumRows : [...s.extraDrumRows, pitch] }));
 
@@ -161,14 +138,32 @@ export function openRoll(clipId: string) {
     }));
   }
   selectClips([clipId]);
+  useView.setState({ page: "loop" });
   setFocus("roll");
 }
 
+/** Forget the open loop (it was deleted, or another song was opened) and show the sequence. */
 export function closeRoll() {
-  if (useTransport.getState().auditionClipId) stopAudition();
   set({ clipId: null, selectedNoteIds: [] });
+  showSequence();
+}
+
+/** The view switch's Sequence: hide the editor, keeping the loop open to come back to. */
+export function showSequence() {
+  if (useTransport.getState().auditionClipId) stopAudition();
+  useView.setState({ page: "sequence" });
   setFocus("timeline");
 }
+
+/** The view switch's Loop: show the open loop's editor (if a loop is open). */
+export function showLoop() {
+  if (!get().clipId) return;
+  useView.setState({ page: "loop" });
+  setFocus("roll");
+}
+
+/** The editor is showing a loop. */
+export const loopShown = () => useView.getState().page === "loop" && get().clipId !== null;
 
 export const selectNotes = (ids: string[]) => set({ selectedNoteIds: ids });
 export const selectChords = (ids: string[]) => set({ selectedChordIds: ids });
@@ -181,9 +176,6 @@ export const chordViewActive = () => {
   return !!t && !t.track.isDrum && get().chordView === "chords";
 };
 export const setGrid = (grid: RollGrid) => set({ grid });
-export const toggleDrawMode = () => set((s) => ({ tool: s.tool === "draw" ? DEFAULT_ROLL_TOOL : "draw" }));
-export const setRollTool = (tool: RollTool) => set({ tool });
-export const toggleScaleSnap = () => set((s) => ({ scaleSnap: !s.scaleSnap }));
 export const setRollHeight = (height: number) => set({ height: Math.max(160, Math.min(window.innerHeight - 160, height)) });
 
 export function zoomRollX(factor: number) {
@@ -251,13 +243,6 @@ function targetNotes(): string[] {
 
 /** Swing only makes sense on straight grids. */
 
-export const swingApplies = (grid: RollGrid) => grid !== "off" && !grid.endsWith("T");
-
-/** Milliseconds to ticks at the tempo where the clip starts. */
-function msToTicks(t: RollTarget, ms: number): number {
-  const bpm = bpmAt(t.project.tempoMap, t.clip.startTick);
-  return Math.round((ms / 1000) * (bpm / 60) * t.project.ppq);
-}
 
 /** What a chord part is, apart from where it sits. */
 export type ChordPartFields = Omit<ChordPart, "id" | "startTick" | "lengthTicks">;
@@ -378,31 +363,10 @@ export const noteEdits = {
     selectNotes(created);
   },
 
-  /** Q: snap starts to the grid (with swing, if set). With `lengths`, lengths too. Acts on all notes if none are selected. */
+  /** Q: snap starts to the grid (with `lengths`, lengths too), e.g. for imported notes. Acts on all notes if none are selected. */
   quantize(lengths = false) {
-    const t = rollTarget();
-    if (!t) return;
-    const grid = gridTicksNow();
-    if (grid <= 1) return;
-    const swing = swingApplies(get().grid) ? get().swing : 0.5;
-    editPattern(lengths ? "Quantize starts and lengths" : "Quantize", (d, pid) => quantizeNotes(d, pid, targetNotes(), grid, { lengths, swing }));
-  },
-
-  /** Loosen timing and velocity by up to the Groove card's amounts. */
-  humanize() {
-    const t = rollTarget();
-    if (!t) return;
-    const { timingMs, velocity } = get().groove;
-    const timingTicks = msToTicks(t, timingMs);
-    editPattern("Humanize", (d, pid) => humanizeNotes(d, pid, targetNotes(), { timingTicks, velocity }));
-  },
-
-  /** Spread chords (notes starting together) by the Groove card's gap. */
-  strum() {
-    const t = rollTarget();
-    if (!t) return;
-    const { strumMs, strumDirection } = get().groove;
-    editPattern(strumDirection === "up" ? "Strum up" : "Strum down", (d, pid) => strumNotes(d, pid, targetNotes(), msToTicks(t, strumMs), strumDirection));
+    if (!rollTarget()) return;
+    editPattern(lengths ? "Quantize starts and lengths" : "Quantize", (d, pid) => quantizeNotes(d, pid, targetNotes(), gridTicksNow(), { lengths }));
   },
 
   /** ⌥↑ / ⌥↓: move selected notes by steps of the key's scale. False if there's no key or selection. */
@@ -453,10 +417,4 @@ export const noteEdits = {
     set({ selectedNoteIds: created, insertTick: next >= t.pattern.lengthTicks ? 0 : next });
   },
 
-  /** Change the key in effect where the edited clip starts (the song's key, or the key change before it). */
-  setKey(key: Key | null) {
-    const t = rollTarget();
-    const at = t ? keyStartAt(t.project, t.clip.startTick) : 0;
-    useProject.getState().edit("Change key", (d) => setKeyAt(d, at, key));
-  },
 };

@@ -33,7 +33,7 @@ import { coarsePointer } from "../compact";
 import { dropTargets, startDragOut } from "../dragOut";
 import { PlayIcon } from "./Icons";
 
-const ARP_RATES = ROLL_GRIDS.filter((g): g is Exclude<RollGrid, "off"> => g !== "off");
+const ARP_RATES = ROLL_GRIDS;
 /** Longest a preview plays for. */
 const MAX_PREVIEW_MS = 2500;
 

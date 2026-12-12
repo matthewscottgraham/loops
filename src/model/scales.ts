@@ -34,16 +34,4 @@ export function inScale(pitch: number, key: Key | null): boolean {
   return steps.includes((((pitch - key.root) % 12) + 12) % 12);
 }
 
-/** Nearest in-scale pitch; ties go in `prefer` direction (the drag direction). */
-export function snapToScale(pitch: number, key: Key | null, prefer: 1 | -1 = 1): number {
-  if (!key || inScale(pitch, key)) return pitch;
-  for (let d = 1; d < 12; d++) {
-    for (const s of [prefer, -prefer]) {
-      const q = pitch + s * d;
-      if (q >= 0 && q <= 127 && inScale(q, key)) return q;
-    }
-  }
-  return pitch;
-}
-
 export const keyName = (key: Key) => `${NOTE_NAMES[key.root]} ${SCALES[key.scale]?.name.toLowerCase() ?? key.scale}`;

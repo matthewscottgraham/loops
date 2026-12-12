@@ -18,6 +18,7 @@ import { Playhead } from "./timeline/Playhead";
 import { Ruler } from "./timeline/Ruler";
 import { SectionLane } from "./timeline/SectionLane";
 import { TempoLane } from "./timeline/TempoLane";
+import { TempoTap } from "./timeline/TempoTap";
 import { useTimelineZoom } from "./timeline/useTimelineZoom";
 
 const MIN_BARS = 32;
@@ -80,7 +81,10 @@ export function Timeline() {
           <SectionLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click the lane to add a tempo change. Click a value to edit it; clear it to remove.">Tempo</div>
+          <div className="row-header label" title="Double-click the lane to add a tempo change. Click a value to edit it; clear it to remove.">
+            Tempo
+            <TempoTap />
+          </div>
           <TempoLane project={project} k={k} />
         </div>
         <div className="row lane-row">

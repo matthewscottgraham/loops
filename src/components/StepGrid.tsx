@@ -32,7 +32,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
   const extraRows = useRoll((s) => s.extraDrumRows);
   const defaultVelocity = useRoll((s) => s.velocity);
   const ppq = project.ppq;
-  const step = rollGridTicks(ppq, grid === "off" ? "1/16" : grid);
+  const step = rollGridTicks(ppq, grid);
   const steps = Math.max(1, Math.ceil(pattern.lengthTicks / step));
   const meter = tickToPosition(ppq, project.meterMap, clip.startTick).meter;
   const barT = barTicksFor(ppq, meter);
@@ -57,7 +57,6 @@ export function StepGrid({ target }: { target: RollTarget }) {
   }, [pattern.notes, pattern.lengthTicks, step]);
 
   const playStep = usePlayheadStep(target, step);
-  const tool = useRoll((s) => s.tool);
 
   const hit = (pitch: number, velocity: number) => {
     if (useTransport.getState().playing || useTransport.getState().auditionClipId) return;
@@ -109,9 +108,9 @@ export function StepGrid({ target }: { target: RollTarget }) {
       paint.current = { mode: existing.length ? "off" : "on", key: `steps:${++dragSeq}`, done: new Set(), last: { pitch, i } };
       apply(pitch, i);
     };
-    // Pan tool, touch: one finger scrolls the grid (styles.css lets it), so a
-    // step only flips on a tap; the system cancels the touch if it scrolls.
-    if (e.pointerType === "touch" && useRoll.getState().tool === "pan") {
+    // Touch: one finger scrolls the grid (styles.css lets it), so a step only
+    // flips on a tap; the system cancels the touch if it scrolls.
+    if (e.pointerType === "touch") {
       const el = e.currentTarget as HTMLElement;
       const end = (ev: PointerEvent) => {
         el.removeEventListener("pointerup", end);
@@ -148,7 +147,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
 
   return (
     <div className="step-grid-wrap">
-      <div className={`step-grid tool-${tool}`} onPointerMove={onGridMove} style={{ gridTemplateColumns: `124px repeat(${steps}, minmax(20px, 1fr))` }}>
+      <div className="step-grid" onPointerMove={onGridMove} style={{ gridTemplateColumns: `124px repeat(${steps}, minmax(20px, 1fr))` }}>
         <div className="step-corner" />
         {Array.from({ length: steps }, (_, i) => {
           const t = i * step;
@@ -201,7 +200,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
             </option>
           ))}
         </select>
-        <span className="step-hint">{coarsePointer ? tool === "pan" ? "Tap steps to set them, drag to scroll (Draw paints with a drag) · steps follow the Grid setting" : "Tap or drag to set steps · steps follow the Grid setting" : "Click or drag to set steps · ⇧-click a step for accent / soft · steps follow the Grid setting"}</span>
+        <span className="step-hint">{coarsePointer ? "Tap steps to set them, drag to scroll · steps follow the Grid setting" : "Click or drag to set steps · ⇧-click a step for accent / soft · steps follow the Grid setting"}</span>
       </div>
     </div>
   );

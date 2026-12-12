@@ -7,7 +7,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
   {
     title: "Playback",
     rows: [
-      ["Space", "Play / stop (stops an audition first)"],
+      ["Space", "Play / stop (in the Loop view, just the loop)"],
       ["↩ or Home", "Back to the start"],
       ["L", "Loop region on / off"],
     ],
@@ -23,7 +23,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["⌘D", "Duplicate (linked)"],
       ["⌘U", "Make unique"],
       ["⌘E", "Extract loop from the loop region"],
-      ["E or double-click", "Open the clip in the piano roll"],
+      ["E or double-click", "Open the clip in the Loop view (E again: back to the sequence)"],
       ["⌘C ⌘X ⌘V", "Copy, cut, paste at the playhead"],
       ["⌫", "Delete"],
       ["⌘A · Esc", "Select all · clear selection"],
@@ -35,15 +35,14 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     title: "Piano roll",
     rows: [
       ["Double-click", "Add a note · delete a note"],
-      ["B", "Draw mode (click to add)"],
       ["Right-click / drag", "Erase notes"],
       ["↑ ↓ · ⇧↑ ⇧↓", "Transpose by a semitone · an octave"],
       ["⌥↑ ⌥↓", "Move by a step of the key's scale"],
       ["← →  · ⇧← ⇧→", "Nudge by a grid step · four"],
       ["⌘ while dragging", "Ignore the grid"],
-      ["Q · ⇧Q", "Quantize starts · starts and lengths (with swing, if set)"],
+      ["Q · ⇧Q", "Snap starts · starts and lengths to the grid"],
       ["⌘-scroll · ⌥-scroll", "Zoom time · row height"],
-      ["Esc", "Clear selection, close the tool card, then the editor"],
+      ["Esc", "Clear selection, close the Chord tool, then back to the sequence"],
     ],
   },
   {

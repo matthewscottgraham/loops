@@ -5,8 +5,8 @@
 // Chords are Roman numerals (I, IV, vi…): the notes come from the key at
 // each chord's bar, so a key change there changes them.
 //
-// Navigation matches the other editors: with the Pan tool a finger scrolls,
-// a tap selects a chord (or sets a hit) and a selected chord drags.
+// Navigation matches the other editors: a finger scrolls, a tap selects a
+// chord (or sets a hit) and a selected chord drags.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chordName, degreeLabel, resolveDegree } from "../model/chords";
@@ -44,7 +44,6 @@ type Drag = { id: string; startTick: number; lengthTicks: number };
 export function ChordView({ target }: { target: RollTarget }) {
   const { project, pattern, clip, track } = target;
   const ppq = project.ppq;
-  const tool = useRoll((s) => s.tool);
   const grid = useRoll((s) => s.grid);
   const pxPerQuarter = useRoll((s) => s.pxPerQuarter);
   const insertTick = useRoll((s) => s.insertTick);
@@ -120,34 +119,7 @@ export function ChordView({ target }: { target: RollTarget }) {
     };
   });
 
-  /** Scroll with the pointer; `onTap` if it never moved. */
-  const pan = (e: React.PointerEvent, onTap: () => void) => {
-    const el = scrollRef.current!;
-    const x0 = e.clientX;
-    const y0 = e.clientY;
-    const left = el.scrollLeft;
-    const top = el.scrollTop;
-    let moved = false;
-    const target = e.currentTarget as HTMLElement;
-    target.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => {
-      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_PX) return;
-      moved = true;
-      el.scrollLeft = left - (ev.clientX - x0);
-      el.scrollTop = top - (ev.clientY - y0);
-    };
-    const up = (ev: PointerEvent) => {
-      target.removeEventListener("pointermove", move);
-      target.removeEventListener("pointerup", up);
-      target.removeEventListener("pointercancel", up);
-      if (!moved && ev.type === "pointerup") onTap();
-    };
-    target.addEventListener("pointermove", move);
-    target.addEventListener("pointerup", up);
-    target.addEventListener("pointercancel", up);
-  };
-
-  /** Wait for a tap (touch with the Pan tool: anything else is a scroll the system takes). */
+  /** Wait for a tap (touch: anything else is a scroll the system takes). */
   const onTap = (e: React.PointerEvent, then: () => void) => {
     const el = e.currentTarget as HTMLElement;
     const end = (ev: PointerEvent) => {
@@ -179,7 +151,7 @@ export function ChordView({ target }: { target: RollTarget }) {
     lastDown.current = { t: double ? 0 : now, x: e.clientX };
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chord-id]");
     const c = el && pattern.chords?.find((x) => x.id === el.dataset.chordId);
-    const touchPan = e.pointerType === "touch" && tool === "pan";
+    const touchPan = e.pointerType === "touch";
 
     if (!c) {
       const tick = floorTick(e.clientX);
@@ -187,12 +159,11 @@ export function ChordView({ target }: { target: RollTarget }) {
         useRoll.setState({ insertTick: tick });
         selectChords([]);
       };
-      if (double || tool === "draw") {
+      if (double) {
         addHere(tick);
         return;
       }
       if (touchPan) return onTap(e, empty);
-      if (tool === "pan") return pan(e, empty);
       empty();
       return;
     }
@@ -248,7 +219,7 @@ export function ChordView({ target }: { target: RollTarget }) {
     const tick = stepAt(e.clientX);
     if (tick < 0 || tick >= L) return;
     const start = () => (paint.current = { on: !hits.has(tick), done: new Set(), key: `hits:${performance.now()}` });
-    if (e.pointerType === "touch" && tool === "pan") {
+    if (e.pointerType === "touch") {
       return onTap(e, () => {
         start();
         applyHit(tick);
@@ -287,7 +258,7 @@ export function ChordView({ target }: { target: RollTarget }) {
 
   return (
     <div className="chord-view">
-      <div ref={scrollRef} className={`cv-scroll tool-${tool}`}>
+      <div ref={scrollRef} className="cv-scroll">
         <div className="cv-content" style={{ width: LABEL_W + contentW }}>
           <div className="cv-grid" style={{ left: LABEL_W }}>
             {lines.map((l) => (

@@ -18,6 +18,8 @@ interface ViewState {
   focus: "timeline" | "roll";
   /** What a drag on an empty part of the arrangement does: scroll it, or draw a selection box. */
   tool: "pan" | "select";
+  /** The top bar's view switch: the arrangement alone, or with the open loop's editor. */
+  page: "sequence" | "loop";
 }
 
 export const useView = create<ViewState>()(() => ({
@@ -30,6 +32,7 @@ export const useView = create<ViewState>()(() => ({
   focus: "timeline",
   // A finger scrolls by default; a mouse has the wheel for that.
   tool: coarsePointer ? "pan" : "select",
+  page: "sequence",
 }));
 
 export const setTool = (tool: ViewState["tool"]) => useView.setState({ tool });

@@ -1,19 +1,17 @@
-// The piano roll's toolbar: loop name, linked clips, view switches, grid,
-// loop length, audition and close.
+// The piano roll's toolbar: loop name, linked clips, grid and loop length.
+// Which editor shows (Notes, Chords, Steps) is picked in the top bar's view
+// switch, and Play there loops this loop.
 
 import { useState } from "react";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { clipEdits } from "../../state/clipEdits";
-import { closeRoll, noteEdits, setChordView, setDrumView, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
-import { toggleAudition, useTransport } from "../../state/transport";
-import { CloseIcon, LinkIcon, LoopIcon } from "../Icons";
+import { noteEdits, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
+import { LinkIcon } from "../Icons";
 import { InlineEdit } from "../InlineEdit";
 import { GridSelect } from "../ToolShelf";
 
 export function RollToolbar({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
-  const auditioning = useTransport((s) => s.auditionClipId === clip.id);
-  const ready = useTransport((s) => s.status.state === "ready");
   const [renaming, setRenaming] = useState(false);
   const [editingLength, setEditingLength] = useState(false);
   const drumView = useRoll((s) => s.drumView);
@@ -67,26 +65,6 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         </span>
       )}
 
-      {track.isDrum && (
-        <span className="segmented" role="group" aria-label="Drum view">
-          <button className={drumView === "steps" ? "on" : ""} onClick={() => setDrumView("steps")} title="A row per drum sound: click steps on and off">
-            Steps
-          </button>
-          <button className={drumView === "roll" ? "on" : ""} onClick={() => setDrumView("roll")} title="The full piano roll, with lengths and free timing">
-            Notes
-          </button>
-        </span>
-      )}
-      {!track.isDrum && (
-        <span className="segmented" role="group" aria-label="Editor view">
-          <button className={chordView === "notes" ? "on" : ""} onClick={() => setChordView("notes")} title="Edit the loop note by note">
-            Notes
-          </button>
-          <button className={chordView === "chords" ? "on" : ""} onClick={() => setChordView("chords")} title="Lay out chords and set their rhythm">
-            Chords
-          </button>
-        </span>
-      )}
       {(track.isDrum ? drumView === "roll" : chordView === "notes") && (
         <label className="roll-group" title="Draw the notes other tracks play here, faintly, for reference">
           <input type="checkbox" checked={showOthers} onChange={toggleOtherTracks} />
@@ -125,14 +103,6 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         </button>
       </span>
 
-      </div>
-      <div className="roll-toolbar-end">
-        <button className={auditioning ? "on" : ""} onClick={() => toggleAudition(clip.id)} disabled={!ready} title="Loop just this clip from its start (Space stops it)">
-          <LoopIcon size={12} /> Audition
-        </button>
-        <button className="small ghost" onClick={closeRoll} title="Close the editor (Esc with nothing selected)" aria-label="Close the editor">
-          <CloseIcon size={12} />
-        </button>
       </div>
     </div>
   );

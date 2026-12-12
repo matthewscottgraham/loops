@@ -83,7 +83,6 @@ select {
 }
 select:disabled { opacity: 0.5; }
 input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
-.field input[type="text"] { width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* Sliders: thin track, small thumb. The filled part comes from --lo/--hi (see rangeFill.ts). */
 input[type="range"] {
@@ -149,7 +148,6 @@ input[type="range"].pan::-webkit-slider-runnable-track {
   min-width: 0;
 }
 .transport .group { display: flex; gap: 4px; align-items: center; flex-shrink: 0; }
-.transport .divider { width: 1px; align-self: stretch; margin: 2px 0; background: var(--line); flex-shrink: 0; }
 .transport button.play.on { background: var(--meter-ok); border-color: var(--meter-ok); color: #0c1a0d; }
 .field { display: flex; align-items: center; gap: 6px; color: var(--muted); flex-shrink: 0; }
 .position {
@@ -177,8 +175,9 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 .loop-toggle:hover:not(:disabled) { color: var(--text); }
 .loop-toggle.active, .loop-toggle.active:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 /* Tempo: the field plus a menu for Tap, halve and double (transport/TempoField.tsx). */
-button.tempo-menu { width: 20px; height: 24px; padding: 0; margin-left: -4px; }
-button.tempo-menu.open { color: var(--text); background: var(--panel-3); }
+/* Tempo track header's Tap button (timeline/TempoTap.tsx). */
+button.tempo-tap { margin-left: auto; height: 20px; padding: 0 7px; font-size: 11px; }
+button.tempo-tap.open { color: var(--text); background: var(--panel-3); }
 .tempo-panel { padding: 10px; display: flex; flex-direction: column; gap: 8px; width: 200px; }
 .tap-pad { height: 64px; flex-direction: column; gap: 2px; font-size: 15px; font-weight: 600; }
 .tap-pad:active { background: var(--accent-soft); border-color: var(--accent); }
@@ -490,8 +489,13 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .linked-note { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .roll-body { position: relative; flex: 1; display: grid; min-height: 0; overflow: hidden; }
 .roll-keys { min-height: 0; }
-.roll-corner, .roll-vel-label { background: var(--panel); border-right: 1px solid var(--line); }
-.roll-vel-label { font-size: 11px; color: var(--muted); padding: 5px 7px; border-top: 1px solid var(--line); }
+.roll-corner { background: var(--panel); border-right: 1px solid var(--line); }
+/* Velocity lane header (RollEditor.tsx): collapsed, it runs the full width; open, it labels the lane. */
+.roll-vel-toggle { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-start; gap: 5px; height: auto; padding: 0 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: var(--panel); color: var(--muted); font-size: 11px; }
+.roll-vel-toggle svg { transform: rotate(-90deg); transition: transform 0.12s; }
+.roll-vel-toggle.open { grid-column: 1; align-items: flex-start; padding-top: 6px; border-right: 1px solid var(--line); }
+.roll-vel-toggle.open svg { transform: none; }
+.roll-vel-toggle:hover { color: var(--text); }
 .roll-ruler { display: block; border-bottom: 1px solid var(--line); }
 .roll-keys { display: block; cursor: pointer; border-right: 1px solid var(--line); }
 .roll-scroll { position: relative; overflow: auto; min-height: 0; min-width: 0; }
@@ -645,12 +649,12 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   /* Transport: one row, nothing clipped. Drop the seconds readout, the Loop
      label, the Master label and meter, and the audio dot unless something's wrong. */
   .transport { gap: 8px; padding: 5px 8px; }
-  .transport .divider, .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready { display: none; }
+  .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready { display: none; }
   .position { padding: 3px 8px; }
   .position .bars { font-size: 15px; min-width: 0; }
   .field { gap: 4px; }
-  .field input[type="text"] { width: 44px; }
   .master input[type="range"] { width: 64px; }
+  .transport .view-switch button { padding: 0 9px; }
 
   /* Track headers: narrower; pan moves to the FX popover (TrackHeader.tsx). */
   .track-header { padding: 5px 6px 5px 7px; }
@@ -680,7 +684,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   button.icon { width: 36px; height: 34px; }
   .transport button { min-height: 34px; }
   .transport input[type="text"] { height: 34px; }
-  button.tempo-menu { width: 30px; }
+  button.tempo-tap { height: 26px; padding: 0 9px; }
   input[type="range"] { height: 30px; }
   input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8.5px; }
   .ms { width: 28px; height: 26px; }
@@ -788,8 +792,8 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
   right: calc(var(--safe-right, env(safe-area-inset-right)) + 12px);
   max-width: calc(100vw - 360px - var(--safe-left, env(safe-area-inset-left)) - var(--safe-right, env(safe-area-inset-right)));
 }
-/* Drum steps with the Pan tool: one finger scrolls the grid; a tap sets a step (StepGrid.tsx). */
-.step-grid.tool-pan .step { touch-action: pan-x pan-y; }
+/* Drum steps: one finger scrolls the grid; a tap sets a step (StepGrid.tsx). */
+.step-grid .step { touch-action: pan-x pan-y; }
 
 /* ── Chords view (ChordView.tsx) ── */
 .chord-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
@@ -834,9 +838,8 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
 .cv-footer button { height: 24px; padding: 0 9px; }
 .cv-spacer { flex: 1; }
 /* Touch: one finger scrolls with Pan; a selected chord takes the touch so it drags. */
-.cv-scroll .cv-lane { touch-action: none; }
-.cv-scroll.tool-pan .cv-lane { touch-action: pan-x pan-y; }
-.cv-scroll.tool-pan .cv-chord.selected { touch-action: none; }
+.cv-scroll .cv-lane { touch-action: pan-x pan-y; }
+.cv-scroll .cv-chord.selected { touch-action: none; }
 @media (pointer: coarse) {
   .cv-chords { height: 72px; }
   .cv-hits { height: 48px; }

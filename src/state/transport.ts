@@ -70,8 +70,6 @@ export async function stop() {
   await engine.seek(cursorTick);
 }
 
-/** Space: stops an audition if one is running, otherwise toggles the song. */
-export const togglePlay = () => (get().auditionClipId ? stopAudition() : get().playing ? stop() : play());
 
 /** Move the playhead (and the return-to point). Works while playing. */
 export async function seek(tick: number) {
@@ -110,8 +108,6 @@ export async function stopAudition() {
   await engine.auditionStop();
 }
 
-export const toggleAudition = (clipId: string) =>
-  get().auditionClipId === clipId ? stopAudition() : startAudition(clipId);
 
 /** Smoothed audition position in pattern ticks, or null when not auditioning. */
 export function auditionDisplayTick(): number | null {

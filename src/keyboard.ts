@@ -7,8 +7,9 @@ import { toggleShortcuts } from "./components/Shortcuts";
 import { toggleLoop } from "./model/actions";
 import { selectedClips } from "./state/clipEdits";
 import { useProject } from "./state/project";
-import { closeCard, closeRoll, gridTicksNow, noteEdits, openRoll, selectedNotes, selectNotes, toggleDrawMode, useRoll } from "./state/roll";
-import { seek, stop, togglePlay, useTransport } from "./state/transport";
+import { closeCard, gridTicksNow, loopShown, showLoop, showSequence, noteEdits, openRoll, selectedNotes, selectNotes, useRoll } from "./state/roll";
+import { seek, stop, useTransport } from "./state/transport";
+import { togglePlayback } from "./state/playback";
 import { selectClips, useView } from "./state/view";
 
 // ⌘-shortcuts match the typed letter (as macOS does), so they follow the keyboard layout.
@@ -33,9 +34,6 @@ function rollKey(e: KeyboardEvent): boolean {
     case "KeyQ":
       noteEdits.quantize(e.shiftKey);
       return true;
-    case "KeyB":
-      toggleDrawMode();
-      return true;
     case "ArrowUp":
       noteEdits.nudge(0, step);
       return selectedNotes().length > 0;
@@ -51,7 +49,7 @@ function rollKey(e: KeyboardEvent): boolean {
     case "Escape":
       if (selectedNotes().length) selectNotes([]);
       else if (useRoll.getState().card) closeCard();
-      else closeRoll();
+      else showSequence();
       return true;
   }
   return false;
@@ -96,7 +94,7 @@ function onKey(e: KeyboardEvent) {
   switch (e.code) {
     case "Space":
       e.preventDefault();
-      togglePlay();
+      togglePlayback();
       break;
     case "KeyL":
       useProject.getState().edit("Toggle loop", toggleLoop);
@@ -109,10 +107,11 @@ function onKey(e: KeyboardEvent) {
       selectClips([]);
       break;
     case "KeyE": {
-      // Open the selected clip in the piano roll (or close it).
+      // Switch between the sequence and the loop editor (opening the selected clip).
       const [first] = selectedClips();
-      if (useRoll.getState().clipId) closeRoll();
+      if (loopShown()) showSequence();
       else if (first) openRoll(first);
+      else showLoop();
       break;
     }
     case "Home":

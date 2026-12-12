@@ -1,6 +1,6 @@
 import { produce } from "immer";
 import { describe, expect, it } from "vitest";
-import { humanizeNotes, scaleStep, strumNotes, transposeInScale } from "./groove";
+import { scaleStep, transposeInScale } from "./groove";
 import { quantizeNotes, swungTick } from "./notes";
 import { PPQ, type Note, type Project } from "./types";
 import { createDemoProject } from "./demoProject";
@@ -31,32 +31,6 @@ describe("swing", () => {
     expect(starts).toEqual([0, S16 + 80, 2 * S16, 3 * S16 + 80]);
     const twice = produce(once, (d) => quantizeNotes(d, "pat", ids(once), S16, { swing: 2 / 3 }));
     expect(twice.patterns.pat.notes.map((n) => n.startTick)).toEqual(starts);
-  });
-});
-
-describe("humanize", () => {
-  it("moves starts and velocities by up to the amounts, keeping ends", () => {
-    const p = withNotes([note(S16, 60, 200, 100), note(0, 62, 200, 120)]);
-    const rand = [1, 0, 0, 0.9999];
-    let i = 0;
-    const out = produce(p, (d) => humanizeNotes(d, "pat", ids(p), { timingTicks: 30, velocity: 10 }, () => rand[i++]));
-    const [a, b] = [...out.patterns.pat.notes].sort((x, y) => x.pitch - y.pitch);
-    expect(a).toMatchObject({ startTick: S16 + 30, durationTicks: 170, velocity: 90 });
-    // Start can't go below 0; velocity stays within MIDI range.
-    expect(b).toMatchObject({ startTick: 0, velocity: 127 });
-  });
-});
-
-describe("strum", () => {
-  it("spreads notes that start together, keeping their ends", () => {
-    const p = withNotes([note(0, 64, 400), note(0, 60, 400), note(0, 67, 400), note(S16, 72)]);
-    const up = produce(p, (d) => strumNotes(d, "pat", ids(p), 20, "up"));
-    const at = (q: Project, pitch: number) => q.patterns.pat.notes.find((n) => n.pitch === pitch)!;
-    expect([60, 64, 67].map((x) => at(up, x).startTick)).toEqual([0, 20, 40]);
-    expect(at(up, 67).durationTicks).toBe(360);
-    expect(at(up, 72).startTick).toBe(S16);
-    const down = produce(p, (d) => strumNotes(d, "pat", ids(p), 20, "down"));
-    expect([67, 64, 60].map((x) => at(down, x).startTick)).toEqual([0, 20, 40]);
   });
 });
 

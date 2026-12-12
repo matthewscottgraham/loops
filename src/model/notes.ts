@@ -214,12 +214,11 @@ export function pasteNotes(p: Project, patternId: string, data: NoteClipboard, t
   return created;
 }
 
-/** Piano-roll grid sizes, as fractions of a whole note (T = triplet). */
-export const ROLL_GRIDS = ["1/4", "1/8", "1/16", "1/32", "1/4T", "1/8T", "1/16T", "off"] as const;
+/** Piano-roll grid sizes, as fractions of a whole note (T = triplet). Notes always snap to one. */
+export const ROLL_GRIDS = ["1/4", "1/8", "1/16", "1/32", "1/4T", "1/8T", "1/16T"] as const;
 export type RollGrid = (typeof ROLL_GRIDS)[number];
 
 export function rollGridTicks(ppq: number, grid: RollGrid): number {
-  if (grid === "off") return 1;
   const triplet = grid.endsWith("T");
   const div = Number(grid.slice(2, triplet ? -1 : undefined));
   const ticks = (ppq * 4) / div;

@@ -6,7 +6,7 @@ import { useEffect, useMemo } from "react";
 import { useCompact } from "../compact";
 import { useProject } from "../state/project";
 import { closeRoll, rollTarget, setRollHeight, useRoll } from "../state/roll";
-import { setFocus } from "../state/view";
+import { setFocus, useView } from "../state/view";
 import { ChordView } from "./ChordView";
 import { RollEditor } from "./pianoRoll/RollEditor";
 import { RollToolbar } from "./pianoRoll/RollToolbar";
@@ -21,12 +21,14 @@ export function PianoRoll() {
   const chordView = useRoll((s) => s.chordView);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
+  const shown = useView((s) => s.page === "loop");
 
   useEffect(() => {
     if (clipId && !target) closeRoll();
   }, [clipId, target]);
 
-  if (!target) return null;
+  // The view switch's Sequence hides the editor; the loop stays open to come back to.
+  if (!target || !shown) return null;
   return (
     <div
       className="roll"

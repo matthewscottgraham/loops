@@ -7,7 +7,7 @@ import { toggleShortcuts } from "./components/Shortcuts";
 import { clipEdits } from "./state/clipEdits";
 import { fileCommands } from "./state/document";
 import { useProject } from "./state/project";
-import { noteEdits, useRoll } from "./state/roll";
+import { loopShown, noteEdits } from "./state/roll";
 import { soundfontCommands } from "./state/soundfont";
 import { useView } from "./state/view";
 
@@ -47,7 +47,7 @@ const clipEditor: Editor = {
   makeUnique: clipEdits.makeUniqueSelected,
 };
 
-export const rollFocused = () => useView.getState().focus === "roll" && useRoll.getState().clipId !== null;
+export const rollFocused = () => useView.getState().focus === "roll" && loopShown();
 
 /** What edit commands act on right now. */
 export const editor = (): Editor => (rollFocused() ? noteEditor : clipEditor);

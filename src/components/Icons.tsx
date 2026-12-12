@@ -121,25 +121,6 @@ export const PointerIcon = (p: P) => (
     <path d="M4 2.5v10l2.6-2.4 1.9 4 1.7-.8-1.9-3.9 3.5-.2z" strokeWidth={1.3} />
   </Icon>
 );
-export const QuantizeIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M2.5 13.5h11M4 13.5v-2M8 13.5v-2M12 13.5v-2" />
-    <rect x="3.5" y="3" width="5" height="3" rx="0.5" />
-    <path d="M6 6v3.5M11 4.5v5" strokeDasharray="1.2 1.4" />
-  </Icon>
-);
-export const KeyIcon = (p: P) => (
-  <Icon {...p}>
-    <rect x="2.5" y="2.5" width="11" height="11" rx="1" />
-    <path d="M6.2 2.5v6.5M9.8 2.5v6.5M6.2 9v4.5M9.8 9v4.5" />
-  </Icon>
-);
-export const GrooveIcon = (p: P) => (
-  <Icon {...p}>
-    <path d="M2 10.5c1.5 0 1.8-5 3.4-5s1.7 5 3.3 5 1.8-5 3.4-5c.8 0 1.3 1 1.6 2" />
-    <path d="M2.5 13.5h11" strokeWidth={1.2} />
-  </Icon>
-);
 export const HandIcon = (p: P) => (
   <Icon {...p}>
     <path d="M5.5 8.5V3.8a1 1 0 0 1 2 0V8M7.5 7.5V2.8a1 1 0 0 1 2 0v4.7M9.5 7.5V3.8a1 1 0 0 1 2 0V9.5M5.5 8.5l-.9-1.2a1.1 1.1 0 0 0-1.8 1.2l2.1 3.6A3.7 3.7 0 0 0 8.1 14h.9a3.5 3.5 0 0 0 3.5-3.5V5.8" strokeWidth={1.3} />

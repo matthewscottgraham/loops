@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
-import { setMasterVolume, setMeterAt, toggleLoop } from "../model/actions";
+import { setMasterVolume, toggleLoop } from "../model/actions";
 import { formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
 import { useProject } from "../state/project";
-import { togglePlay, stop, useTransport } from "../state/transport";
-import { parseMeter } from "./InlineEdit";
+import { stop, useTransport } from "../state/transport";
+import { togglePlayback, usePlaying } from "../state/playback";
 import { shareInsteadOfSave } from "../files/io";
 import { selectedClips } from "../state/clipEdits";
 import { fileCommands } from "../state/document";
@@ -13,8 +13,7 @@ import { Menu, Popover } from "./Popover";
 import { FileMenuButton } from "./CommandBar";
 import { levelFill } from "./rangeFill";
 import { AudioStatus } from "./transport/AudioStatus";
-import { NumberField } from "./transport/NumberField";
-import { TempoField } from "./transport/TempoField";
+import { ViewSwitch } from "./transport/ViewSwitch";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -23,11 +22,10 @@ export function Transport() {
   const future = useProject((s) => s.future);
   const undo = useProject((s) => s.undo);
   const redo = useProject((s) => s.redo);
-  const { status, playing, cursorTick } = useTransport();
+  const status = useTransport((s) => s.status);
+  const playing = usePlaying();
   const ready = status.state === "ready";
 
-  // The time signature field edits the one in effect at the cursor.
-  const pos = tickToPosition(project.ppq, project.meterMap, cursorTick);
   const looping = project.loopRegion?.enabled ?? false;
 
   return (
@@ -36,7 +34,7 @@ export function Transport() {
         <button className="icon stop" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)" aria-label="Stop">
           <StopIcon size={12} />
         </button>
-        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlay} disabled={!ready} title="Play / Stop (Space)" aria-label="Play" aria-pressed={playing}>
+        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlayback} disabled={!ready} title="Play / Stop (Space). In the Loop view, plays just the loop" aria-label="Play" aria-pressed={playing}>
           <PlayIcon size={15} />
         </button>
         <button className={`loop-toggle ${looping ? "active" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)" aria-label="Loop" aria-pressed={looping}>
@@ -44,21 +42,9 @@ export function Transport() {
         </button>
       </div>
 
-      <span className="divider" />
-
-      <div className="group">
-        <TempoField />
-        <NumberField
-          label="Sig"
-          value={pos.meter}
-          format={(m) => `${m.num}/${m.den}`}
-          parse={parseMeter}
-          onCommit={(m) => edit("Change time signature", (d) => setMeterAt(d, pos.bar, m.num, m.den))}
-          title="Time signature at the cursor"
-        />
-      </div>
-
       <Position />
+
+      <ViewSwitch />
 
       <div className="group">
         <button className="icon ghost" disabled={!past.length} onClick={undo} title={past.length ? `Undo ${past[past.length - 1].label} (⌘Z)` : "Undo"} aria-label="Undo">
