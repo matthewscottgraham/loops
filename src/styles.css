@@ -359,7 +359,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .auto-svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .auto-line { fill: none; stroke: currentColor; stroke-width: 1.75; }
 .auto-rest { stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.55; }
-.auto-hit { fill: transparent; cursor: grab; }
 .auto-point { fill: var(--bg); stroke: currentColor; stroke-width: 1.75; pointer-events: none; }
 .auto-point.selected { fill: #fff; stroke: #fff; }
 .auto-readout { position: absolute; z-index: 4; pointer-events: none; padding: 2px 6px; border-radius: 4px; background: var(--panel-3); border: 1px solid var(--line); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }

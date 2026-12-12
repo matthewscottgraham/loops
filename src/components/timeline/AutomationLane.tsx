@@ -94,13 +94,24 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
     return () => moved;
   };
 
-  const pointAt = (e: React.PointerEvent | React.MouseEvent): number | null => {
-    const hit = (e.target as Element).closest<SVGElement>("[data-point]");
-    return hit ? Number(hit.dataset.point) : null;
+  /** The point nearest the pointer, if within reach (measured, so it doesn't depend on what the web view hit-tests). */
+  const pointAt = (e: { clientX: number; clientY: number }): number | null => {
+    const pos = local(e);
+    let best: number | null = null;
+    let bestD = (compact ? 18 : 10) ** 2;
+    points.forEach((p, i) => {
+      const d = (p.tick * k - pos.x) ** 2 + (y(p.value) - pos.y) ** 2;
+      if (d <= bestD) {
+        best = i;
+        bestD = d;
+      }
+    });
+    return best;
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0) return;
+    // ⌃-click is a right-click on a Mac: leave it to the context menu.
+    if (e.button !== 0 || e.ctrlKey) return;
     const i = pointAt(e);
     if (i !== null) {
       e.stopPropagation();
@@ -147,7 +158,6 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
 
   const hint = track.isDrum ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)." : "";
   const r = compact ? 6 : 4.5;
-  const hitR = compact ? 14 : 8;
 
   return (
     <div className="row auto-row" style={{ height: h }}>
@@ -159,6 +169,9 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
         onPointerDown={onPointerDown}
         onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
+        onPointerMove={(e) => {
+          if (e.buttons === 0) e.currentTarget.style.cursor = pointAt(e) !== null ? "grab" : "";
+        }}
         title={points.length ? "Click to add a point; drag to move one (⇧ for fine value); double-click to delete" : `Click to add a point. Until then ${info.label.toLowerCase()} stays at the track's setting.`}
       >
         <svg className="auto-svg" width={width} height={h} style={{ color: track.color }}>
@@ -169,7 +182,6 @@ export function AutomationLane({ track, param, slot, lanes, k, width }: { track:
           )}
           {points.map((p, i) => (
             <g key={`${p.tick}`} data-point={i}>
-              <circle cx={p.tick * k} cy={y(p.value)} r={hitR} className="auto-hit" />
               {p.step ? (
                 // A held value: a square, so it reads differently from a ramp's round point.
                 <rect x={p.tick * k - r} y={y(p.value) - r} width={2 * r} height={2 * r} className={`auto-point ${isSel(i) ? "selected" : ""}`} />
@@ -206,7 +218,12 @@ function PointMenu({ track, param, index, onClose }: { track: Track; param: Auto
         },
         { label: "Delete point", shortcut: "⌫", onSelect: () => automationEdits.remove(ref), danger: true },
       ]
-    : [{ label: `Clear ${AUTO_PARAMS[param].label.toLowerCase()} lane`, onSelect: () => automationEdits.clear(track.id, param), disabled: !lanePoints(track, param).length, danger: true }];
+    : [
+        ...(lanePoints(track, param).length
+          ? [{ label: "Right-click a point to hold or delete it", onSelect: () => {}, disabled: true }, "separator" as const]
+          : []),
+        { label: `Clear ${AUTO_PARAMS[param].label.toLowerCase()} lane`, onSelect: () => automationEdits.clear(track.id, param), disabled: !lanePoints(track, param).length, danger: true },
+      ];
   return <Menu items={items} onClose={onClose} />;
 }
 
