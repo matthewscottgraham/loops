@@ -1,15 +1,17 @@
 // The piano roll's toolbar: loop name, linked clips, grid and loop length.
-// Which editor shows (Notes, Chords, Steps) is picked in the top bar's view
-// switch, and Play there loops this loop.
+// On the desktop it also picks the editor (Notes, Chords, Steps) and closes
+// it; on a phone those are in the top bar's view switch. Play loops this loop.
 
 import { useState } from "react";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { formatTranspose } from "../../model/clips";
 import { clipEdits } from "../../state/clipEdits";
-import { noteEdits, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
-import { LinkIcon } from "../Icons";
+import { useCompact } from "../../compact";
+import { noteEdits, showSequence, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
+import { CloseIcon, LinkIcon } from "../Icons";
 import { InlineEdit } from "../InlineEdit";
 import { GridSelect } from "../ToolShelf";
+import { EditorSwitch } from "../transport/ViewSwitch";
 
 export function RollToolbar({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
@@ -18,6 +20,7 @@ export function RollToolbar({ target }: { target: RollTarget }) {
   const drumView = useRoll((s) => s.drumView);
   const chordView = useRoll((s) => s.chordView);
   const showOthers = useRoll((s) => s.showOtherTracks);
+  const phone = useCompact();
 
   const linked = project.clips.filter((c) => c.patternId === pattern.id).length;
   const meter = tickToPosition(project.ppq, project.meterMap, clip.startTick).meter;
@@ -55,6 +58,7 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         </span>
       )}
       </span>
+      {!phone && <EditorSwitch target={target} />}
       {linked > 1 && (
         <span className="roll-group">
           <span className="linked-note" title={`${linked} clips play this loop; edits change all of them`}>
@@ -116,6 +120,13 @@ export function RollToolbar({ target }: { target: RollTarget }) {
       </span>
 
       </div>
+      {!phone && (
+        <div className="roll-toolbar-end">
+          <button className="small ghost" onClick={showSequence} title="Close the editor (Esc, or E to bring it back)" aria-label="Close the editor">
+            <CloseIcon size={12} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

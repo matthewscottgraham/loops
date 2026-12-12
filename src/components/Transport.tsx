@@ -31,7 +31,7 @@ export function Transport() {
         <button className="icon stop" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)" aria-label="Stop">
           <StopIcon size={12} />
         </button>
-        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlayback} disabled={!ready} title="Play / Stop (Space). In the Loop view, plays just the loop" aria-label="Play" aria-pressed={playing}>
+        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlayback} disabled={!ready} title="Play / Stop (Space). While the loop editor is open, plays just the loop" aria-label="Play" aria-pressed={playing}>
           <PlayIcon size={15} />
         </button>
         <button className={`loop-toggle ${looping ? "on" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)" aria-label="Loop" aria-pressed={looping}>

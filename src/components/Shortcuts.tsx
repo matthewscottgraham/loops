@@ -7,7 +7,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
   {
     title: "Playback",
     rows: [
-      ["Space", "Play / stop (in the Loop view, just the loop)"],
+      ["Space", "Play / stop (with the loop editor open, just the loop)"],
       ["↩ or Home", "Back to the start"],
       ["L", "Loop region on / off"],
       ["K", "Metronome on / off (count-in: the menu beside it)"],
@@ -31,7 +31,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["Drag a segment's middle", "Automation: bend it into a curve (or ⌥-drag the segment); double-click to straighten"],
       ["Follow button (beside Snap)", "Automation moves, copies and pastes with clips · or stays put"],
       ["⌘E", "Extract loop from the loop region"],
-      ["E or double-click", "Open the clip in the Loop view (E again: back to the sequence)"],
+      ["E or double-click", "Open the clip in the loop editor (E again closes it). While it's open, selecting a clip shows its loop"],
       ["⌘C ⌘X ⌘V", "Copy, cut, paste at the playhead"],
       ["⌫", "Delete"],
       ["⌘A · Esc", "Select all · clear selection"],

@@ -2,7 +2,7 @@
 // shortcuts and the native menu.
 
 import { create } from "zustand";
-import { coarsePointer } from "../compact";
+import { coarsePointer, isCompact } from "../compact";
 import { makeUnique } from "../model/clips";
 import {
   copyNotes,
@@ -125,25 +125,44 @@ export const addDrumRow = (pitch: number) => set((s) => ({ extraDrumRows: s.extr
 const set = useRoll.setState;
 const get = useRoll.getState;
 
+/** Point the editor at `clipId`'s loop (no change to what's showing or focused). */
+function switchClip(clipId: string) {
+  if (get().clipId === clipId) return;
+  if (useTransport.getState().auditionClipId) stopAudition();
+  // A loop that's only chords opens in the Chords view; one that's only notes, in Notes.
+  const p = useProject.getState().project;
+  const pat = p.patterns[p.clips.find((c) => c.id === clipId)?.patternId ?? ""];
+  const chordView = !pat ? get().chordView : pat.chords?.length && !pat.notes.length ? "chords" : pat.notes.length && !pat.chords?.length ? "notes" : get().chordView;
+  set((s) => ({
+    clipId,
+    selectedNoteIds: [],
+    selectedChordIds: [],
+    insertTick: 0,
+    chordView,
+    card: chordView === "chords" ? "chord" : s.chordView === "chords" && s.card === "chord" ? null : s.card,
+  }));
+}
+
 export function openRoll(clipId: string) {
-  if (get().clipId !== clipId) {
-    if (useTransport.getState().auditionClipId) stopAudition();
-    // A loop that's only chords opens in the Chords view; one that's only notes, in Notes.
-    const p = useProject.getState().project;
-    const pat = p.patterns[p.clips.find((c) => c.id === clipId)?.patternId ?? ""];
-    const chordView = !pat ? get().chordView : pat.chords?.length && !pat.notes.length ? "chords" : pat.notes.length && !pat.chords?.length ? "notes" : get().chordView;
-    set((s) => ({
-      clipId,
-      selectedNoteIds: [],
-      selectedChordIds: [],
-      insertTick: 0,
-      chordView,
-      card: chordView === "chords" ? "chord" : s.chordView === "chords" && s.card === "chord" ? null : s.card,
-    }));
-  }
+  switchClip(clipId);
   selectClips([clipId]);
   useView.setState({ page: "loop" });
   setFocus("roll");
+}
+
+/**
+ * Desktop: while the editor is showing, selecting one clip in the sequence
+ * shows that clip's loop in it (keyboard focus stays in the sequence). On a
+ * phone the editor covers the sequence, so there's nothing to follow.
+ * Called from startApp(); returns a function that stops it.
+ */
+export function initEditorFollowsSelection(): () => void {
+  return useView.subscribe((s, prev) => {
+    if (s.selectedClipIds === prev.selectedClipIds || s.selectedClipIds.length !== 1) return;
+    const [id] = s.selectedClipIds;
+    if (isCompact() || !loopShown() || !useProject.getState().project.clips.some((c) => c.id === id)) return;
+    switchClip(id);
+  });
 }
 
 /** Forget the open loop (it was deleted, or another song was opened) and show the sequence. */

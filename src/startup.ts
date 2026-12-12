@@ -7,6 +7,7 @@ import { onMenu } from "./engine/api";
 import { installKeyboard } from "./keyboard";
 import { trackSafeArea } from "./safeArea";
 import { initDocument } from "./state/document";
+import { initEditorFollowsSelection } from "./state/roll";
 import { initMetronome } from "./state/metronome";
 import { initTransport } from "./state/transport";
 import { initTheme } from "./theme/applyTheme";
@@ -22,6 +23,7 @@ export function startApp(): () => void {
   initDocument();
   void initMetronome();
   const stopUpdates = initUpdates();
+  const stopFollowing = initEditorFollowsSelection();
 
   // Cut/copy/paste arrive as DOM clipboard events (from the Edit menu or ⌘-keys).
   const clipboard = (action: "copy" | "cut" | "paste") => (e: ClipboardEvent) => {
@@ -37,6 +39,7 @@ export function startApp(): () => void {
     for (const [type, handler] of Object.entries(handlers)) document.removeEventListener(type as "copy", handler);
     stopTheme();
     stopUpdates();
+    stopFollowing();
     stopMenu();
     stopKeyboard();
   };
