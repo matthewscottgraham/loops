@@ -1,6 +1,6 @@
 [package]
 name = "looper"
-version = "0.9.0"
+version = "1.0.0"
 description = "Loops: MIDI loop sketchpad"
 license = "GPL-3.0-or-later"
 edition = "2024"

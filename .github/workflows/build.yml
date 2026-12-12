@@ -1,5 +1,5 @@
 # Builds the desktop app for macOS and Windows. Runs by hand (Actions → Build
-# → Run workflow) and on a version tag (v0.9.0 and so on). Each run uploads
+# → Run workflow) and on a version tag (v1.0.0 and so on). Each run uploads
 # the installers as workflow artifacts; a tag also gets a draft GitHub
 # release with them attached, to check and publish by hand.
 #
