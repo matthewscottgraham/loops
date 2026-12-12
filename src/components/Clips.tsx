@@ -112,6 +112,7 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
                     keyChanges={project.keyChanges}
                     k={k}
                     color={t.color}
+                    drum={t.isDrum}
                     linked={(linkCounts.get(c.patternId) ?? 0) > 1}
                     dim={t.mute}
                     selected={selected.includes(c.id) && !c.ghost}

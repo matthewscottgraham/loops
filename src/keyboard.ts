@@ -6,7 +6,7 @@ import { toggleMetronome } from "./state/metronome";
 import { editor, isTyping, rollFocused, runCommand, type CommandId } from "./commands";
 import { toggleShortcuts } from "./components/Shortcuts";
 import { toggleLoop } from "./model/actions";
-import { selectedClips } from "./state/clipEdits";
+import { clipEdits, selectedClips } from "./state/clipEdits";
 import { useProject } from "./state/project";
 import { chordViewActive, closeCard, gridTicksNow, loopShown, showLoop, showSequence, noteEdits, openRoll, selectedNotes, selectNotes, useRoll } from "./state/roll";
 import { seek, stop, useTransport } from "./state/transport";
@@ -103,6 +103,16 @@ function onKey(e: KeyboardEvent) {
     case "KeyK":
       toggleMetronome();
       break;
+    case "KeyM":
+      if (!loopShown()) clipEdits.toggleMuteSelected();
+      break;
+    case "ArrowUp":
+    case "ArrowDown": {
+      // Transpose the selected clips: a semitone, or an octave with ⇧ (as notes move in the piano roll).
+      const by = (e.code === "ArrowUp" ? 1 : -1) * (e.shiftKey ? 12 : 1);
+      if (!loopShown() && clipEdits.transposeSelected(by)) e.preventDefault();
+      break;
+    }
     case "Backspace":
     case "Delete":
       if (editor().deleteSelected()) e.preventDefault();

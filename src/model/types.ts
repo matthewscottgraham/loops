@@ -69,7 +69,14 @@ export interface Clip {
   lengthTicks: number;
   /** Where inside the pattern playback starts. */
   offsetTicks: number;
+  /** Semitones this copy plays above (or below) its loop, ±MAX_TRANSPOSE; absent is 0. Ignored on drum tracks. */
+  transpose?: number;
+  /** A muted copy is left out of playback and export (an audition still plays it). */
+  muted?: boolean;
 }
+
+/** Furthest a clip can be transposed, in semitones either way. */
+export const MAX_TRANSPOSE = 24;
 
 export interface Track {
   id: Id;

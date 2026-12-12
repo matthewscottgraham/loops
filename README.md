@@ -1,6 +1,6 @@
 # Loops
 
-A macOS app for sketching MIDI loop ideas. See [DESIGN.md](DESIGN.md) for the full design and milestones.
+An app for sketching MIDI loop ideas, for macOS, iPhone and iPad. See [DESIGN.md](DESIGN.md) for the full design and milestones.
 
 ## Development
 
@@ -18,6 +18,14 @@ npm run tauri build
 ```
 
 The build isn't signed, so the first time you open it macOS will refuse; right-click the app and choose Open (or allow it under System Settings → Privacy & Security).
+
+iPhone and iPad (needs Xcode, and an iOS simulator runtime matching Xcode's SDK version exactly, or the Tauri CLI won't build). Simulator:
+
+```bash
+npx tauri ios build --debug --target aarch64-sim
+```
+
+then install `src-tauri/gen/apple/build/arm64-sim/Loops.app` in the simulator. For a device, build with `--target aarch64 --export-method debugging` (a signing team is set in Xcode) and install with `xcrun devicectl device install app`. The iOS build bundles `dist/` rather than loading the dev server, so rebuild after UI changes. Export goes to the share sheet, and projects save in the app's Loops folder (On My iPhone in Files).
 
 Tests:
 
@@ -61,6 +69,8 @@ Timeline editing:
 | Split | ⌘T at the playhead |
 | Duplicate (linked) | ⌘D |
 | Make unique | ⌘U |
+| Transpose a clip | ↑ / ↓ a semitone, ⇧↑ / ⇧↓ an octave, or the Transpose row at the top of the clip's menu. Only that copy plays higher or lower: the loop and its other linked copies stay as they are. A badge such as "+5" shows on the clip. Not on drum tracks |
+| Mute a clip | M, or Mute clip in the clip's menu. A muted clip (hatched, its name struck through) is left out of playback and export; its linked copies still play |
 | Copy / cut / paste | ⌘C / ⌘X / ⌘V (pastes at the playhead on the selected track), or right-click → Paste here |
 | Delete | ⌫ |
 | Sections | Double-click the Sections lane to mark one (Intro, Verse…). Click a section for: loop it, select its clips, rename, duplicate (inserts a linked copy of its bars and moves the rest of the song later), remove the marker, or delete it with its bars |

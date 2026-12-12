@@ -379,6 +379,13 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .clip.dim { opacity: 0.4; }
 .clip-label { display: flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 500; padding: 1px 5px; height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f4f4f5; }
 .clip-label .link { opacity: 0.8; }
+.clip-name { overflow: hidden; text-overflow: ellipsis; }
+/* Transpose ("+5") and Muted tags in a clip's label (clips/ClipView.tsx). */
+.clip-badge { flex-shrink: 0; font-size: 11px; font-weight: 600; padding: 0 4px; border-radius: 3px; background: rgba(0, 0, 0, 0.45); color: #f4f4f5; font-variant-numeric: tabular-nums; }
+/* A muted clip: faded and hatched, its name struck through, so it reads differently from a muted track (just faded). */
+.clip.muted { opacity: 0.55; background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.07) 0 4px, transparent 4px 9px) !important; }
+.clip.muted .clip-name { text-decoration: line-through; }
+.clip.muted svg.notes { opacity: 0.5; }
 .clip svg.notes { position: absolute; top: 16px; left: 0; width: 100%; height: calc(100% - 18px); }
 .repeat-line { stroke: rgba(255, 255, 255, 0.25); stroke-width: 1; stroke-dasharray: 3 3; }
 
@@ -436,6 +443,13 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .menu-item.danger { color: #f0857f; }
 .menu-item.danger:hover:not(:disabled) { background: var(--danger); color: #fff; }
 .menu-item.danger:hover:not(:disabled) .shortcut { color: #fff; }
+/* The clip menu's Transpose row (clips/ClipMenu.tsx). */
+.clip-transpose { display: flex; align-items: center; gap: 4px; padding: 6px 8px 4px; }
+.clip-transpose-label { font-size: 12px; color: var(--muted); margin-right: auto; padding-right: 6px; }
+.clip-transpose button { height: 26px; min-width: 30px; padding: 0 5px; font-variant-numeric: tabular-nums; }
+.clip-transpose-value { min-width: 42px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.clip-transpose button.clip-transpose-reset { margin-left: 4px; }
+@media (pointer: coarse) { .clip-transpose button { height: 36px; min-width: 38px; } }
 .menu-separator { height: 1px; background: var(--line); margin: 4px 6px; }
 .swatches { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 10px 4px; border-top: 1px solid var(--line); margin-top: 4px; max-width: 200px; }
 .swatch { width: 15px; height: 15px; padding: 0; border-radius: 50%; border: none; }

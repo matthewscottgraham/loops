@@ -48,10 +48,10 @@ export function otherTrackNotes(project: Project, clipId: string, spanTicks: num
   for (const t of project.tracks) {
     if (t.id === self.id || t.mute || t.isDrum !== self.isDrum) continue;
     for (const c of project.clips) {
-      if (c.trackId !== t.id || c.startTick >= passStart + spanTicks || c.startTick + c.lengthTicks <= passStart) continue;
+      if (c.trackId !== t.id || c.muted || c.startTick >= passStart + spanTicks || c.startTick + c.lengthTicks <= passStart) continue;
       const pat = project.patterns[c.patternId];
       if (!pat) continue;
-      for (const n of clipNotes(c, pat, project)) {
+      for (const n of clipNotes(c, pat, project, t.isDrum)) {
         const rel = n.tick - passStart;
         if (rel + n.duration <= 0 || rel >= spanTicks) continue;
         out.push({ startTick: rel, durationTicks: n.duration, pitch: n.pitch, color: t.color });

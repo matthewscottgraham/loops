@@ -10,6 +10,8 @@ import {
   pasteClipboard,
   renamePattern,
   splitClips,
+  toggleClipsMuted,
+  transposeClips,
   type ClipboardData,
 } from "../model/clips";
 import { snapTick } from "../model/time";
@@ -80,6 +82,25 @@ export const clipEdits = {
   makeUniqueSelected() {
     const ids = selectedClips();
     if (ids.length) edit("Make unique", (d) => makeUnique(d, ids));
+  },
+
+  /** Move the selected clips by `semitones`; `null` resets them. Repeats merge into one undo step. */
+  transposeSelected(semitones: number | null) {
+    const ids = selectedClips();
+    if (!ids.length) return false;
+    const p = project();
+    const pitched = p.clips.some((c) => ids.includes(c.id) && !p.tracks.find((t) => t.id === c.trackId)?.isDrum);
+    if (!pitched) return false;
+    edit(semitones === null ? "Reset transpose" : "Transpose", (d) => void transposeClips(d, ids, semitones), { coalesceKey: `transpose:${ids.join(",")}` });
+    return true;
+  },
+
+  toggleMuteSelected() {
+    const ids = selectedClips();
+    if (!ids.length) return false;
+    const muting = project().clips.some((c) => ids.includes(c.id) && !c.muted);
+    edit(muting ? (ids.length > 1 ? "Mute clips" : "Mute clip") : ids.length > 1 ? "Unmute clips" : "Unmute clip", (d) => toggleClipsMuted(d, ids));
+    return true;
   },
 
   rename(patternId: string, name: string) {

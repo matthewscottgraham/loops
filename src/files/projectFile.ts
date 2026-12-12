@@ -4,9 +4,10 @@
 import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
-import { PPQ, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
+import { MAX_TRANSPOSE, PPQ, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
 
-export const FILE_FORMAT = 1;
+/** 2: clips can be transposed and muted (an older Loops would play them wrong, so it refuses the file). */
+export const FILE_FORMAT = 2;
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
@@ -119,14 +120,20 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const clips: Clip[] = arr(p.clips)
     .filter(isObj)
     .filter((c) => typeof c.id === "string" && trackIds.has(c.trackId as string) && typeof c.patternId === "string" && Object.prototype.hasOwnProperty.call(patterns, c.patternId))
-    .map((c) => ({
-      id: c.id as string,
-      trackId: c.trackId as string,
-      patternId: c.patternId as string,
-      startTick: Math.round(num(c.startTick, 0, 0)),
-      lengthTicks: Math.round(num(c.lengthTicks, ppq * 4, 1)),
-      offsetTicks: Math.round(num(c.offsetTicks, 0, 0)),
-    }));
+    .map((c) => {
+      const clip: Clip = {
+        id: c.id as string,
+        trackId: c.trackId as string,
+        patternId: c.patternId as string,
+        startTick: Math.round(num(c.startTick, 0, 0)),
+        lengthTicks: Math.round(num(c.lengthTicks, ppq * 4, 1)),
+        offsetTicks: Math.round(num(c.offsetTicks, 0, 0)),
+      };
+      const transpose = Math.round(num(c.transpose, 0, -MAX_TRANSPOSE, MAX_TRANSPOSE));
+      if (transpose) clip.transpose = transpose;
+      if (bool(c.muted)) clip.muted = true;
+      return clip;
+    });
 
   const tempoMap = arr(p.tempoMap)
     .filter(isObj)

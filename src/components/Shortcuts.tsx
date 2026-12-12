@@ -23,6 +23,8 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["⌘T", "Split at the playhead"],
       ["⌘D", "Duplicate (linked)"],
       ["⌘U", "Make unique"],
+      ["↑ ↓ · ⇧↑ ⇧↓", "Transpose clips a semitone · an octave"],
+      ["M", "Mute / unmute clips"],
       ["⌘E", "Extract loop from the loop region"],
       ["E or double-click", "Open the clip in the Loop view (E again: back to the sequence)"],
       ["⌘C ⌘X ⌘V", "Copy, cut, paste at the playhead"],

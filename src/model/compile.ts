@@ -24,9 +24,14 @@ export function assignChannels(tracks: Track[]): Map<string, number> {
   return out;
 }
 
-/** Notes a clip plays, in absolute song ticks (the chord part in the key where each pass plays). */
-export function clipNotes(clip: Clip, pattern: Pattern, keys: SongKeys): PlaybackNote[] {
+/**
+ * Notes a clip plays, in absolute song ticks (the chord part in the key where
+ * each pass plays), moved by the clip's transpose unless it's on a drum track.
+ * Muted clips still have notes: callers that play the song skip them.
+ */
+export function clipNotes(clip: Clip, pattern: Pattern, keys: SongKeys, isDrum = false): PlaybackNote[] {
   const out: PlaybackNote[] = [];
+  const shift = isDrum ? 0 : (clip.transpose ?? 0);
   const L = pattern.lengthTicks;
   if (L <= 0 || clip.lengthTicks <= 0) return out;
   const clipEnd = clip.startTick + clip.lengthTicks;
@@ -37,8 +42,9 @@ export function clipNotes(clip: Clip, pattern: Pattern, keys: SongKeys): Playbac
       const tick = repStart + n.startTick;
       if (tick < clip.startTick || tick >= clipEnd) continue;
       const duration = Math.min(n.durationTicks, clipEnd - tick);
-      if (duration <= 0) continue;
-      out.push({ tick, duration, pitch: n.pitch, velocity: n.velocity });
+      const pitch = n.pitch + shift;
+      if (duration <= 0 || pitch < 0 || pitch > 127) continue;
+      out.push({ tick, duration, pitch, velocity: n.velocity });
     }
   }
   return out;
@@ -61,8 +67,8 @@ export function compileProject(project: Project): PlaybackModel {
   const channels = assignChannels(project.tracks);
   const tracks: PlaybackTrack[] = project.tracks.map((t) => {
     const notes = project.clips
-      .filter((c) => c.trackId === t.id && project.patterns[c.patternId])
-      .flatMap((c) => clipNotes(c, project.patterns[c.patternId], project));
+      .filter((c) => c.trackId === t.id && !c.muted && project.patterns[c.patternId])
+      .flatMap((c) => clipNotes(c, project.patterns[c.patternId], project, t.isDrum));
     return {
       channel: channels.get(t.id)!,
       program: t.program,
@@ -128,7 +134,7 @@ export function compileAudition(project: Project, clipId: string): PlaybackModel
   if (!clip || !pattern || !track || pattern.lengthTicks <= 0) return null;
   const L = pattern.lengthTicks;
   // One pass from the clip's start (in the key there), moved to 0.
-  const notes = clipNotes({ ...clip, lengthTicks: L, offsetTicks: 0 }, pattern, project).map((n) => ({ ...n, tick: n.tick - clip.startTick }));
+  const notes = clipNotes({ ...clip, lengthTicks: L, offsetTicks: 0 }, pattern, project, track.isDrum).map((n) => ({ ...n, tick: n.tick - clip.startTick }));
   return {
     ppq: project.ppq,
     tempoMap: [{ tick: 0, bpm: bpmAt(project.tempoMap, clip.startTick) }],

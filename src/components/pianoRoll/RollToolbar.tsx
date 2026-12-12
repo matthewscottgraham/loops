@@ -4,6 +4,7 @@
 
 import { useState } from "react";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
+import { formatTranspose } from "../../model/clips";
 import { clipEdits } from "../../state/clipEdits";
 import { noteEdits, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
 import { LinkIcon } from "../Icons";
@@ -62,6 +63,17 @@ export function RollToolbar({ target }: { target: RollTarget }) {
           <button onClick={noteEdits.makeUnique} title="Give this clip its own copy of the loop (⌘U)">
             Make unique
           </button>
+        </span>
+      )}
+      {!track.isDrum && (clip.transpose ?? 0) !== 0 && (
+        <span className="roll-group linked-note" title="The notes here are the loop's own; this clip plays them transposed (audition does too). Change it from the clip's menu in the sequence.">
+          Plays {formatTranspose(clip.transpose!)}
+          <span className="linked-word"> in this clip</span>
+        </span>
+      )}
+      {clip.muted && (
+        <span className="roll-group linked-note" title="This clip is muted in the song; audition still plays it">
+          Muted<span className="linked-word"> in the song</span>
         </span>
       )}
 

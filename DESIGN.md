@@ -2,13 +2,13 @@
 
 (Originally called 17t Looper. Projects are now `.loops` files; older `.17t` files still open.)
 
-A macOS desktop app for sketching music ideas: build looping MIDI patterns, arrange them on a timeline, play them back with a General MIDI SoundFont, and move material in and out via MIDI and TuxGuitar files.
+An app for sketching music ideas: build looping MIDI patterns, arrange them on a timeline, play them back with a General MIDI SoundFont, and move material in and out via MIDI and TuxGuitar files. It runs on macOS, iPhone and iPad.
 
 ## 1. Decisions (from the interview)
 
 | Area | Decision |
 |---|---|
-| Platform | macOS only, desktop app |
+| Platform | macOS desktop app at first; iPhone and iPad came after v1 (§9) |
 | Shell | Tauri (Rust backend + webview UI) |
 | Frontend | React + TypeScript; timeline and piano roll drawn on canvas |
 | Audio engine | Rust: sequencer + SoundFont synth (`rustysynth`), output via `cpal` |
@@ -113,7 +113,7 @@ Clip    { id, trackId, patternId, startTick: number,
 **TuxGuitar `.tg` import:** parse the binary format, then walk measures → beats → voices → notes. A note's pitch is the string's tuning plus the fret. Tied notes merge into the previous note. Measure headers supply tempo and time-signature changes. Each TG track becomes a project track with its program, and the percussion flag maps to `isDrum`. Effects are ignored.
 > Sample files are in `sampleTGs/` (from 2008–09), in the legacy binary formats `TuxGuitar File Format - 0.9`, `1.0` and `1.1`. The parser reads all three, using TuxGuitar's own readers as the spec (`TuxGuitar-compat/.../io/tg/v09`, `v10`, `v11` `TGSongReaderImpl.java`). 0.9 stores notes as a flat list of components; 1.1 adds a second voice per beat and moves solo/mute into the track header. Newer `.tg` versions (1.2 on) can be added the same way.
 
-**Project file (`.loops`, formerly `.17t`):** the `Project` JSON above, versioned so later versions can migrate older files.
+**Project file (`.loops`, formerly `.17t`):** the `Project` JSON above, versioned so later versions can migrate older files. Format 2 added a clip's `transpose` and `muted`; an older Loops refuses format 2 files rather than play them wrong.
 
 ## 6. Tech stack
 
@@ -136,10 +136,11 @@ Clip    { id, trackId, patternId, startTick: number,
 
 ## 8. Out of scope for v1
 
-MIDI keyboard input/recording (not planned: Loops is mouse-first), external MIDI out, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux.
+MIDI keyboard input/recording (not planned: Loops is mouse-first), external MIDI out, Guitar Pro files, rendering guitar effects, audio tracks, plugins, Windows/Linux. (iOS was out of scope for v1 and came later.)
 
 ## 9. After v1
 
+- **iPhone and iPad:** the same app built for iOS with Tauri. A compact layout for short or narrow screens (one-row transport, narrower headers), bigger touch targets, a command bar with the File menu and edit tools in place of the menu bar, and tap for menus where the Mac right-clicks. Projects save in the app's Loops folder (On My iPhone → Loops); exports go to the share sheet. Questions and notices are asked in the page, as a native alert makes the web view miss the next taps. Safe-area insets come from the app (`safeArea.ts`), as the iOS window reports portrait insets in landscape.
 - **Effects:** per-track reverb and chorus sends (CC91/93), live like the other mixer values. Drum tracks share channel 10, so the highest send wins. Projects from before default to the synth's own reverb (40/127).
 - **Export:** one pass of a loop, or the loop region, as MIDI (tempo and meter maps sliced to start at 0).
 - **Open Recent and crash recovery:** the recent list lives in the settings file and rebuilds the File menu. While the project has unsaved changes the UI writes a copy (throttled to every 2 s) to the app's data folder; it's removed when the changes are saved or discarded, so one found at launch means a crash.
@@ -149,6 +150,7 @@ MIDI keyboard input/recording (not planned: Loops is mouse-first), external MIDI
 - **Piano roll:** other tracks' notes drawn faintly; drum loops open in a step grid by default.
 - **Audio export:** the song, the loop region or one loop as a 16-bit 44.1 kHz WAV. Rust renders it off the audio thread with a synth of its own built from the loaded SoundFont, so playback carries on; progress comes back on a channel and it can be cancelled. The song and region get the reverb tail (until silent, at most 5 s); a loop is the second of two passes, so it joins up when repeated. Every export is normalized so its peak is at −1 dBFS (quiet mixes come up, loud ones down; silence is left alone), so files play at a full level in other apps even though the app itself plays quieter. Capped at 15 minutes (the render is held in memory). On iPhone/iPad the file goes to the share sheet from a Share button, as the sheet only opens from a fresh tap. MIDI and audio export share `exportModel` so they pick the same notes.
 - **Metronome and count-in:** the engine clicks on each beat of the time-signature map (an accent on beat 1), so it follows meter changes, seeks and loop wraps. The UI sends the meter map with the playback model (an audition gets the meter where its clip starts). The click is a short synthesized sine mixed in after master volume and the level meter, so it isn't in the song, the meter or exports. A count-in of 1–2 bars in the meter at the cursor plays before the song starts, even with the metronome off; transport reports the beats left so the UI shows "Count-in N" and holds the playhead until the song starts. On/off, volume and count-in are app settings (the settings file), not part of the project. K toggles it.
+- **Clip transpose and mute:** each clip can play its loop up to two octaves higher or lower, or be muted, without breaking the link. Transpose is applied in `clipNotes` after the key, so playback, both exports, clip thumbnails, the other-track notes in the piano roll and Extract loop (which bakes it into the new loop) all follow; drum tracks ignore it. Muted clips are skipped when the song is compiled; an audition still plays them. The piano roll shows the loop's own notes, with a "Plays +5 in this clip" note. Saving bumped the file format to 2.
 
 ## 10. To do
 

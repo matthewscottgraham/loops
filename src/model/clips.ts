@@ -4,7 +4,7 @@
 // land on is trimmed, split or removed ("overwrite", as in most DAWs).
 
 import { clipNotes } from "./compile";
-import { newId, type Clip, type Pattern, type Project } from "./types";
+import { MAX_TRANSPOSE, newId, type Clip, type Pattern, type Project } from "./types";
 
 const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
 
@@ -13,6 +13,39 @@ const mod = (a: number, n: number) => (n > 0 ? ((a % n) + n) % n : 0);
 function normaliseOffset(p: Project, c: Clip) {
   const pat = p.patterns[c.patternId];
   if (pat) c.offsetTicks = mod(c.offsetTicks, pat.lengthTicks);
+}
+
+const isDrumClip = (p: Project, c: Clip) => p.tracks.find((t) => t.id === c.trackId)?.isDrum ?? false;
+
+/**
+ * Move each clip (not on a drum track) by `semitones` from where it is,
+ * within ±MAX_TRANSPOSE; `null` puts them back to 0. Returns true if any changed.
+ */
+export function transposeClips(p: Project, ids: string[], semitones: number | null): boolean {
+  let changed = false;
+  for (const c of p.clips) {
+    if (!ids.includes(c.id) || isDrumClip(p, c)) continue;
+    const now = c.transpose ?? 0;
+    const next = semitones === null ? 0 : Math.max(-MAX_TRANSPOSE, Math.min(MAX_TRANSPOSE, now + Math.round(semitones)));
+    if (next === now) continue;
+    if (next) c.transpose = next;
+    else delete c.transpose;
+    changed = true;
+  }
+  return changed;
+}
+
+/** "+5", "−12" (a real minus sign), or "0". */
+export const formatTranspose = (semitones: number) => (semitones > 0 ? `+${semitones}` : semitones < 0 ? `−${-semitones}` : "0");
+
+/** Mute the clips if any of them plays; otherwise unmute them all. */
+export function toggleClipsMuted(p: Project, ids: string[]) {
+  const sel = p.clips.filter((c) => ids.includes(c.id));
+  const mute = sel.some((c) => !c.muted);
+  for (const c of sel) {
+    if (mute) c.muted = true;
+    else delete c.muted;
+  }
 }
 
 /** Remove patterns that no clip uses. */
@@ -248,7 +281,7 @@ export function extractLoop(p: Project, ids: string[], startTick: number, endTic
     const b = Math.min(endTick, clipEnd(c));
     const src = p.patterns[c.patternId];
     if (b <= a || !src) return;
-    const notes = clipNotes(c, src, p)
+    const notes = clipNotes(c, src, p, isDrumClip(p, c))
       .filter((n) => n.tick >= a && n.tick < b)
       .map((n) => ({ id: newId("n"), pitch: n.pitch, velocity: n.velocity, startTick: n.tick - a, durationTicks: Math.min(n.duration, b - n.tick) }));
     const patternId = newId("pat");
@@ -256,7 +289,8 @@ export function extractLoop(p: Project, ids: string[], startTick: number, endTic
     const id = createClip(p, c.trackId, a, b - a, { clip: newIds?.[i], pattern: patternId });
     const pat = p.patterns[patternId];
     pat.name = names(src);
-    pat.notes = notes;
+    pat.notes = notes; // already transposed, so the new clip plays at 0
+    if (c.muted) p.clips.find((x) => x.id === id)!.muted = true;
     created.push(id);
   });
   return created;
