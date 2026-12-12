@@ -6,7 +6,10 @@
 // each chord's bar, so a key change there changes them.
 //
 // Navigation matches the other editors: a finger scrolls, a tap selects a
-// chord (or sets a hit) and a selected chord drags.
+// chord (or sets a hit) and a selected chord drags. On empty chord lane a tap
+// opens a menu there (Add chord), a double-tap adds the chord, and a mouse
+// drag (or a finger held still a moment, then dragged) selects the chords it
+// crosses.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { chordName, degreeLabel, resolveDegree } from "../model/chords";
@@ -21,7 +24,9 @@ import { chordEdits, partFields, playheadInPattern, selectChords, setChord, setR
 import { useTransport } from "../state/transport";
 import { coarsePointer } from "../compact";
 import { dropTargets } from "../dragOut";
-import { holdTouchScroll, registerPinch } from "../touch";
+import { claimPress, DOUBLE_TAP_MS, holdTouchScroll, HOLD_MS, registerPinch } from "../touch";
+import { Menu, Popover } from "./Popover";
+import { ZoomControls } from "./ZoomControls";
 import { zoomRollX } from "../state/roll";
 
 const LABEL_W = 64;
@@ -53,6 +58,11 @@ export function ChordView({ target }: { target: RollTarget }) {
   const [width, setWidth] = useState(0);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [dropPreview, setDropPreview] = useState<ChordPart | null>(null);
+  /** A selection box across the chord lane, in ticks. */
+  const [box, setBox] = useState<{ from: number; to: number } | null>(null);
+  const [tapMenu, setTapMenu] = useState<{ at: { x: number; y: number }; tick: number } | null>(null);
+  /** A tap's menu, waiting to see whether it's the first of a double tap (which adds a chord instead). */
+  const pendingTap = useRef<number | undefined>(undefined);
   const playTick = usePlayhead(target);
 
   const meter = tickToPosition(ppq, project.meterMap, clip.startTick).meter;
@@ -82,6 +92,10 @@ export function ChordView({ target }: { target: RollTarget }) {
     setWidth(el.clientWidth);
     return () => ro.disconnect();
   }, []);
+  const fit = () => {
+    setRollZoom((width - LABEL_W - 24) / Math.max(L / ppq, 1));
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  };
   const fitted = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (!width || fitted.current === clip.id) return;
@@ -142,12 +156,69 @@ export function ChordView({ target }: { target: RollTarget }) {
     chordEdits.add(part, tick, len, `Add ${degreeLabel(keyAt(keys, clip.startTick + tick), part)}`);
   };
 
+  /** Select the chords that overlap the ticks between `a` and `b`. */
+  const boxTo = (a: number, b: number) => {
+    const from = Math.min(a, b);
+    const to = Math.max(a, b);
+    setBox({ from, to });
+    selectChords((pattern.chords ?? []).filter((c) => c.startTick < to && c.startTick + c.lengthTicks > from).map((c) => c.id));
+  };
+
+  /**
+   * Empty chord lane. Mouse: a click moves the marker, a drag draws a box.
+   * Finger: a swipe scrolls (the system takes it), a tap moves the marker and
+   * opens the menu, and a finger held still a moment then draws a box.
+   */
+  const emptyLaneGesture = (e: React.PointerEvent, tick: number) => {
+    const lane = e.currentTarget as HTMLElement;
+    const touch = e.pointerType === "touch";
+    const { clientX: x0, clientY: y0, pointerId } = e;
+    const t0 = tickAt(x0);
+    useRoll.setState({ insertTick: tick });
+    selectChords([]);
+    let boxing = false;
+    const startBox = () => {
+      boxing = true;
+      lane.setPointerCapture(pointerId);
+      boxTo(t0, t0);
+    };
+    const hold = touch
+      ? window.setTimeout(() => {
+          // The press is ours now: no long-press menu, and the lane stops scrolling.
+          claimPress();
+          holdTouchScroll(true);
+          startBox();
+        }, HOLD_MS)
+      : undefined;
+    const move = (ev: PointerEvent) => {
+      if (!boxing && !touch && Math.abs(ev.clientX - x0) >= DRAG_PX) startBox();
+      if (boxing) boxTo(t0, tickAt(ev.clientX));
+    };
+    const up = (ev: PointerEvent) => {
+      lane.removeEventListener("pointermove", move);
+      lane.removeEventListener("pointerup", up);
+      lane.removeEventListener("pointercancel", up);
+      window.clearTimeout(hold);
+      if (boxing) {
+        if (touch) holdTouchScroll(false);
+        setBox(null);
+        return;
+      }
+      // A finger's tap (not a scroll the system took): the menu, once it can't be a double tap.
+      if (touch && ev.type === "pointerup") pendingTap.current = window.setTimeout(() => setTapMenu({ at: { x: x0, y: y0 }, tick }), DOUBLE_TAP_MS);
+    };
+    lane.addEventListener("pointermove", move);
+    lane.addEventListener("pointerup", up);
+    lane.addEventListener("pointercancel", up);
+  };
+
   // ── Chord lane ──
   const lastDown = useRef({ t: 0, x: 0 });
   const onChordLaneDown = (e: React.PointerEvent) => {
+    window.clearTimeout(pendingTap.current);
     if (e.button !== 0) return;
     const now = performance.now();
-    const double = now - lastDown.current.t < 350 && Math.abs(e.clientX - lastDown.current.x) < 20;
+    const double = now - lastDown.current.t < DOUBLE_TAP_MS && Math.abs(e.clientX - lastDown.current.x) < 20;
     lastDown.current = { t: double ? 0 : now, x: e.clientX };
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-chord-id]");
     const c = el && pattern.chords?.find((x) => x.id === el.dataset.chordId);
@@ -155,17 +226,8 @@ export function ChordView({ target }: { target: RollTarget }) {
 
     if (!c) {
       const tick = floorTick(e.clientX);
-      const empty = () => {
-        useRoll.setState({ insertTick: tick });
-        selectChords([]);
-      };
-      if (double) {
-        addHere(tick);
-        return;
-      }
-      if (touchPan) return onTap(e, empty);
-      empty();
-      return;
+      if (double) return addHere(tick);
+      return emptyLaneGesture(e, tick);
     }
 
     const isSel = selected.includes(c.id);
@@ -284,8 +346,9 @@ export function ChordView({ target }: { target: RollTarget }) {
             <div className="cv-label">Chords</div>
             <div className="cv-lane" onPointerDown={onChordLaneDown} onContextMenu={(e) => e.preventDefault()}>
               {emptyHint && (
-                <span className="cv-hint">{coarsePointer ? "Double-tap to add the chord from the Chord tool, or drag one in" : "Double-click to add the chord from the Chord tool, or drag one in"}</span>
+                <span className="cv-hint">{coarsePointer ? "Tap to add the chord from the Chord tool, or drag one in" : "Double-click to add the chord from the Chord tool, or drag one in"}</span>
               )}
+              {box && <div className="cv-box" style={{ left: box.from * k, width: Math.max(1, (box.to - box.from) * k) }} />}
               {parts.map((c) => (
                 <div
                   key={c.id}
@@ -328,6 +391,16 @@ export function ChordView({ target }: { target: RollTarget }) {
 
         </div>
       </div>
+
+      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoomRollX(1 / 1.25)} onZoomIn={() => zoomRollX(1.25)} onFit={fit} />
+      {tapMenu && (
+        <Popover at={tapMenu.at} onClose={() => setTapMenu(null)}>
+          <Menu
+            onClose={() => setTapMenu(null)}
+            items={[{ label: `Add ${degreeLabel(keyAt(keys, clip.startTick + tapMenu.tick), partFields(chordSettings))} here`, onSelect: () => addHere(tapMenu.tick) }]}
+          />
+        </Popover>
+      )}
 
       <div className="cv-footer">
         <span className="segmented" role="group" aria-label="How the chords are played">

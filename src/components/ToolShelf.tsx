@@ -1,4 +1,4 @@
-// The piano roll's tool shelf (left edge) and the Chord card it opens.
+// The piano roll's tool shelf (right edge) and the Chord card it opens.
 // There are no tool modes (useRollGestures.ts): the shelf holds Chord, which
 // opens a card docked beside it (the grid narrows) until closed. The Chords
 // view keeps the card open (narrower, no close button) and needs no shelf;

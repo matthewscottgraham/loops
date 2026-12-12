@@ -6,18 +6,21 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { chordPartNotes, loopKeyAt } from "../../model/chordParts";
 import { assignChannels } from "../../model/compile";
 import { keyAt } from "../../model/keys";
-import { floorToGrid, rollGridTicks } from "../../model/notes";
+import { addNote, floorToGrid, rollGridTicks } from "../../model/notes";
+import { newId } from "../../model/types";
+import { useProject } from "../../state/project";
+import { Menu, Popover } from "../Popover";
 import type { Key } from "../../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { CaretIcon } from "../Icons";
-import { playheadInPattern, setRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
+import { noteEdits, playheadInPattern, selectNotes, setRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
 import { useTransport } from "../../state/transport";
 import { useCompact } from "../../compact";
 import { dropTargets } from "../../dragOut";
 import { registerPinch } from "../../touch";
 import { ZoomControls } from "../ZoomControls";
 import { drawGrid, drawKeys, drawRuler, drawVelocity } from "./draw";
-import { displayNotes, otherTrackNotes, selectionWithDrag } from "./geometry";
+import { displayNotes, minLength, otherTrackNotes, selectionWithDrag } from "./geometry";
 import { RULER_H, VEL_BAR_H, VEL_BAR_H_COMPACT, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
 import { useNotePreview } from "./useNotePreview";
 import { useRollGestures } from "./useRollGestures";
@@ -225,7 +228,22 @@ export function RollEditor({ target }: { target: RollTarget }) {
     requestDraw,
     previewOn,
     previewOff,
+    onEmptyTap: (at, spot) => setTapMenu({ at, ...spot }),
   });
+
+  // ── The tap menu on empty space (touch), as in the arrangement's lanes ──
+  const [tapMenu, setTapMenu] = useState<{ at: { x: number; y: number }; tick: number; pitch: number } | null>(null);
+  const addNoteAt = (tick: number, pitch: number) => {
+    const r = useRoll.getState();
+    const note = { id: newId("note"), pitch, startTick: tick, durationTicks: Math.max(minLength(geo), r.noteLength), velocity: r.velocity };
+    useProject.getState().edit("Add note", (d) => void addNote(d, pattern.id, note, note.id));
+    selectNotes([note.id]);
+    previewOn(pitch, note.velocity);
+    window.setTimeout(() => {
+      previewOff();
+      requestDraw(); // the keyboard stops highlighting it
+    }, 250);
+  };
 
   const px = (n: number) => `${n}px`;
   return (
@@ -251,6 +269,24 @@ export function RollEditor({ target }: { target: RollTarget }) {
         <CaretIcon />
         Velocity
       </button>
+      {tapMenu && (
+        <Popover at={tapMenu.at} onClose={() => setTapMenu(null)}>
+          <Menu
+            onClose={() => setTapMenu(null)}
+            items={[
+              { label: "Add note here", onSelect: () => addNoteAt(tapMenu.tick, tapMenu.pitch) },
+              {
+                label: "Paste here",
+                disabled: !noteEdits.hasClipboard(),
+                onSelect: () => {
+                  useRoll.setState({ insertTick: tapMenu.tick });
+                  noteEdits.paste();
+                },
+              },
+            ]}
+          />
+        </Popover>
+      )}
       {velOpen && <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />}
     </div>
   );

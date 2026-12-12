@@ -6,7 +6,7 @@ import { headerWidth, isCompact, useCompact } from "../compact";
 import { MenuIcon } from "./Icons";
 import { clipEdits, selectedClips } from "../state/clipEdits";
 import { fileCommands } from "../state/document";
-import { chordEdits, noteEdits, openRoll, useRoll } from "../state/roll";
+import { chordEdits, noteEdits, openRoll, rollTarget, useRoll } from "../state/roll";
 import { useView } from "../state/view";
 import { useProject } from "../state/project";
 import { Menu, Popover } from "./Popover";
@@ -84,12 +84,15 @@ interface Action {
 /** Edit actions for the current selection: notes when the piano roll has focus, otherwise clips. */
 export function SelectionBar() {
   const focus = useView((s) => s.focus);
-  const clipIds = useView((s) => s.selectedClipIds);
   const rollClip = useRoll((s) => s.clipId);
-  const noteIds = useRoll((s) => s.selectedNoteIds);
-  const chordIds = useRoll((s) => s.selectedChordIds);
   const chordView = useRoll((s) => s.chordView);
-  const clips = useProject((s) => s.project.clips);
+  const project = useProject((s) => s.project);
+  const clips = project.clips;
+  // Only what still exists: an undo can take selected things away.
+  const pattern = rollTarget(project, rollClip)?.pattern;
+  const clipIds = useView((s) => s.selectedClipIds).filter((id) => clips.some((c) => c.id === id));
+  const noteIds = useRoll((s) => s.selectedNoteIds).filter((id) => pattern?.notes.some((n) => n.id === id));
+  const chordIds = useRoll((s) => s.selectedChordIds).filter((id) => pattern?.chords?.some((c) => c.id === id));
   // Copying changes no selection, but Paste should appear straight after it.
   const [, bump] = useState(0);
   const after = (f: () => unknown) => () => {

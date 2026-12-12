@@ -2,7 +2,7 @@ import { toggleLoopsPanel, useView } from "../../state/view";
 import { ListIcon } from "../Icons";
 import { ShelfButton } from "../ToolShelf";
 
-/** The arrangement's shelf, down its left edge like the piano roll's: the Loops panel. Dragging needs no tool (useLaneGestures.ts). */
+/** The arrangement's shelf, down its right edge like the piano roll's: the Loops panel. Dragging needs no tool (useLaneGestures.ts). */
 export function ArrangeShelf() {
   const loopsPanel = useView((s) => s.loopsPanel);
   return (

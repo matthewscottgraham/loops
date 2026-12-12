@@ -45,8 +45,6 @@ export function PianoRoll() {
       {!compact && <ResizeHandle />}
       <RollToolbar target={target} />
       <div className="roll-main">
-        <ToolShelf isDrum={target.track.isDrum} />
-        <ToolCard target={target} />
         {target.track.isDrum && drumView === "steps" ? (
           <StepGrid target={target} />
         ) : !target.track.isDrum && chordView === "chords" ? (
@@ -54,6 +52,9 @@ export function PianoRoll() {
         ) : (
           <RollEditor target={target} />
         )}
+        {/* Tools dock on the right, as in the arrangement (Timeline.tsx). */}
+        <ToolCard target={target} />
+        <ToolShelf isDrum={target.track.isDrum} />
       </div>
     </div>
   );

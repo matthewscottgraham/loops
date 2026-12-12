@@ -56,7 +56,6 @@ export function Timeline() {
 
   return (
     <div className="timeline-area">
-    <ArrangeShelf />
     <div className="timeline-wrap">
     <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
       <div className="timeline-content" style={{ width: headerW + width }}>
@@ -104,6 +103,8 @@ export function Timeline() {
     <ZoomControls className="floating" fits="the song" onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
     </div>
     {loopsPanel && <LoopsPanel />}
+    {/* The shelf docks on the right, as in the loop editor (PianoRoll.tsx). */}
+    <ArrangeShelf />
     </div>
   );
 }

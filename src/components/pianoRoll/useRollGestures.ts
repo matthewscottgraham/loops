@@ -2,10 +2,11 @@
 // draw, erase, marquee, pan), the keyboard, the ruler and the velocity lane.
 // Each gesture previews through `dragRef` and edits the project on release.
 //
-// There are no tool modes; the pointer decides. On empty space a mouse drag
-// draws a selection box (the wheel scrolls), a finger drag scrolls, and a
-// finger held still for a moment then drags a box. A double-click or
-// double-tap adds a note, and dragging on stretches it.
+// There are no tool modes; the pointer decides, as in the arrangement. On
+// empty space a mouse drag draws a selection box (the wheel scrolls), a finger
+// drag scrolls, a finger held still for a moment then drags a box, and a tap
+// opens a menu there (Add note, Paste). A double-click or double-tap adds a
+// note, and dragging on stretches it.
 
 import { useRef, type RefObject } from "react";
 import { deleteNotes, floorToGrid, moveNotes, resizeNotes, setVelocities, addNote, snapToGrid } from "../../model/notes";
@@ -27,10 +28,14 @@ export interface GestureContext {
   requestDraw: () => void;
   previewOn: (pitch: number, velocity: number) => void;
   previewOff: () => void;
+  /** A tap on empty space (touch): open the menu at the finger, for this spot. */
+  onEmptyTap: (at: { x: number; y: number }, spot: { tick: number; pitch: number }) => void;
 }
 
-export function useRollGestures({ scrollRef, dragRef, target, geo, roll, requestDraw, previewOn, previewOff }: GestureContext) {
+export function useRollGestures({ scrollRef, dragRef, target, geo, roll, requestDraw, previewOn, previewOff, onEmptyTap }: GestureContext) {
   const lastDown = useRef({ t: 0, x: 0, y: 0 });
+  /** A tap's menu, waiting to see whether it's the first of a double tap (which adds a note instead). */
+  const pendingTap = useRef<number | undefined>(undefined);
   const { pattern } = target;
   const edit = useProject.getState().edit;
 
@@ -238,7 +243,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
     );
   };
 
-  /** A finger on empty space: drag to scroll, or hold still a moment and then drag a selection box. A tap clears the selection. */
+  /** A finger on empty space: drag to scroll, or hold still a moment and then drag a selection box. A tap clears the selection and opens the menu. */
   const touchEmptyGesture = (e: React.PointerEvent, el: HTMLElement, x: number, y: number) => {
     const x0 = e.clientX;
     const y0 = e.clientY;
@@ -275,7 +280,11 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         if (mode === "box") {
           setDrag(null);
           if (d?.kind === "marquee" && ev.type === "pointerup") selectNotes(marqueeSelection(pattern.notes, d, geo));
-        } else if (mode === "wait" && ev.type === "pointerup") selectNotes([]);
+        } else if (mode === "wait" && ev.type === "pointerup") {
+          selectNotes([]);
+          const spot = { tick: Math.max(0, floorToGrid(x / geo.ppt, geo.gridT)), pitch: pitchAtY(y) };
+          pendingTap.current = window.setTimeout(() => onEmptyTap({ x: x0, y: y0 }, spot), DOUBLE_CLICK_MS);
+        }
       },
     );
   };
@@ -283,6 +292,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
   const onGridPointerDown = (e: React.PointerEvent) => {
     const el = scrollRef.current!;
     const { x, y } = toContent(e);
+    window.clearTimeout(pendingTap.current);
     // Ignore clicks on the scrollbars.
     const r = el.getBoundingClientRect();
     if (e.clientX - r.left >= el.clientWidth || e.clientY - r.top >= el.clientHeight) return;

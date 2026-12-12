@@ -1,9 +1,13 @@
 // Drum step grid: one row per drum sound, one column per grid step. Click
-// (or drag across) steps to turn them on and off; ⇧-click a lit step to
-// change how hard it's hit. It edits the same notes as the piano roll.
+// (or drag across) steps to turn them on and off; a long press, right-click
+// or ⇧-click on a lit step changes how hard it's hit (as the Chords view's
+// rhythm hits do). A finger scrolls and pinches to zoom; the zoom buttons
+// match the other editors. It edits the same notes as the piano roll.
 
 import { coarsePointer } from "../compact";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { registerPinch } from "../touch";
+import { ZoomControls } from "./ZoomControls";
 import { engine } from "../engine/api";
 import { assignChannels } from "../model/compile";
 import { GM_DRUM_NAMES } from "../model/gm";
@@ -11,13 +15,16 @@ import { addNote, deleteNotes, rollGridTicks, setVelocities } from "../model/not
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import { newId, type Note } from "../model/types";
 import { useProject } from "../state/project";
-import { addDrumRow, playheadInPattern, useRoll, type RollTarget } from "../state/roll";
+import { addDrumRow, playheadInPattern, setRollZoom, useRoll, zoomRollX, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
+
+const LABEL_W = 124;
+const MIN_STEP_W = 20;
 
 /** The usual kit, top to bottom. */
 const DEFAULT_ROWS = [36, 38, 39, 42, 46, 44, 41, 45, 48, 49, 51, 54, 56];
 
-/** Velocities a ⇧-click steps through: normal → accent → soft → normal. */
+/** Velocities a long press (or ⇧-click) steps through: normal → accent → soft → normal. */
 function nextVelocity(v: number): number {
   if (v >= 115) return 70;
   if (v <= 80) return 100;
@@ -31,8 +38,25 @@ export function StepGrid({ target }: { target: RollTarget }) {
   const grid = useRoll((s) => s.grid);
   const extraRows = useRoll((s) => s.extraDrumRows);
   const defaultVelocity = useRoll((s) => s.velocity);
+  const pxPerQuarter = useRoll((s) => s.pxPerQuarter);
   const ppq = project.ppq;
   const step = rollGridTicks(ppq, grid);
+  // Steps take the editors' shared zoom, never narrower than a finger (or than fills the width).
+  const stepW = Math.max(MIN_STEP_W, (step * pxPerQuarter) / ppq);
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    return registerPinch(el, (factor) => zoomRollX(factor));
+  }, []);
+  const fit = () => {
+    const el = gridRef.current;
+    if (!el) return;
+    setRollZoom((el.clientWidth - LABEL_W - 8) / Math.max(pattern.lengthTicks / ppq, 1));
+    el.scrollLeft = 0;
+  };
+  // Each loop opens fitted to the width, as in the other views.
+  useLayoutEffect(fit, [clip.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const steps = Math.max(1, Math.ceil(pattern.lengthTicks / step));
   const meter = tickToPosition(ppq, project.meterMap, clip.startTick).meter;
   const barT = barTicksFor(ppq, meter);
@@ -94,16 +118,21 @@ export function StepGrid({ target }: { target: RollTarget }) {
     }
   };
 
+  /** Step a lit step's strength on (normal → accent → soft); false if it's not lit. */
+  const cycleVelocity = (pitch: number, i: number) => {
+    const existing = cells.get(`${pitch}:${i}`) ?? [];
+    if (!existing.length) return false;
+    const v = nextVelocity(existing[0].velocity);
+    useProject.getState().edit("Change velocity", (d) => setVelocities(d, pattern.id, Object.fromEntries(existing.map((n) => [n.id, v]))));
+    hit(pitch, v);
+    return true;
+  };
+
   const onCellDown = (e: React.PointerEvent, pitch: number, i: number) => {
     if (e.button !== 0) return;
     if (e.pointerType !== "touch") e.preventDefault();
+    if (e.shiftKey && cycleVelocity(pitch, i)) return;
     const existing = cells.get(`${pitch}:${i}`) ?? [];
-    if (e.shiftKey && existing.length) {
-      const v = nextVelocity(existing[0].velocity);
-      useProject.getState().edit("Change velocity", (d) => setVelocities(d, pattern.id, Object.fromEntries(existing.map((n) => [n.id, v]))));
-      hit(pitch, v);
-      return;
-    }
     const start = () => {
       paint.current = { mode: existing.length ? "off" : "on", key: `steps:${++dragSeq}`, done: new Set(), last: { pitch, i } };
       apply(pitch, i);
@@ -147,7 +176,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
 
   return (
     <div className="step-grid-wrap">
-      <div className="step-grid" onPointerMove={onGridMove} style={{ gridTemplateColumns: `124px repeat(${steps}, minmax(20px, 1fr))` }}>
+      <div ref={gridRef} className="step-grid" onPointerMove={onGridMove} style={{ gridTemplateColumns: `${LABEL_W}px repeat(${steps}, minmax(${stepW}px, 1fr))` }}>
         <div className="step-corner" />
         {Array.from({ length: steps }, (_, i) => {
           const t = i * step;
@@ -178,13 +207,18 @@ export function StepGrid({ target }: { target: RollTarget }) {
                   data-pitch={pitch}
                   data-step={i}
                   onPointerDown={(e) => onCellDown(e, pitch, i)}
-                  title={notes ? `Velocity ${v} (⇧-click to change)` : undefined}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    cycleVelocity(pitch, i);
+                  }}
+                  title={notes ? `Velocity ${v} (${coarsePointer ? "long press" : "right-click"} to change)` : undefined}
                 />
               );
             })}
           </Row>
         ))}
       </div>
+      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoomRollX(1 / 1.25)} onZoomIn={() => zoomRollX(1.25)} onFit={fit} />
       <div className="step-footer">
         <select
           value=""
@@ -200,7 +234,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
             </option>
           ))}
         </select>
-        <span className="step-hint">{coarsePointer ? "Tap steps to set them, drag to scroll · steps follow the Grid setting" : "Click or drag to set steps · ⇧-click a step for accent / soft · steps follow the Grid setting"}</span>
+        <span className="step-hint">{coarsePointer ? "Tap steps to set them, long press for accent / soft · steps follow the Grid setting" : "Click or drag to set steps · right-click a step for accent / soft · steps follow the Grid setting"}</span>
       </div>
     </div>
   );

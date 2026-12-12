@@ -542,7 +542,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
   gap: 3px;
   padding: 6px 0;
   background: var(--panel);
-  border-right: 1px solid var(--line);
+  border-left: 1px solid var(--line);
 }
 .shelf-button { width: 30px; height: 30px; padding: 0; background: transparent; border-color: transparent; color: var(--muted); }
 .shelf-button:hover:not(:disabled) { background: var(--panel-3); color: var(--text); }
@@ -553,7 +553,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
   flex-shrink: 0;
   overflow-y: auto;
   background: #26272b;
-  border-right: 1px solid var(--line);
+  border-left: 1px solid var(--line);
   font-size: 12px;
 }
 .tool-card header { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 5px 12px; }
@@ -607,7 +607,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .segmented button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 
 /* Drum step grid */
-.step-grid-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.step-grid-wrap { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
 .step-grid { flex: 1; overflow: auto; display: grid; grid-auto-rows: 22px; align-content: start; padding-bottom: 6px; }
 .step-corner, .step-num { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); height: 22px; }
 .step-corner { left: 0; z-index: 3; border-right: 1px solid var(--line); }
@@ -757,9 +757,6 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .key-editor-note { margin: 0; color: var(--muted); font-size: 11px; }
 button.danger-text { color: #f0857f; align-self: flex-start; }
 
-/* Arrangement shelf (Timeline.tsx): the Loops panel toggle. */
-.arrange-shelf { border-right: 1px solid var(--line); }
-
 /* Phones and tablets: no keyboard, so no key equivalents in menus or buttons. */
 @media (pointer: coarse) {
   .menu-item .shortcut, kbd { display: none; }
@@ -784,18 +781,28 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
   .tool-card button { height: 32px; }
   .tool-card button.small { width: 32px; }
 }
-/* With a tool card open, keep the edit bar clear of the card (its Add button sits at the bottom). */
+/*
+ * With a tool card open on the right, keep the edit bar clear of it (its Add
+ * button sits at the bottom): --dock-w is the card plus the shelf beside it
+ * (the Chords view's narrow card has no shelf).
+ */
+.app:has(.tool-card) { --dock-w: 328px; }
+.app:has(.tool-card.narrow) { --dock-w: 190px; }
+@media (max-height: 520px), (max-width: 700px) {
+  .app:has(.tool-card) { --dock-w: 282px; }
+  .app:has(.tool-card.narrow) { --dock-w: 190px; }
+}
 .app:has(.tool-card) .selection-bar.over-roll {
-  left: auto;
-  transform: none;
-  right: calc(var(--safe-right, env(safe-area-inset-right)) + 12px);
-  max-width: calc(100vw - 360px - var(--safe-left, env(safe-area-inset-left)) - var(--safe-right, env(safe-area-inset-right)));
+  left: calc(var(--safe-left, env(safe-area-inset-left)) + (100vw - var(--dock-w) - var(--safe-left, env(safe-area-inset-left)) - var(--safe-right, env(safe-area-inset-right))) / 2);
+  max-width: calc(100vw - var(--dock-w) - 24px - var(--safe-left, env(safe-area-inset-left)) - var(--safe-right, env(safe-area-inset-right)));
 }
 /* Drum steps: one finger scrolls the grid; a tap sets a step (StepGrid.tsx). */
 .step-grid .step { touch-action: pan-x pan-y; }
 
 /* ── Chords view (ChordView.tsx) ── */
-.chord-view { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+.chord-view { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg); }
+/* Zoom buttons clear of the footer row (as the roll's clear its velocity row). */
+.chord-view .zoom-controls.floating, .step-grid-wrap .zoom-controls.floating { bottom: 56px; }
 .cv-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
 .cv-content { position: relative; min-height: 100%; }
 .cv-grid { position: absolute; top: 0; bottom: 0; right: 0; pointer-events: none; }
@@ -804,6 +811,7 @@ button.danger-text { color: #f0857f; align-self: flex-start; }
 .cv-line.bar { background: rgba(255, 255, 255, 0.19); }
 .cv-outside { position: absolute; top: 0; bottom: 0; right: 0; background: rgba(8, 8, 10, 0.55); border-left: 2px solid var(--accent); }
 .cv-insert { position: absolute; top: 0; bottom: 0; border-left: 1px dashed rgba(240, 136, 62, 0.55); }
+.cv-box { position: absolute; top: 2px; bottom: 2px; z-index: 3; border: 1px solid var(--accent); background: rgba(240, 136, 62, 0.12); pointer-events: none; }
 .cv-playhead { position: absolute; top: 0; bottom: 0; width: 1.5px; background: #fff; z-index: 4; }
 .cv-row { position: relative; display: flex; border-bottom: 1px solid var(--line-soft); }
 .cv-label {
