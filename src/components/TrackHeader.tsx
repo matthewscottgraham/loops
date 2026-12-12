@@ -11,6 +11,8 @@ import { CaretIcon, MoreIcon } from "./Icons";
 import { Menu, Popover, type MenuItem } from "./Popover";
 import { levelFill, panFill } from "./rangeFill";
 import { useCompact } from "../compact";
+import { isAutomated } from "../model/automation";
+import { toggleAutomation, useAutomation } from "../state/automation";
 
 type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number } } | null;
 
@@ -21,6 +23,9 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
   const [renaming, setRenaming] = useState(false);
   const [open, setOpen] = useState<Open>(null);
   const close = () => setOpen(null);
+  const lanesOpen = useAutomation((s) => !!s.open[track.id]);
+  const anyAutomation = !!track.automation && Object.keys(track.automation).length > 0;
+  const panAuto = isAutomated(track, "pan");
 
   const openAt = (kind: "menu" | "instrument" | "fx", e: React.MouseEvent) => {
     e.preventDefault();
@@ -79,6 +84,15 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         >
           FX
         </button>
+        <button
+          className={`ms auto ${anyAutomation ? "on" : ""} ${lanesOpen ? "open" : ""}`}
+          onClick={() => toggleAutomation(track.id)}
+          aria-label={`Automation for ${track.name}`}
+          aria-expanded={lanesOpen}
+          title={`${lanesOpen ? "Hide" : "Show"} automation lanes (A)${anyAutomation ? ": this track has automation" : ""}`}
+        >
+          A
+        </button>
         <input
           type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
           style={levelFill(track.volume)}
@@ -92,8 +106,9 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
           style={panFill(track.pan)}
           aria-label={`${track.name} pan`}
-          aria-valuetext={formatPan(track.pan)}
-          title={`Pan ${formatPan(track.pan)} (double-click to centre)`}
+          aria-valuetext={panAuto ? "Automated" : formatPan(track.pan)}
+          disabled={panAuto}
+          title={panAuto ? "Pan is automated: change it on its lane" : `Pan ${formatPan(track.pan)} (double-click to centre)`}
           onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
           onDoubleClick={() => trackEdits.pan(track, 0)}
         />}
@@ -127,30 +142,32 @@ function FxPanel({ track: initial }: { track: Track }) {
   const track = useProject((s) => s.project.tracks.find((t) => t.id === initial.id)) ?? initial;
   // The compact header has no room for the pan slider, so it lives here.
   const compact = useCompact();
-  const row = (label: string, value: number, set: (v: number) => void, reset: number) => (
+  const row = (label: string, value: number, set: (v: number) => void, reset: number, automated: boolean) => (
     <label className="fx-row">
       <span className="fx-label">{label}</span>
       <input
         type="range" min={0} max={1} step={0.01} value={value}
         style={levelFill(value)}
-        title="Double-click to reset"
+        disabled={automated}
+        title={automated ? `${label} is automated: change it on its lane` : "Double-click to reset"}
         onChange={(e) => set(Number(e.target.value))}
         onDoubleClick={() => set(reset)}
       />
-      <span className="fx-value">{pct(value)}</span>
+      <span className="fx-value">{automated ? "Auto" : pct(value)}</span>
     </label>
   );
   return (
     <div className="fx-panel">
-      {row("Reverb", track.reverb, (v) => trackEdits.reverb(track, v), DEFAULT_REVERB)}
-      {row("Chorus", track.chorus, (v) => trackEdits.chorus(track, v), 0)}
+      {row("Reverb", track.reverb, (v) => trackEdits.reverb(track, v), DEFAULT_REVERB, isAutomated(track, "reverb"))}
+      {row("Chorus", track.chorus, (v) => trackEdits.chorus(track, v), 0, isAutomated(track, "chorus"))}
       {compact && (
         <label className="fx-row">
           <span className="fx-label">Pan</span>
           <input
             type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
             style={panFill(track.pan)}
-            title="Double-click to centre"
+            disabled={isAutomated(track, "pan")}
+            title={isAutomated(track, "pan") ? "Pan is automated: change it on its lane" : "Double-click to centre"}
             onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
             onDoubleClick={() => trackEdits.pan(track, 0)}
           />

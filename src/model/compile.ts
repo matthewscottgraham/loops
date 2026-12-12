@@ -5,6 +5,7 @@ import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tic
 import type { Clip, Pattern, Project, Track } from "./types";
 import type { SongKeys } from "./keys";
 import { loopKeyAt, patternNotes } from "./chordParts";
+import { drumVelocity, trackControls } from "./automation";
 
 export const DRUM_CHANNEL = 9;
 
@@ -65,10 +66,14 @@ export function songEndTick(project: Project): number {
 
 export function compileProject(project: Project): PlaybackModel {
   const channels = assignChannels(project.tracks);
+  const endTick = songEndTick(project);
   const tracks: PlaybackTrack[] = project.tracks.map((t) => {
-    const notes = project.clips
+    let notes = project.clips
       .filter((c) => c.trackId === t.id && !c.muted && project.patterns[c.patternId])
       .flatMap((c) => clipNotes(c, project.patterns[c.patternId], project, t.isDrum));
+    // Drums share channel 10, so their volume lane scales each hit instead of a CC.
+    if (t.isDrum && t.automation?.volume?.length) notes = notes.map((n) => ({ ...n, velocity: drumVelocity(t, n.tick, n.velocity) }));
+    const controls = trackControls(t, Math.max(endTick, project.loopRegion?.endTick ?? 0), project.ppq);
     return {
       channel: channels.get(t.id)!,
       program: t.program,
@@ -79,6 +84,7 @@ export function compileProject(project: Project): PlaybackModel {
       reverb: t.reverb,
       chorus: t.chorus,
       notes,
+      ...(controls.length ? { controls } : {}),
     };
   });
   const lr = project.loopRegion;
@@ -87,7 +93,7 @@ export function compileProject(project: Project): PlaybackModel {
     tempoMap: normalizeTempoMap(project.tempoMap),
     meterMap: compileMeters(project),
     loopRegion: lr && lr.enabled && lr.endTick > lr.startTick ? { startTick: lr.startTick, endTick: lr.endTick } : null,
-    endTick: songEndTick(project),
+    endTick,
     masterVolume: project.master.volume,
     tracks,
   };
@@ -119,7 +125,7 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
   }
   return prev.tracks.every((a, i) => {
     const b = next.tracks[i];
-    return a.id === b.id && a.program === b.program && a.isDrum === b.isDrum;
+    return a.id === b.id && a.program === b.program && a.isDrum === b.isDrum && a.automation === b.automation;
   });
 }
 

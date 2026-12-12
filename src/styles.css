@@ -343,6 +343,26 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .ms.solo.on, .ms.solo.on:hover:not(:disabled) { background: var(--solo); border-color: var(--solo); color: #06121f; }
 .ms.fx { width: 24px; font-size: 11px; }
 .ms.fx.on { color: var(--accent); border-color: var(--accent); }
+/* Automation (A): accent when the track has lanes with points; filled while its lanes are open. */
+.ms.auto.on { color: var(--accent); border-color: var(--accent); }
+.ms.auto.open, .ms.auto.open:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
+
+/* Automation lanes under a track (timeline/AutomationLane.tsx). */
+.auto-row { background: rgba(0, 0, 0, 0.18); }
+.auto-header { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 16px; border-left: 3px solid; }
+.auto-param { flex: 1; min-width: 0; height: 24px; font-size: 12px; }
+.auto-value { font-size: 11px; font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; color: var(--text); }
+.auto-value.resting { color: var(--faint); }
+.auto-more { width: 24px; height: 24px; padding: 0; }
+.auto-lane { cursor: crosshair; touch-action: pan-x pan-y; }
+.auto-svg { position: absolute; left: 0; top: 0; overflow: visible; }
+.auto-line { fill: none; stroke: currentColor; stroke-width: 1.75; }
+.auto-rest { stroke: currentColor; stroke-width: 1; stroke-dasharray: 3 4; opacity: 0.55; }
+.auto-hit { fill: transparent; cursor: grab; }
+.auto-point { fill: var(--bg); stroke: currentColor; stroke-width: 1.75; pointer-events: none; }
+.auto-point.selected { fill: #fff; stroke: #fff; }
+.auto-readout { position: absolute; z-index: 4; pointer-events: none; padding: 2px 6px; border-radius: 4px; background: var(--panel-3); border: 1px solid var(--line); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fx-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; width: 230px; }
 .fx-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .fx-row .fx-label { width: 48px; color: var(--muted); }
@@ -724,6 +744,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   input[type="range"]::-webkit-slider-thumb { width: 20px; height: 20px; margin-top: -8.5px; }
   .ms { width: 28px; height: 26px; }
   .ms.fx { width: 30px; }
+  .auto-param, .auto-more { height: 32px; }
   /* Three lines in an 84px row: name, instrument, M/S/FX + volume. */
   .track-row { height: 84px; }
   .track-header { gap: 2px; padding-top: 3px; padding-bottom: 3px; }

@@ -4,10 +4,14 @@
 import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
-import { MAX_TRANSPOSE, PPQ, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
+import { normalizePoints } from "../model/automation";
+import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "../model/types";
 
-/** 2: clips can be transposed and muted (an older Loops would play them wrong, so it refuses the file). */
-export const FILE_FORMAT = 2;
+/**
+ * Each bump means an older Loops would play the file wrong, so it refuses it.
+ * 2: clips can be transposed and muted. 3: tracks can have automation lanes.
+ */
+export const FILE_FORMAT = 3;
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
@@ -44,26 +48,51 @@ export function parseProject(text: string, fallbackName = "Untitled"): Project {
   return migrate(data.project, fallbackName);
 }
 
+const AUTO_PARAMS: AutoParam[] = ["volume", "pan", "reverb", "chorus", "vibrato"];
+/** Most points kept per lane: far more than anyone draws, small enough to stay quick. */
+const MAX_POINTS = 10_000;
+
+/** A track's automation lanes, cleaned up; undefined when there are none. */
+function readAutomation(v: unknown): Track["automation"] {
+  if (!isObj(v)) return undefined;
+  const out: Track["automation"] = {};
+  for (const param of AUTO_PARAMS) {
+    const points = normalizePoints(
+      arr(v[param])
+        .filter(isObj)
+        .slice(0, MAX_POINTS)
+        .map((pt) => ({ tick: num(pt.tick, NaN, 0), value: num(pt.value, NaN, 0, 1), step: bool(pt.step) })),
+    );
+    if (points.length) out[param] = points;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** Validate field by field, dropping anything unusable. */
 function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const ppq = num(p.ppq, PPQ, 24, 15360);
   const tracks: Track[] = arr(p.tracks)
     .filter(isObj)
     .filter((t) => typeof t.id === "string")
-    .map((t) => ({
-      id: t.id as string,
-      name: str(t.name, "Track"),
-      color: color(t.color, "#38b8a8"),
-      program: Math.round(num(t.program, 0, 0, 127)),
-      isDrum: bool(t.isDrum),
-      volume: num(t.volume, 0.8, 0, 1),
-      pan: num(t.pan, 0, -1, 1),
-      mute: bool(t.mute),
-      solo: bool(t.solo),
-      // Projects from before the effect sends used the synth's default reverb.
-      reverb: num(t.reverb, 40 / 127, 0, 1),
-      chorus: num(t.chorus, 0, 0, 1),
-    }));
+    .map((t) => {
+      const track: Track = {
+        id: t.id as string,
+        name: str(t.name, "Track"),
+        color: color(t.color, "#38b8a8"),
+        program: Math.round(num(t.program, 0, 0, 127)),
+        isDrum: bool(t.isDrum),
+        volume: num(t.volume, 0.8, 0, 1),
+        pan: num(t.pan, 0, -1, 1),
+        mute: bool(t.mute),
+        solo: bool(t.solo),
+        // Projects from before the effect sends used the synth's default reverb.
+        reverb: num(t.reverb, 40 / 127, 0, 1),
+        chorus: num(t.chorus, 0, 0, 1),
+      };
+      const automation = readAutomation(t.automation);
+      if (automation) track.automation = automation;
+      return track;
+    });
   const trackIds = new Set(tracks.map((t) => t.id));
 
   const patterns: Record<string, Pattern> = {};

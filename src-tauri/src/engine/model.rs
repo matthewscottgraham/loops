@@ -48,6 +48,23 @@ pub struct NoteIn {
     pub velocity: u8,
 }
 
+/// A controller change from an automation lane, in absolute song ticks.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ControlIn {
+    pub tick: u64,
+    pub controller: u8,
+    pub value: u8,
+}
+
+/// Controllers an automation lane may send: modulation, pan, expression,
+/// reverb and chorus. Anything else from the UI is ignored.
+pub const AUTOMATABLE: [u8; 5] = [1, 10, 11, 91, 93];
+
+/// The drum channel is shared by every drum track, so it takes no automation
+/// (the UI scales drum velocities instead).
+pub const DRUM_CHANNEL: u8 = 9;
+
 /// Per-track mixer values; may change live.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -82,6 +99,9 @@ pub struct TrackIn {
     #[serde(flatten)]
     pub mix: TrackMix,
     pub notes: Vec<NoteIn>,
+    /// Automation, as controller changes.
+    #[serde(default)]
+    pub controls: Vec<ControlIn>,
 }
 
 /// The wire format sent by the UI (`set_playback_model`).
@@ -111,7 +131,38 @@ pub struct MixerModel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
     NoteOff,
+    /// An automation change; the event's `key` holds the controller.
+    Control { value: u8 },
     NoteOn { velocity: u8 },
+}
+
+impl EventKind {
+    /// Order at equal ticks: offs, then controls, then ons, so repeated notes
+    /// retrigger cleanly and a note starts at the value set on its tick.
+    fn order(self) -> u8 {
+        match self {
+            EventKind::NoteOff => 0,
+            EventKind::Control { .. } => 1,
+            EventKind::NoteOn { .. } => 2,
+        }
+    }
+}
+
+/// One automation lane, for finding its value at any tick (after a seek or
+/// a loop wrap): sorted (tick, value), the first at tick 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ControlLane {
+    pub channel: u8,
+    pub controller: u8,
+    pub points: Vec<(u64, u8)>,
+}
+
+impl ControlLane {
+    /// The lane's value at `tick`.
+    pub fn value_at(&self, tick: f64) -> u8 {
+        let i = self.points.partition_point(|&(t, _)| (t as f64) <= tick).saturating_sub(1);
+        self.points.get(i).map_or(0, |&(_, v)| v)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -131,8 +182,10 @@ pub struct CompiledSong {
     pub tempo_map: Vec<TempoPoint>,
     /// Valid time signatures, sorted by tick, first at tick 0.
     pub meter_map: Vec<MeterPoint>,
-    /// Sorted by tick; note-offs come before note-ons at the same tick.
+    /// Sorted by tick; at the same tick, note-offs, then controls, then note-ons.
     pub events: Vec<Event>,
+    /// Automation lanes, one per (channel, controller).
+    pub lanes: Vec<ControlLane>,
     /// (channel, program) per track.
     pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
@@ -255,6 +308,33 @@ impl ResolvedMix {
     }
 }
 
+/// Turn a track's controls into lanes and events. A (channel, controller)
+/// already taken by an earlier track (more than 15 tracks share channels)
+/// keeps the first track's lane.
+fn add_lanes(lanes: &mut Vec<ControlLane>, events: &mut Vec<Event>, track: u16, channel: u8, controls: &[ControlIn]) {
+    for &cc in &AUTOMATABLE {
+        if lanes.iter().any(|l| l.channel == channel && l.controller == cc) {
+            continue;
+        }
+        let mut points: Vec<(u64, u8)> = controls.iter().filter(|c| c.controller == cc).map(|c| (c.tick, c.value.min(127))).collect();
+        if points.is_empty() {
+            continue;
+        }
+        points.sort_by_key(|&(t, _)| t);
+        // Later changes at the same tick win.
+        points.reverse();
+        points.dedup_by_key(|&mut (t, _)| t);
+        points.reverse();
+        if points[0].0 != 0 {
+            points.insert(0, (0, points[0].1));
+        }
+        for &(tick, value) in &points {
+            events.push(Event { tick, track, channel, key: cc, kind: EventKind::Control { value } });
+        }
+        lanes.push(ControlLane { channel, controller: cc, points });
+    }
+}
+
 impl CompiledSong {
     pub fn empty() -> Self {
         CompiledSong {
@@ -262,6 +342,7 @@ impl CompiledSong {
             tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }],
             meter_map: vec![FOUR_FOUR],
             events: Vec::new(),
+            lanes: Vec::new(),
             tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
@@ -271,6 +352,7 @@ impl CompiledSong {
     pub fn compile(model: &PlaybackModel) -> (Self, ResolvedMix) {
         let mut events = Vec::new();
         let mut tracks = Vec::new();
+        let mut lanes: Vec<ControlLane> = Vec::new();
 
         // The model comes from the web page: don't let its numbers wrap.
         for (ti, track) in model.tracks.iter().enumerate().take(MAX_TRACKS) {
@@ -284,10 +366,12 @@ impl CompiledSong {
                 events.push(Event { kind: EventKind::NoteOn { velocity: n.velocity.min(127) }, ..base });
                 events.push(Event { tick: n.tick.saturating_add(n.duration), ..base });
             }
+            if channel != DRUM_CHANNEL {
+                add_lanes(&mut lanes, &mut events, ti as u16, channel, &track.controls);
+            }
         }
 
-        // Offs before ons at equal ticks so repeated notes retrigger cleanly.
-        events.sort_by_key(|e| (e.tick, matches!(e.kind, EventKind::NoteOn { .. })));
+        events.sort_by_key(|e| (e.tick, e.kind.order()));
 
         let mut tempo_map: Vec<TempoPoint> = model
             .tempo_map
@@ -307,6 +391,7 @@ impl CompiledSong {
             meter_map: compile_meters(&model.meter_map, ppq),
             tempo_map,
             events,
+            lanes,
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
             tracks,
@@ -376,6 +461,11 @@ impl CompiledSong {
     /// Index of the first event at or after `tick`.
     pub fn event_index_at(&self, tick: f64) -> usize {
         self.events.partition_point(|e| (e.tick as f64) < tick)
+    }
+
+    /// True when an automation lane drives this controller on this channel.
+    pub fn is_automated(&self, channel: usize, controller: u8) -> bool {
+        self.lanes.iter().any(|l| l.channel as usize == channel && l.controller == controller)
     }
 
     /// Program for each used channel (first track on a channel wins).

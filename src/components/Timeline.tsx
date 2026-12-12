@@ -95,7 +95,7 @@ export function Timeline() {
           <KeyLane project={project} k={k} />
         </div>
 
-        <TrackLanes project={project} k={k} />
+        <TrackLanes project={project} k={k} width={width} />
 
         <Playhead k={k} scrollRef={scrollRef} />
       </div>

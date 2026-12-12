@@ -248,6 +248,7 @@ mod tests {
                 program: 0,
                 mix: mix(0.8, false),
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 100 }).collect(),
+                controls: vec![],
             }],
         }
     }
@@ -341,6 +342,18 @@ mod tests {
         loud.tracks[0].mix.volume = 1.0;
         loud.tracks[0].notes.iter_mut().for_each(|n| n.velocity = 127);
         assert!(peak(&run(&loud, Pass::Song, false).unwrap()) <= CEILING + 1e-6);
+    }
+
+    #[test]
+    fn automation_is_in_the_export() {
+        // Expression down to silence over the first bar, held there for the second.
+        let mut m = model();
+        m.tracks[0].controls = (0..=16).map(|i| ControlIn { tick: i * 120, controller: 11, value: 127 - (i * 127 / 16) as u8 }).collect();
+        let out = run(&m, Pass::Loop, false).unwrap();
+        let half = out.len() / 2;
+        let (first, second) = (peak(&out[..half]), peak(&out[half..]));
+        assert!(first > 0.05, "audible at first: {first}");
+        assert!(second < first * 0.05, "faded out: {second} vs {first}");
     }
 
     #[test]

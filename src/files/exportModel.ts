@@ -5,7 +5,7 @@
 import { compileProject } from "../model/compile";
 import { barToTick, bpmAt, meterAtBar, tickToBar } from "../model/time";
 import type { MeterChange, Project, TempoChange } from "../model/types";
-import type { PlaybackModel } from "../engine/types";
+import type { PlaybackControl, PlaybackModel } from "../engine/types";
 
 /** A stretch of the song, in ticks; exported starting at tick 0. */
 export interface ExportRange {
@@ -27,10 +27,20 @@ export function exportModel(project: Project, range?: ExportRange): PlaybackMode
       t.notes = t.notes
         .filter((n) => n.tick >= a && n.tick < b)
         .map((n) => ({ ...n, tick: n.tick - a, duration: Math.min(n.duration, b - n.tick) }));
+      if (t.controls?.length) t.controls = sliceControls(t.controls, a, b);
     }
     model.endTick = b - a;
   }
   return model;
+}
+
+/** Controls inside [a, b) moved to start at 0, each controller starting at its value at `a`. */
+export function sliceControls(controls: PlaybackControl[], a: number, b: number): PlaybackControl[] {
+  const start = new Map<number, number>();
+  for (const c of controls) if (c.tick <= a) start.set(c.controller, c.value);
+  const out: PlaybackControl[] = [...start].map(([controller, value]) => ({ tick: 0, controller, value }));
+  for (const c of controls) if (c.tick > a && c.tick < b) out.push({ ...c, tick: c.tick - a });
+  return out;
 }
 
 /**

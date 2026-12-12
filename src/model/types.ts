@@ -93,6 +93,19 @@ export interface Track {
   reverb: number;
   /** Chorus send, 0-1 (MIDI CC93). */
   chorus: number;
+  /** Lanes that change values over the song (model/automation.ts). Absent when there are none. */
+  automation?: Partial<Record<AutoParam, AutoPoint[]>>;
+}
+
+/** What an automation lane changes. */
+export type AutoParam = "volume" | "pan" | "reverb" | "chorus" | "vibrato";
+
+/** A point on an automation lane: a value (0–1) at a song tick. */
+export interface AutoPoint {
+  tick: number;
+  value: number;
+  /** Hold this value until the next point instead of ramping to it. */
+  step?: boolean;
 }
 
 /** New tracks' reverb send: about the synth's own default (CC91 = 40). */

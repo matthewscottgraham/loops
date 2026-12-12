@@ -78,6 +78,7 @@ Timeline editing:
 | Sections | Double-click the Sections lane to mark one (Intro, Verse…). Click a section for: loop it, select its clips, rename, duplicate (inserts a linked copy of its bars and moves the rest of the song later), remove the marker, or delete it with its bars |
 | Loops panel | The Loops button above the track headers. Lists every loop: drag one onto a track to place a linked copy; click to select its clips; double-click to edit; right-click to rename or delete |
 | Effects | FX on a track header: reverb and chorus sends (drum tracks share one channel, so the highest setting wins) |
+| Automation | A on a track header (or A with the track selected) shows lanes under it: Volume, Pan, Reverb, Chorus and Vibrato. Pick a lane's parameter in its header, or Add … lane from its ⋯ menu. Click to add a point (it follows Snap), drag one to move it (⇧ for the value alone, finely), double-click or ⌫ to delete; right-click a point to hold its value until the next point instead of ramping. Header controls a lane drives are greyed out. Volume scales the track's own volume. Drum tracks get Volume only (it scales each hit, as they share a channel). There's no filter lane: the synth doesn't support one |
 | Tempo | Type it, tap it (Tap), or halve / double it (½, 2×); all change the tempo in effect at the cursor |
 
 Clips on a track never overlap: anything a placed clip lands on is trimmed, split or removed.

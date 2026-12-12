@@ -55,6 +55,7 @@ export function exportMidi(project: Project, range?: ExportRange): Uint8Array {
       events.push({ tick: 0, type: "controller", channel: ch, controller: 91, value: Math.round(Math.max(...sends.map((t) => t.reverb)) * 127) });
       events.push({ tick: 0, type: "controller", channel: ch, controller: 93, value: Math.round(Math.max(...sends.map((t) => t.chorus)) * 127) });
     }
+    for (const c of compiled.controls ?? []) events.push({ tick: c.tick, type: "controller", channel: ch, controller: c.controller, value: c.value });
     for (const n of compiled.notes) {
       const velocity = Math.max(1, Math.min(127, Math.round(n.velocity * velScale)));
       events.push({ tick: n.tick, type: "noteOn", channel: ch, pitch: n.pitch, velocity });

@@ -1,7 +1,7 @@
 // Track lanes: a row per track with its header and clips. Gestures, the
 // Loops-panel drop target and the clip pieces are in ./clips.
 
-import { useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { barTicksFor, tickToPosition } from "../model/time";
 import type { Project } from "../model/types";
 import { clipEdits } from "../state/clipEdits";
@@ -11,6 +11,8 @@ import { selectClips, selectTrack, useView } from "../state/view";
 import { Menu, Popover } from "./Popover";
 import { coarsePointer } from "../compact";
 import { TrackHeader } from "./TrackHeader";
+import { AutomationLane } from "./timeline/AutomationLane";
+import { openLanes, useAutomation } from "../state/automation";
 import { AddTrackRow } from "./clips/AddTrackRow";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
@@ -19,7 +21,8 @@ import { previewClips, snapAtOrBefore } from "./clips/previewClips";
 import { useLaneGestures } from "./clips/useLaneGestures";
 import { useLoopDrop } from "./clips/useLoopDrop";
 
-export function TrackLanes({ project, k }: { project: Project; k: number }) {
+export function TrackLanes({ project, k, width }: { project: Project; k: number; width: number }) {
+  const openAutomation = useAutomation((s) => s.open);
   const selected = useView((s) => s.selectedClipIds);
   const [menu, setMenu] = useState<{ clipId: string; at: { x: number; y: number } } | null>(null);
   const editingClipId = useRoll((s) => s.clipId);
@@ -86,7 +89,8 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
   return (
     <div ref={containerRef}>
       {project.tracks.map((t, i) => (
-        <div className="row track-row" key={t.id}>
+        <Fragment key={t.id}>
+        <div className="row track-row">
           <TrackHeader track={t} index={i} count={project.tracks.length} />
           <div
             className="lane clip-lane"
@@ -129,6 +133,9 @@ export function TrackLanes({ project, k }: { project: Project; k: number }) {
               })}
           </div>
         </div>
+        {openAutomation[t.id] &&
+          openLanes(t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} />)}
+        </Fragment>
       ))}
       <AddTrackRow />
       {marquee && <div className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}

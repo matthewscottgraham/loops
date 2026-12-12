@@ -7,6 +7,13 @@ use std::sync::Arc;
 
 use super::model::{CompiledSong, EventKind, ResolvedMix, NUM_CHANNELS};
 
+/// The mixer's controllers, in the order of `ResolvedMix::channel_ccs`.
+const MIXER_CCS: [u8; 4] = [7, 10, 91, 93];
+/// Expression (the volume lane) and modulation (vibrato): reset to these on
+/// channels without a lane for them, so one song's automation can't linger.
+const EXPRESSION: (u8, u8) = (11, 127);
+const MODULATION: (u8, u8) = (1, 0);
+
 pub trait MidiSink {
     fn note_on(&mut self, channel: u8, key: u8, velocity: u8);
     fn note_off(&mut self, channel: u8, key: u8);
@@ -101,6 +108,8 @@ impl Sequencer {
         }
         let old_song = std::mem::replace(&mut self.song, song);
         self.cursor = self.song.event_index_at(self.tick);
+        self.reset_unautomated(sink);
+        self.chase(sink);
         self.next_beat = self.song.beat_at_or_after(self.tick);
         let old_mix = self.set_mix(mix, sink);
         (old_song, old_mix)
@@ -111,6 +120,10 @@ impl Sequencer {
     pub fn set_mix(&mut self, mix: Arc<ResolvedMix>, sink: &mut impl MidiSink) -> Arc<ResolvedMix> {
         for (ch, sent) in self.sent.iter_mut().enumerate().take(NUM_CHANNELS) {
             for (slot, (cc, value)) in mix.channel_ccs(ch).into_iter().enumerate() {
+                // An automation lane drives this one: leave it to the lane.
+                if self.song.is_automated(ch, cc) {
+                    continue;
+                }
                 if let Some(v) = value
                     && sent[slot] != Some(v)
                 {
@@ -142,6 +155,31 @@ impl Sequencer {
         self.sent = [[None; 4]; NUM_CHANNELS];
         let mix = self.mix.clone();
         self.set_mix(mix, sink);
+        self.reset_unautomated(sink);
+        self.chase(sink);
+    }
+
+    /// Set every automation lane to its value at the current tick (after a
+    /// jump, events in between never fired).
+    fn chase(&mut self, sink: &mut impl MidiSink) {
+        for lane in &self.song.lanes {
+            sink.control_change(lane.channel, lane.controller, lane.value_at(self.tick));
+            forget_mixer_cc(&mut self.sent, lane.channel, lane.controller);
+        }
+    }
+
+    /// Expression and modulation back to rest on used channels without a lane for them.
+    fn reset_unautomated(&mut self, sink: &mut impl MidiSink) {
+        for (ch, prog) in self.song.channel_programs().iter().enumerate() {
+            if prog.is_none() {
+                continue;
+            }
+            for (cc, rest) in [EXPRESSION, MODULATION] {
+                if !self.song.is_automated(ch, cc) {
+                    sink.control_change(ch as u8, cc, rest);
+                }
+            }
+        }
     }
 
     pub fn play(&mut self) {
@@ -179,6 +217,7 @@ impl Sequencer {
         self.tick = tick.max(0.0);
         self.cursor = self.song.event_index_at(self.tick);
         self.next_beat = self.song.beat_at_or_after(self.tick);
+        self.chase(sink);
     }
 
     /// Advance by `frames` at `sample_rate`, firing every event that falls
@@ -213,6 +252,7 @@ impl Sequencer {
                     self.tick = region.start_tick as f64;
                     self.cursor = self.song.event_index_at(self.tick);
                     self.next_beat = self.song.beat_at_or_after(self.tick);
+                    self.chase(sink);
                     continue;
                 }
             } else if self.song.end_tick > 0 && target >= self.song.end_tick as f64 {
@@ -221,6 +261,7 @@ impl Sequencer {
                 self.stop(sink);
                 self.tick = 0.0;
                 self.cursor = 0;
+                self.chase(sink);
                 return;
             }
 
@@ -285,6 +326,10 @@ impl Sequencer {
                         self.active.swap_remove(i);
                     }
                 }
+                EventKind::Control { value } => {
+                    sink.control_change(ev.channel, ev.key, value);
+                    forget_mixer_cc(&mut self.sent, ev.channel, ev.key);
+                }
             }
             self.cursor += 1;
         }
@@ -295,6 +340,14 @@ impl Sequencer {
             sink.note_off(a.channel, a.key);
         }
         self.active.clear();
+    }
+}
+
+/// A lane changed one of the mixer's controllers: forget what the mixer
+/// last sent there, so it sends its value again if the lane goes away.
+fn forget_mixer_cc(sent: &mut [[Option<u8>; 4]; NUM_CHANNELS], channel: u8, controller: u8) {
+    if let Some(slot) = MIXER_CCS.iter().position(|&c| c == controller) {
+        sent[channel as usize % NUM_CHANNELS][slot] = None;
     }
 }
 
@@ -347,7 +400,7 @@ mod tests {
     const MIX: TrackMix = TrackMix { volume: 1.0, pan: 0.0, mute: false, solo: false, reverb: 0.0, chorus: 0.0 };
 
     fn track(channel: u8, notes: Vec<NoteIn>) -> TrackIn {
-        TrackIn { channel, program: 0, mix: MIX, notes }
+        TrackIn { channel, program: 0, mix: MIX, notes, controls: vec![] }
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
@@ -444,7 +497,14 @@ mod tests {
         let mut seq = Sequencer::new();
         let mut log = Log::default();
         let song = load(&mut seq, &model(vec![track(0, vec![]), track(1, vec![])], None, 0), &mut log);
-        assert_eq!(log.0, vec!["pc 0 0", "pc 1 0", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 1 7 127", "cc 1 10 64", "cc 1 91 0", "cc 1 93 0"]);
+        // Programs, expression and modulation back to rest, then the mixer.
+        assert_eq!(
+            log.0,
+            vec![
+                "pc 0 0", "pc 1 0", "cc 0 11 127", "cc 0 1 0", "cc 1 11 127", "cc 1 1 0",
+                "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 1 7 127", "cc 1 10 64", "cc 1 91 0", "cc 1 93 0"
+            ]
+        );
         log.0.clear();
         let mixer = MixerModel { master_volume: 1.0, tracks: vec![MIX, TrackMix { volume: 0.5, ..MIX }] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
@@ -464,7 +524,7 @@ mod tests {
         load(&mut seq, &m, &mut log);
         log.0.clear();
         seq.resync(&mut log);
-        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0"]);
+        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 0 11 127", "cc 0 1 0"]);
     }
 
     #[test]
@@ -585,5 +645,105 @@ mod tests {
         assert_eq!(song.meter_map, vec![MeterPoint { tick: 0, num: 3, den: 4 }, MeterPoint { tick: 1920, num: 3, den: 4 }], "first moved to the start, bad ones dropped");
         let (song, _) = CompiledSong::compile(&model(vec![], None, 0));
         assert_eq!(song.meter_at(10_000.0), (4, 4), "4/4 when none are given");
+    }
+
+    // ── Automation ────────────────────────────────────────────────────────
+
+    fn ctrl(tick: u64, controller: u8, value: u8) -> ControlIn {
+        ControlIn { tick, controller, value }
+    }
+
+    fn ccs(log: &Log) -> Vec<&str> {
+        log.0.iter().map(|s| s.as_str()).filter(|s| s.starts_with("cc") || s.starts_with("on")).collect()
+    }
+
+    /// A pan lane: hard left at 0, hard right from tick 100; a note at 100.
+    fn panned(loop_region: Option<LoopRegion>) -> PlaybackModel {
+        let mut t = track(0, vec![NoteIn { tick: 100, duration: 10, pitch: 60, velocity: 100 }]);
+        t.controls = vec![ctrl(0, 10, 0), ctrl(100, 10, 127)];
+        model(vec![t], loop_region, 1000)
+    }
+
+    #[test]
+    fn controls_fire_in_order_with_notes() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &panned(None), &mut log);
+        log.0.clear();
+        seq.play();
+        seq.advance(120, SR, &mut log);
+        // The value at 0 (sent again, harmlessly), then at 100 the pan moves before the note starts.
+        assert_eq!(ccs(&log), vec!["cc 0 10 0", "cc 0 10 127", "on 0 60 100"]);
+    }
+
+    #[test]
+    fn jumps_catch_the_lanes_up() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &panned(None), &mut log);
+        assert!(log.0.contains(&"cc 0 10 0".to_string()), "set on load: {:?}", log.0);
+        log.0.clear();
+        seq.seek(150.0, &mut log);
+        assert_eq!(ccs(&log), vec!["cc 0 10 127"]);
+        log.0.clear();
+        seq.seek(50.0, &mut log);
+        assert_eq!(ccs(&log), vec!["cc 0 10 0"]);
+    }
+
+    #[test]
+    fn loop_wraps_catch_the_lanes_up() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &panned(Some(LoopRegion { start_tick: 50, end_tick: 200 })), &mut log);
+        seq.seek(150.0, &mut log);
+        log.0.clear();
+        seq.play();
+        seq.advance(60, SR, &mut log);
+        assert_eq!(ccs(&log), vec!["cc 0 10 0"], "back to the value at the loop start");
+    }
+
+    #[test]
+    fn the_mixer_leaves_automated_controllers_to_their_lanes() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let song = load(&mut seq, &panned(None), &mut log);
+        assert!(!log.0.contains(&"cc 0 10 64".to_string()), "no mixer pan: {:?}", log.0);
+        log.0.clear();
+        let mixer = MixerModel { master_volume: 1.0, tracks: vec![TrackMix { pan: 1.0, volume: 0.5, ..MIX }] };
+        seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
+        assert_eq!(log.0, vec!["cc 0 7 64"], "volume yes, pan no");
+
+        // The lane goes: the slider's pan comes back.
+        log.0.clear();
+        let mut plain = panned(None);
+        plain.tracks[0].controls.clear();
+        plain.tracks[0].mix.pan = 1.0;
+        load(&mut seq, &plain, &mut log);
+        assert!(log.0.contains(&"cc 0 10 127".to_string()), "mixer pan re-sent: {:?}", log.0);
+    }
+
+    #[test]
+    fn expression_rests_unless_a_lane_drives_it_and_drums_take_no_lanes() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let mut keys = track(0, vec![]);
+        keys.controls = vec![ctrl(0, 11, 40)];
+        let mut drums = track(9, vec![]);
+        drums.controls = vec![ctrl(0, 10, 0)];
+        load(&mut seq, &model(vec![keys, drums], None, 1000), &mut log);
+        assert!(log.0.contains(&"cc 0 11 40".to_string()));
+        assert!(!log.0.contains(&"cc 0 11 127".to_string()));
+        assert!(log.0.contains(&"cc 9 11 127".to_string()));
+        assert!(!log.0.contains(&"cc 9 10 0".to_string()), "drum channel lanes ignored");
+    }
+
+    #[test]
+    fn unknown_controllers_are_ignored() {
+        let mut m = panned(None);
+        m.tracks[0].controls.push(ctrl(0, 7, 0));
+        m.tracks[0].controls.push(ctrl(0, 120, 0));
+        let (song, _) = CompiledSong::compile(&m);
+        assert_eq!(song.lanes.len(), 1);
+        assert_eq!(song.lanes[0].controller, 10);
     }
 }

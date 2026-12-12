@@ -33,10 +33,19 @@ export interface TrackMix {
   chorus: number;
 }
 
+/** A MIDI controller change from an automation lane. */
+export interface PlaybackControl {
+  tick: number;
+  controller: number;
+  value: number;
+}
+
 export interface PlaybackTrack extends TrackMix {
   channel: number;
   program: number;
   notes: PlaybackNote[];
+  /** Automation, sorted by tick. Absent or empty when the track has none. */
+  controls?: PlaybackControl[];
 }
 
 /** Mixer-only update, index-aligned with the last PlaybackModel's tracks. */

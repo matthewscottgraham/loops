@@ -25,6 +25,8 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["⌘U", "Make unique"],
       ["↑ ↓ · ⇧↑ ⇧↓", "Transpose clips a semitone · an octave"],
       ["M", "Mute / unmute clips"],
+      ["A", "Show / hide the selected track's automation lanes"],
+      ["Click · drag · double-click", "Automation: add a point · move it (⇧ fine) · delete it"],
       ["⌘E", "Extract loop from the loop region"],
       ["E or double-click", "Open the clip in the Loop view (E again: back to the sequence)"],
       ["⌘C ⌘X ⌘V", "Copy, cut, paste at the playhead"],
