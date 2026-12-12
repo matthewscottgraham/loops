@@ -1,0 +1,66 @@
+# Checks every push and pull request: TypeScript, the UI tests, and the Rust
+# engine (clippy with no warnings, then its tests). macOS, as the engine
+# builds against CoreAudio. Tests that need an audio device are #[ignore]d
+# and don't run here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # The SoundFont is in Git LFS: fetch it once, then from the cache, to
+      # spare the LFS bandwidth allowance.
+      - name: List LFS files
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-ids
+      - uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-ids') }}
+      - name: Fetch LFS files
+        run: git lfs pull
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Type-check and build the UI
+        # The Rust build embeds dist/, so this comes first.
+        run: npm run build
+
+      - name: UI tests
+        run: npm test
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Engine tests
+        working-directory: src-tauri
+        run: cargo test --locked

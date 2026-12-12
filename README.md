@@ -35,6 +35,8 @@ cd src-tauri && cargo test                    # sequencer + SoundFont tests
 cd src-tauri && cargo test -- --include-ignored  # also plays through the audio device
 ```
 
+GitHub Actions runs the type-check, UI tests, clippy (no warnings allowed) and the engine tests on every push to main and on pull requests (`.github/workflows/ci.yml`). The tests that need an audio device don't run there.
+
 ## Layout
 
 - `src/model/`: project types, tempo/time-signature maths, the compiler to the engine format, edit actions, and the undo store.
