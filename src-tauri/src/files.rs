@@ -271,12 +271,25 @@ fn ios_save_target(app: &AppHandle, kind: &str, suggested_name: &str) -> Result<
     Ok(target)
 }
 
+/// An alert attached to the Loops window. On the Mac an alert with no parent
+/// goes through the system's user-notification alerts, which may never show
+/// (seen at launch: the crash-recovery question never appeared, and every
+/// later alert and file action waited behind it). With the window as parent
+/// it's an ordinary sheet on the window.
+fn alert(app: &AppHandle, message: impl Into<String>) -> tauri_plugin_dialog::MessageDialogBuilder<tauri::Wry> {
+    let builder = app.dialog().message(message);
+    #[cfg(desktop)]
+    if let Some(window) = app.get_webview_window("main") {
+        return builder.parent(&window);
+    }
+    builder
+}
+
 /// "Save changes?" Returns "save", "discard" or "cancel".
 #[tauri::command]
 pub async fn ask_unsaved(app: AppHandle, name: String, action: String) -> String {
     let result = answer(|done| {
-        app.dialog()
-            .message(format!("Your changes will be lost if you don't save them before you {action}."))
+        alert(&app, format!("Your changes will be lost if you don't save them before you {action}."))
             .title(format!("Save changes to \u{201c}{name}\u{201d}?"))
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::YesNoCancelCustom("Save".into(), "Don't Save".into(), "Cancel".into()))
@@ -297,8 +310,7 @@ pub async fn ask_unsaved(app: AppHandle, name: String, action: String) -> String
 #[tauri::command]
 pub async fn show_message(app: AppHandle, title: String, message: String, error: bool) {
     answer(|done| {
-        app.dialog()
-            .message(message)
+        alert(&app, message)
             .title(title)
             .kind(if error { MessageDialogKind::Error } else { MessageDialogKind::Info })
             .show(done)
@@ -431,8 +443,7 @@ fn trusted_recovery_path(p: &std::path::Path) -> bool {
 #[tauri::command]
 pub async fn ask(app: AppHandle, title: String, message: String, ok: String, cancel: String) -> bool {
     answer(|done| {
-        app.dialog()
-            .message(message)
+        alert(&app, message)
             .title(title)
             .kind(MessageDialogKind::Warning)
             .buttons(MessageDialogButtons::OkCancelCustom(ok, cancel))
