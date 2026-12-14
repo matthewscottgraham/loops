@@ -44,10 +44,13 @@ targets:
     info:
       path: looper_iOS/Info.plist
       properties:
+        # The name under the icon. PRODUCT_NAME stays Loops: the tauri CLI finds
+        # the built app by tauri.ios.conf.json's productName.
+        CFBundleDisplayName: Crusty Loops
         LSRequiresIPhoneOS: true
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
-        # Saved projects show in the Files app (On My iPhone → Loops).
+        # Saved projects show in the Files app (On My iPhone → Crusty Loops).
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations:

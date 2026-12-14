@@ -3,7 +3,7 @@
 //
 //   node scripts/latest-json.mjs <dir> <tag> <owner/repo> [notes-file]
 //
-// <dir> holds the macOS Loops.app.tar.gz and the Windows *-setup.exe, each
+// <dir> holds the macOS Crusty-Loops.app.tar.gz and the Windows *-setup.exe, each
 // with the .sig file `tauri build` writes beside it when signing.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

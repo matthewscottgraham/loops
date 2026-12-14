@@ -190,7 +190,7 @@ async function offerRecovery() {
   const when = new Date(r.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const recover = await fileIO.ask(
     `Recover unsaved changes to “${r.name}”?`,
-    `Loops didn't quit normally last time. A copy of “${r.name}” with unsaved changes was kept (${when}).`,
+    `Crusty Loops didn't quit normally last time. A copy of “${r.name}” with unsaved changes was kept (${when}).`,
     "Recover",
     "Discard",
   );

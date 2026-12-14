@@ -1,7 +1,7 @@
 [package]
 name = "looper"
 version = "1.2.0"
-description = "Loops: MIDI loop sketchpad"
+description = "Crusty Loops: MIDI loop sketchpad"
 license = "GPL-3.0-or-later"
 edition = "2024"
 

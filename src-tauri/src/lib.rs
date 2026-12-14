@@ -199,7 +199,7 @@ fn find_check_item(items: &[tauri::menu::MenuItemKind<tauri::Wry>], id: &str) ->
     })
 }
 
-/// Tick `appearance` ("system", "light" or "dark") in Loops → Appearance.
+/// Tick `appearance` ("system", "light" or "dark") in Crusty Loops → Appearance.
 /// The UI owns the setting; this only keeps the native menu in step.
 #[tauri::command]
 fn set_appearance_menu(app: tauri::AppHandle, appearance: String) -> Result<(), String> {
@@ -309,14 +309,14 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     )?;
     let app_menu = Submenu::with_items(
         app,
-        "Loops",
+        "Crusty Loops",
         true,
         &[
             &PredefinedMenuItem::about(
                 app,
-                Some("About Loops"),
+                Some("About Crusty Loops"),
                 Some(AboutMetadata {
-                    name: Some("Loops".into()),
+                    name: Some("Crusty Loops".into()),
                     version: Some(app.package_info().version.to_string()),
                     comments: Some("A sketchpad for loops and song ideas.".into()),
                     credits: Some("Sounds: GeneralUser GS by S. Christian Collins.".into()),
@@ -335,7 +335,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::separator(app)?,
             // Custom so unsaved changes can be dealt with first.
-            &MenuItem::with_id(app, "quit", "Quit Loops", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "quit", "Quit Crusty Loops", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let file_menu = Submenu::with_items(

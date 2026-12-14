@@ -90,7 +90,7 @@ describe("installing", () => {
   it("reports a failed install and can try again", async () => {
     await checkForUpdates(false, fake());
     await installUpdate(async () => true, fake({ install: async () => Promise.reject(new Error("bad signature")) }));
-    expect(status()).toEqual({ kind: "error", message: "Couldn't install Loops 1.1.0: bad signature", info: INFO });
+    expect(status()).toEqual({ kind: "error", message: "Couldn't install Crusty Loops 1.1.0: bad signature", info: INFO });
     const install = vi.fn(async () => {});
     await installUpdate(async () => true, fake({ install }));
     expect(install).toHaveBeenCalledOnce();

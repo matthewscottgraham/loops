@@ -69,17 +69,17 @@ export function FileMenuButton() {
                     { label: "New…", onSelect: fileCommands.newProject },
                     { label: "Open…", onSelect: fileCommands.open },
                     { label: "Save As…", onSelect: fileCommands.saveAs, title: "Save a copy under another name; changes save automatically" },
-                    { label: "Import from Project…", onSelect: fileCommands.importFromProject, title: "Bring tracks and loops over from another Loops project" },
+                    { label: "Import from Project…", onSelect: fileCommands.importFromProject, title: "Bring tracks and loops over from another Crusty Loops project" },
                     "separator",
                     { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
                     "separator",
                     { label: "Appearance…", onSelect: () => open("appearance"), title: "Light, dark or follow the system" },
-                    { label: "Acknowledgements", onSelect: openAcknowledgements, title: "Licences of the sounds and libraries in Loops" },
+                    { label: "Acknowledgements", onSelect: openAcknowledgements, title: "Licences of the sounds and libraries in Crusty Loops" },
                   ]
                 : page === "appearance"
                   ? APPEARANCE_ITEMS.map(({ value, label }) => ({ label, checked: currentAppearance() === value, onSelect: () => setAppearance(value) }))
                   : [
-                    { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Loops on the Mac" },
+                    { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Crusty Loops on the Mac" },
                     "separator",
                     { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
                     { label: "Selected loop as MIDI", onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },

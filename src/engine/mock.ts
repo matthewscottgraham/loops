@@ -92,7 +92,7 @@ export const mockEngine = {
   setMixer: async (_m: MixerModel) => {},
   canRenderAudio: false as boolean,
   renderAudio: async (_m: PlaybackModel, _loopPass: boolean, _onProgress: (done: number) => void): Promise<Uint8Array | null> => {
-    throw new Error("Audio export needs the Loops app: the browser preview has no synth.");
+    throw new Error("Audio export needs the Crusty Loops app: the browser preview has no synth.");
   },
   cancelRender: async () => {},
   // Kept for the session only; the preview makes no sound and doesn't count in.

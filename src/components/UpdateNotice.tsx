@@ -19,7 +19,7 @@ export function UpdateNotice() {
 
       {status.kind === "latest" && (
         <>
-          <p className="update-title">Loops is up to date</p>
+          <p className="update-title">Crusty Loops is up to date</p>
           <p className="update-detail">{status.version ? `${status.version} is the latest version.` : "This is the latest version."}</p>
           <div className="update-actions">
             <button className="primary" onClick={dismissUpdate}>
@@ -31,9 +31,9 @@ export function UpdateNotice() {
 
       {status.kind === "available" && (
         <>
-          <p className="update-title">Loops {status.info.version} is available</p>
+          <p className="update-title">Crusty Loops {status.info.version} is available</p>
           <p className="update-detail">
-            You have {status.info.currentVersion}. Installing restarts Loops; you'll be asked about unsaved changes first.
+            You have {status.info.currentVersion}. Installing restarts Crusty Loops; you'll be asked about unsaved changes first.
           </p>
           {status.info.notes && (
             <details className="update-notes">
@@ -42,7 +42,7 @@ export function UpdateNotice() {
             </details>
           )}
           <div className="update-actions">
-            <button onClick={dismissUpdate} title="Remind me next time Loops opens">
+            <button onClick={dismissUpdate} title="Remind me next time Crusty Loops opens">
               Later
             </button>
             <button className="primary" onClick={install}>
@@ -54,7 +54,7 @@ export function UpdateNotice() {
 
       {status.kind === "downloading" && (
         <>
-          <p className="update-title">Downloading Loops {status.info.version}…</p>
+          <p className="update-title">Downloading Crusty Loops {status.info.version}…</p>
           <div
             className="update-progress"
             role="progressbar"
@@ -71,8 +71,8 @@ export function UpdateNotice() {
 
       {status.kind === "installing" && (
         <>
-          <p className="update-title">Installing Loops {status.info.version}…</p>
-          <p className="update-detail">Loops will restart in a moment.</p>
+          <p className="update-title">Installing Crusty Loops {status.info.version}…</p>
+          <p className="update-detail">Crusty Loops will restart in a moment.</p>
         </>
       )}
 

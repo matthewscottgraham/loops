@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Loops",
+  "productName": "Crusty Loops",
   "version": "1.2.0",
   "identifier": "com.matthewscottgraham.loops",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Loops",
+        "title": "Crusty Loops",
         "width": 1280,
         "height": 800,
         "minWidth": 900,
@@ -53,7 +53,7 @@
         "ext": [
           "loops"
         ],
-        "name": "Loops Project",
+        "name": "Crusty Loops Project",
         "role": "Editor",
         "rank": "Owner",
         "exportedType": {
@@ -67,7 +67,7 @@
         "ext": [
           "17t"
         ],
-        "name": "Loops Project (old)",
+        "name": "Crusty Loops Project (old)",
         "role": "Editor",
         "rank": "Owner"
       },

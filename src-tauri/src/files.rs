@@ -154,7 +154,7 @@ fn filter(kind: &str) -> (&'static str, &'static [&'static str]) {
         "tuxguitar" => ("TuxGuitar file", &["tg"]),
         "audio" => ("WAV audio", &["wav"]),
         // Saves use the first extension; .17t is the name before the rename.
-        _ => ("Loops project", &["loops", "17t"]),
+        _ => ("Crusty Loops project", &["loops", "17t"]),
     }
 }
 
@@ -182,7 +182,7 @@ pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) ->
 /// can't write back to. Use the project's file in Documents instead: the one
 /// it was copied from if that's where it came from (same name and contents),
 /// otherwise a copy of it there, so Save overwrites the project the user sees
-/// in Files (On My iPhone → Loops) rather than making "Name 2".
+/// in Files (On My iPhone → Crusty Loops) rather than making "Name 2".
 #[cfg(target_os = "ios")]
 fn ios_adopt(app: &AppHandle, picked: PathBuf) -> Result<PathBuf, String> {
     let dir = app.path().document_dir().map_err(|e| e.to_string())?;
@@ -196,7 +196,7 @@ fn ios_adopt(app: &AppHandle, picked: PathBuf) -> Result<PathBuf, String> {
         same
     } else {
         let t = ios_save_target(app, "project", &name)?;
-        crate::atomic::write(&t, &bytes).map_err(|e| format!("Couldn't copy {name} to Loops: {e}"))?;
+        crate::atomic::write(&t, &bytes).map_err(|e| format!("Couldn't copy {name} to Crusty Loops: {e}"))?;
         t
     };
     // The temporary copy isn't needed any more.
@@ -254,7 +254,7 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
 
 /// iOS has no save dialog worth the name (the system one can only export a
 /// copy), so new saves go to the app's Documents folder, which the Files app
-/// shows as On My iPhone → Loops. A name already taken gets a number.
+/// shows as On My iPhone → Crusty Loops. A name already taken gets a number.
 #[cfg(target_os = "ios")]
 fn ios_save_target(app: &AppHandle, kind: &str, suggested_name: &str) -> Result<PathBuf, String> {
     let dir = app.path().document_dir().map_err(|e| e.to_string())?;
@@ -271,7 +271,7 @@ fn ios_save_target(app: &AppHandle, kind: &str, suggested_name: &str) -> Result<
     Ok(target)
 }
 
-/// An alert attached to the Loops window. On the Mac an alert with no parent
+/// An alert attached to the app's window. On the Mac an alert with no parent
 /// goes through the system's user-notification alerts, which may never show
 /// (seen at launch: the crash-recovery question never appeared, and every
 /// later alert and file action waited behind it). With the window as parent

@@ -1,4 +1,4 @@
-// Update notices: a quiet check at launch and once a day, Loops → Check for
+// Update notices: a quiet check at launch and once a day, Crusty Loops → Check for
 // Updates… on demand, and the install (after unsaved changes are settled,
 // as for Quit). UpdateNotice.tsx shows the state.
 
@@ -64,7 +64,7 @@ export async function installUpdate(settle: () => Promise<boolean>, api: Updates
       else set({ kind: "downloading", info, fraction: p.total ? Math.min(1, p.downloaded / p.total) : null });
     });
   } catch (e) {
-    set({ kind: "error", message: `Couldn't install Loops ${info.version}: ${message(e)}`, info });
+    set({ kind: "error", message: `Couldn't install Crusty Loops ${info.version}: ${message(e)}`, info });
   }
 }
 

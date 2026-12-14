@@ -1,4 +1,4 @@
-// Loops → Acknowledgements (File → Acknowledgements on iPhone/iPad): the
+// Crusty Loops → Acknowledgements (File → Acknowledgements on iPhone/iPad): the
 // licences of the SoundFont and of every library bundled with the app, which
 // their licences ask to travel with it.
 import { useEffect, useRef, useState } from "react";
@@ -38,7 +38,7 @@ export function Acknowledgements() {
           </button>
         </header>
         <p className="ack-intro">
-          Loops is free software under the GNU General Public License, version 3 or later. Its sounds are GeneralUser GS by S. Christian
+          Crusty Loops is free software under the GNU General Public License, version 3 or later. Its sounds are GeneralUser GS by S. Christian
           Collins, and it is built with the open-source libraries below, each under its own licence.
         </p>
         {loaded.state === "loading" && <p className="ack-note">Loading…</p>}

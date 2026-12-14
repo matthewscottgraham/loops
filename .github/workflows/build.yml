@@ -5,7 +5,7 @@
 #
 # App updates: with the TAURI_SIGNING_PRIVATE_KEY secret (and its _PASSWORD)
 # set, each build also makes signed update bundles, and the release gets a
-# latest.json listing them. Installed copies of Loops find that file at
+# latest.json listing them. Installed copies of Crusty Loops find that file at
 # releases/latest, so publishing the draft is what ships the update. Write the
 # notes on the draft: release-notes.yml copies them into latest.json when the
 # release is published (and when its notes are edited later).
@@ -169,9 +169,12 @@ jobs:
         working-directory: ${{ matrix.bundle-dir }}
         run: |
           mkdir -p "$GITHUB_WORKSPACE/out"
-          cp ${{ matrix.files }} "$GITHUB_WORKSPACE/out/"
+          # Spaces become dashes: GitHub renames release files that have spaces
+          # ("Crusty Loops" -> "Crusty.Loops"), which would break latest.json's links.
+          collect() { local name; name=$(basename "$1"); cp "$1" "$GITHUB_WORKSPACE/out/${name// /-}"; }
+          for f in ${{ matrix.files }}; do collect "$f"; done
           shopt -s nullglob
-          for f in ${{ matrix.update-files }}; do cp "$f" "$GITHUB_WORKSPACE/out/"; done
+          for f in ${{ matrix.update-files }}; do collect "$f"; done
           ls -l "$GITHUB_WORKSPACE/out"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -201,7 +204,7 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" out/*
           --repo "$GITHUB_REPOSITORY" --draft --generate-notes
-          --title "Loops ${GITHUB_REF_NAME#v}"
+          --title "Crusty Loops ${GITHUB_REF_NAME#v}"
 
       # latest.json starts with the generated notes; release-notes.yml swaps
       # in the final ones when the release is published.

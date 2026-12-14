@@ -53,7 +53,7 @@ export function onMenu(cb: (id: string) => void): () => void {
   return () => void unlisten.then((stop) => stop());
 }
 
-/** Tick the chosen appearance in the native Loops → Appearance menu. No-op outside Tauri. */
+/** Tick the chosen appearance in the native Crusty Loops → Appearance menu. No-op outside Tauri. */
 export async function syncAppearanceMenu(appearance: "system" | "light" | "dark"): Promise<void> {
   if (!isTauri()) return;
   await invoke<void>("set_appearance_menu", { appearance }).catch(() => {});

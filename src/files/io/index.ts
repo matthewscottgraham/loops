@@ -37,7 +37,7 @@ const MIME: Record<FileKind, string> = { project: "application/json", midi: "aud
 export async function shareFile(kind: FileKind, fileName: string, bytes: Uint8Array): Promise<boolean> {
   const file = new File([bytes as BlobPart], fileName, { type: MIME[kind] });
   if (!navigator.canShare?.({ files: [file] })) {
-    await fileIO.showMessage("Can't share", "This device can't share files from Loops.", true);
+    await fileIO.showMessage("Can't share", "This device can't share files from Crusty Loops.", true);
     return false;
   }
   try {

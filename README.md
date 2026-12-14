@@ -1,8 +1,8 @@
-# Loops
+# Crusty Loops
 
 [![CI](https://github.com/matthewscottgraham/loops/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewscottgraham/loops/actions/workflows/ci.yml)
 
-Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (Loops → Choose SoundFont… on the Mac, or the audio status menu).
+Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (Crusty Loops → Choose SoundFont… on the Mac, or the audio status menu).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/arrange-dark.png"><img alt="The arrangement: tracks of linked loops, with volume and pan automation lanes open" src="docs/screenshots/arrange-light.png"></picture>
 
@@ -11,7 +11,7 @@ Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place link
 - **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Drag loops in from the Loops panel, repeat one by dragging a clip's edge, and split, trim, transpose or mute single clips. Extract loop turns part of the song into a new loop. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo (with tap tempo), time signature and key can change during the song.
 - **Write loops:** a piano roll that snaps to the grid, shades notes outside the song's key and moves notes by steps of its scale, with a collapsible velocity lane and the other tracks drawn faintly behind. A Chords view builds a loop from chord blocks played as block chords or arpeggios. Drum loops open in a step grid.
 - **Mix:** volume, pan, mute, solo, and reverb and chorus sends per track, plus automation lanes for volume, pan, reverb, chorus and vibrato: box-select, move, copy and paste points, and bend segments into curves. Automation moves, copies and pastes with the clips above it (toggle beside Snap). The master has low-pass and high-pass filter lanes for sweeps across the whole mix. Up to 15 instrument tracks (one MIDI channel each) and any number of drum tracks. Play with the metronome on, with a count-in.
-- **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark (Loops → Appearance on the Mac, the File menu on iPhone and iPad).
+- **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark (Crusty Loops → Appearance on the Mac, the File menu on iPhone and iPad).
 - **Files:** projects save as `.loops` files, with Open Recent, and crash recovery keeps a copy of unsaved changes. Imports MIDI (controller changes become automation lanes) and TuxGuitar (`.tg` 0.9–1.1), and brings tracks and loops over from other Loops songs (File → Import from Project…). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
 
 | Loop editor | Drum steps |
@@ -24,7 +24,7 @@ Press **⌘/** (or **?**) in the app for every keyboard shortcut. [DESIGN.md](DE
 
 ## Install
 
-Download the Mac `.dmg` (Apple silicon, macOS 12 or later) or the Windows installer (64-bit) from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Loops updates itself.
+Download the Mac `.dmg` (Apple silicon, macOS 12 or later) or the Windows installer (64-bit) from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Crusty Loops updates itself (earlier versions were called Loops).
 
 From 1.0.2, the Mac app is signed with a Developer ID and notarized by Apple, so it opens like any other app. Earlier versions and the Windows installer aren't signed, so the system asks once:
 
@@ -44,7 +44,7 @@ npm run tauri dev
 
 ### Releases and updates
 
-Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml`, `crates/loops-engine/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
+Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml`, `crates/loops-engine/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Crusty Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
 
 Updates are signed. The private key lives outside the repo, in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; its public half is in `tauri.conf.json` (`plugins.updater.pubkey`), and the app refuses any update not signed with it. Losing the key means installed copies can't update again, so keep a backup. Without the secret, the workflow still builds installers but no update files.
 
@@ -112,7 +112,7 @@ The images above come from `npm run screenshots` (needs Google Chrome). It build
 
 Loops is free software under the [GNU General Public License v3.0](LICENSE) or later, except its audio engine in `crates/loops-engine`, which is under the [MIT licence](crates/loops-engine/LICENSE) so other projects can embed it. The bundled GeneralUser GS SoundFont is © S. Christian Collins, under [its own licence](src-tauri/resources/GeneralUser-GS-LICENSE.txt).
 
-The app also bundles the licence of every Rust crate and npm package it ships with, in [`THIRD-PARTY-LICENSES.txt`](src-tauri/resources/THIRD-PARTY-LICENSES.txt), and shows it under Loops → Acknowledgements (File → Acknowledgements on iPhone and iPad). After adding, removing or updating a dependency, regenerate it and commit the result; CI fails if it's out of date:
+The app also bundles the licence of every Rust crate and npm package it ships with, in [`THIRD-PARTY-LICENSES.txt`](src-tauri/resources/THIRD-PARTY-LICENSES.txt), and shows it under Crusty Loops → Acknowledgements (File → Acknowledgements on iPhone and iPad). After adding, removing or updating a dependency, regenerate it and commit the result; CI fails if it's out of date:
 
 ```bash
 npm run licenses

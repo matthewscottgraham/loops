@@ -22,6 +22,8 @@ import { addTrack } from "../model/actions";
  * 7: a project holds several songs, and loops can link to their source in another.
  */
 export const FILE_FORMAT = 7;
+// The app's name in saved files. It stays "Loops" through the rename to Crusty Loops,
+// so files open in older versions and back.
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
@@ -64,14 +66,14 @@ export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDoc
   try {
     data = JSON.parse(text);
   } catch {
-    throw new ProjectFileError("This file isn't a Loops project (it isn't valid JSON).");
+    throw new ProjectFileError("This file isn't a Crusty Loops project (it isn't valid JSON).");
   }
   if (!isObj(data) || (data.app !== APP && !OLD_APP_NAMES.includes(data.app as string)) || !isObj(data.project)) {
-    throw new ProjectFileError("This file isn't a Loops project.");
+    throw new ProjectFileError("This file isn't a Crusty Loops project.");
   }
   const format = num(data.format, 0);
   if (format > FILE_FORMAT) {
-    throw new ProjectFileError("This project was saved by a newer version of Loops.");
+    throw new ProjectFileError("This project was saved by a newer version of Crusty Loops.");
   }
   if (format < 7) {
     const project = migrate(data.project, fallbackName);
