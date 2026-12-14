@@ -13,13 +13,11 @@ describe("drum kit", () => {
     for (const p of DRUM_PRESETS) expect(p.pitches.every((x) => x in GM_DRUM_NAMES)).toBe(true);
   });
 
-  it("shows the chosen sounds plus whatever the loop plays, in kit order", () => {
-    // Until the song chooses: the rock kit, kicks first and cymbals last.
-    expect(drumRows(undefined, [])).toEqual([36, 38, 42, 46, 44, 41, 45, 48, 49, 57, 51]);
-    expect(new Set(drumRows(undefined, []))).toEqual(new Set(ROCK_KIT));
-    expect(drumRows([42, 36], [38])).toEqual([36, 38, 42]);
-    // Off the GM map: after the kit.
-    expect(drumRows([36], [100])).toEqual([36, 100]);
+  it("shows the chosen sounds plus whatever the loop plays, highest note first (as clips draw them)", () => {
+    // Until the song chooses: the rock kit.
+    expect(drumRows(undefined, [])).toEqual([...ROCK_KIT].sort((a, b) => b - a));
+    expect(drumRows([42, 36], [38])).toEqual([42, 38, 36]);
+    expect(drumRows([36], [100])).toEqual([100, 36]);
   });
 
   it("stores the rock kit as nothing, anything else in kit order", () => {

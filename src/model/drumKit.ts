@@ -11,7 +11,7 @@ export interface DrumGroup {
   pitches: number[];
 }
 
-/** Every GM drum sound, grouped, in the order rows are shown top to bottom. */
+/** Every GM drum sound, grouped as a kit is laid out (the Sounds card's order). */
 export const DRUM_GROUPS: DrumGroup[] = [
   { name: "Kicks and snares", pitches: [36, 35, 38, 40, 37, 39] },
   { name: "Hi-hats", pitches: [42, 46, 44] },
@@ -44,9 +44,9 @@ export const DRUM_PRESETS: DrumPreset[] = [
 /** Kit order: grouped as above; anything else after, lowest first. */
 export const kitOrder = (a: number, b: number) => (ORDER.get(a) ?? 1000 + a) - (ORDER.get(b) ?? 1000 + b);
 
-/** The rows a loop shows: the song's sounds (or the rock kit) and every sound it plays, in kit order. */
+/** The rows a loop shows: the song's sounds (or the rock kit) and every sound it plays, highest note at the top (as clips draw them). */
 export function drumRows(chosen: readonly number[] | undefined, used: Iterable<number>): number[] {
-  return [...new Set([...songDrumSounds(chosen), ...used])].sort(kitOrder);
+  return [...new Set([...songDrumSounds(chosen), ...used])].sort((a, b) => b - a);
 }
 
 /** A sound's name (a note number off the GM map shows as one). */
