@@ -5,16 +5,17 @@ import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
 import { SCALES } from "../model/scales";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
-import { normalizePoints, paramsFor } from "../model/automation";
-import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
+import { MASTER_PARAMS, normalizePoints, PARAM_ORDER, paramsFor } from "../model/automation";
+import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
 import { cleanDrumRows } from "../model/drumKit";
 
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
  * 2: clips can be transposed and muted. 3: tracks can have automation lanes.
  * 4: automation segments can curve. 5: loops have a key, and their notes follow key changes.
+ * 6: the master has low-pass and high-pass filter lanes.
  */
-export const FILE_FORMAT = 5;
+export const FILE_FORMAT = 6;
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
@@ -51,11 +52,9 @@ export function parseProject(text: string, fallbackName = "Untitled"): Project {
   return migrate(data.project, fallbackName);
 }
 
-const AUTO_PARAMS: AutoParam[] = ["volume", "pan", "reverb", "chorus", "vibrato"];
 /** Most points kept per lane: far more than anyone draws, small enough to stay quick. */
 const MAX_POINTS = 10_000;
 
-/** A track's automation lanes, cleaned up; undefined when there are none. */
 /** A loop's key: a pitch class and a scale we know (unknown scales would read as major). */
 function readKey(v: unknown): Pattern["key"] {
   if (!isObj(v) || typeof v.scale !== "string" || !Object.prototype.hasOwnProperty.call(SCALES, v.scale)) return undefined;
@@ -63,10 +62,11 @@ function readKey(v: unknown): Pattern["key"] {
   return Number.isInteger(root) && root >= 0 ? { root, scale: v.scale } : undefined;
 }
 
-function readAutomation(v: unknown): Track["automation"] {
+/** Automation lanes for `params` (a track's, or the master's), cleaned up; undefined when there are none. */
+function readAutomation(v: unknown, params: AutoParam[]): Automation | undefined {
   if (!isObj(v)) return undefined;
-  const out: Track["automation"] = {};
-  for (const param of AUTO_PARAMS) {
+  const out: Automation = {};
+  for (const param of params) {
     const points = normalizePoints(
       arr(v[param])
         .filter(isObj)
@@ -99,7 +99,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
         reverb: num(t.reverb, 40 / 127, 0, 1),
         chorus: num(t.chorus, 0, 0, 1),
       };
-      const automation = readAutomation(t.automation);
+      const automation = readAutomation(t.automation, PARAM_ORDER);
       if (automation) track.automation = automation;
       return track;
     });
@@ -211,7 +211,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     name: str(p.name, fallbackName),
     tempoMap: normalizeTempoMap(tempoMap.length ? tempoMap : [{ tick: 0, bpm: 120 }]),
     meterMap: normalizeMeterMap(meterMap.length ? meterMap : [{ bar: 0, num: 4, den: 4 }]),
-    master: { volume: num(isObj(p.master) ? p.master.volume : undefined, 0.8, 0, 1) },
+    master: readMaster(p.master),
     tracks,
     patterns,
     clips,
@@ -222,6 +222,15 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     ...readView(p.view, tracks),
     ...readDrumSounds(p.drumSounds),
   };
+}
+
+/** The master volume, and its filter lanes if it has any. */
+function readMaster(v: unknown): Master {
+  const raw = isObj(v) ? v : {};
+  const master: Master = { volume: num(raw.volume, 0.8, 0, 1) };
+  const automation = readAutomation(raw.automation, MASTER_PARAMS);
+  if (automation) master.automation = automation;
+  return master;
 }
 
 /** The song's drum sounds, if it chose its own. */
@@ -237,11 +246,13 @@ function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
   const raw = isObj(v.lanes) ? v.lanes : null;
   if (raw) {
     const lanes: Record<string, AutoParam[]> = {};
-    for (const t of tracks) {
-      const shown = arr(raw[t.id]).filter((p): p is AutoParam => typeof p === "string" && paramsFor(t).includes(p as AutoParam));
+    const keep = (id: string, params: AutoParam[]) => {
+      const shown = arr(raw[id]).filter((p): p is AutoParam => typeof p === "string" && params.includes(p as AutoParam));
       const unique = [...new Set(shown)];
-      if (unique.length) lanes[t.id] = unique;
-    }
+      if (unique.length) lanes[id] = unique;
+    };
+    for (const t of tracks) keep(t.id, paramsFor(t));
+    keep(MASTER_ID, MASTER_PARAMS);
     if (Object.keys(lanes).length) view.lanes = lanes;
   }
   // Only "off" is worth keeping: on is the default.

@@ -14,9 +14,10 @@ use std::sync::{Arc, Mutex};
 use crossbeam_channel::{Receiver, Sender};
 use rustysynth::Synthesizer;
 
+use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
 use crate::metronome::{Click, MetronomeSettings};
-use crate::model::{CompiledSong, MixerModel, PlaybackModel, ResolvedMix};
+use crate::model::{CompiledSong, MasterParam, MixerModel, PlaybackModel, ResolvedMix};
 use crate::sequencer::{Beat, MidiSink, Sequencer};
 
 /// Frames rendered per sequencer step; bounds event timing jitter
@@ -199,6 +200,9 @@ impl MidiSink for LiveSink<'_> {
     fn program_change(&mut self, channel: u8, program: u8) {
         self.song.program_change(channel, program);
     }
+    fn master(&mut self, param: MasterParam, value: f32, jump: bool) {
+        self.song.master(param, value, jump);
+    }
     fn beat(&mut self, beat: Beat) {
         if beat.count_in || self.metronome.enabled {
             self.click.trigger(beat.accent);
@@ -206,10 +210,11 @@ impl MidiSink for LiveSink<'_> {
     }
 }
 
-/// The synth: everything in the song, and no
+/// The synth and the master filters' targets: everything in the song, and no
 /// metronome (also used by offline rendering, so exports never click).
 pub(crate) struct SongSink<'a> {
     pub(crate) synth: &'a mut Synthesizer,
+    pub(crate) filters: &'a mut FilterTargets,
 }
 
 impl MidiSink for SongSink<'_> {
@@ -224,6 +229,9 @@ impl MidiSink for SongSink<'_> {
     }
     fn program_change(&mut self, channel: u8, program: u8) {
         self.synth.process_midi_message(channel as i32, 0xC0, program as i32, 0);
+    }
+    fn master(&mut self, param: MasterParam, value: f32, jump: bool) {
+        self.filters.set(param, value, jump);
     }
 }
 
@@ -240,6 +248,10 @@ pub struct Player {
     left: Vec<f32>,
     right: Vec<f32>,
     click: Click,
+    /// Where the song's master filter lanes put the filters now.
+    targets: FilterTargets,
+    /// The master filters, then master volume, make-up gain and limiter: the same as exports use.
+    filters: MasterFilters,
     master: MasterBus,
     metronome: MetronomeSettings,
     click_left: Vec<f32>,
@@ -261,6 +273,8 @@ impl Player {
             left: vec![0.0; SUB_BLOCK],
             right: vec![0.0; SUB_BLOCK],
             click: Click::new(sample_rate as f32),
+            targets: FilterTargets::default(),
+            filters: MasterFilters::new(sample_rate as f32),
             master: MasterBus::new(sample_rate as f32),
             metronome: metronome.sanitized(),
             click_left: vec![0.0; SUB_BLOCK],
@@ -270,7 +284,7 @@ impl Player {
 
     fn handle_commands(&mut self) {
         while let Ok(cmd) = self.rx.try_recv() {
-            let mut sink = SongSink { synth: &mut self.synth };
+            let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
             match cmd {
                 Command::SetSong(song, mix) => {
                     let (old_song, old_mix) = self.seq.set_song(song, mix, &mut sink);
@@ -315,7 +329,7 @@ impl Player {
                     std::mem::swap(&mut self.synth, &mut *synth);
                     let _ = self.garbage_tx.try_send(Garbage::Synth(synth));
                     // The new synth starts blank: restore instruments and mixer settings.
-                    let mut sink = SongSink { synth: &mut self.synth };
+                    let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
                     self.seq.resync(&mut sink);
                     if self.audition.is_playing() {
                         self.audition.resync(&mut sink);
@@ -338,11 +352,12 @@ impl Player {
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(SUB_BLOCK);
-            let mut sink = LiveSink { song: SongSink { synth: &mut self.synth }, click: &mut self.click, metronome: self.metronome };
+            let mut sink = LiveSink { song: SongSink { synth: &mut self.synth, filters: &mut self.targets }, click: &mut self.click, metronome: self.metronome };
             self.seq.advance(n, self.sample_rate, &mut sink);
             self.audition.advance(n, self.sample_rate, &mut sink);
             let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
             self.synth.render(l, r);
+            self.filters.process(l, r, &mut self.targets);
             // The level meter reads what comes out of the limiter.
             peak = peak.max(self.master.process(l, r, gain));
             // The click, at its own volume and outside the level meter.
@@ -393,6 +408,7 @@ mod tests {
                 controls: vec![],
             }],
             no_clicks: true,
+            master_controls: vec![],
         }
     }
 

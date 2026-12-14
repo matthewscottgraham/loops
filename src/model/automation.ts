@@ -1,19 +1,22 @@
-// Track automation: lanes of points that change a mixer value over the song
-// (volume, pan, the effect sends, vibrato). The compiler turns each lane into
-// MIDI CC events for the engine and the MIDI export; drum tracks, which share
-// channel 10, get their volume lane as note velocities instead.
+// Automation: lanes of points that change a value over the song. A track's
+// lanes change its mixer values (volume, pan, the effect sends, vibrato): the
+// compiler turns each into MIDI CC events for the engine and the MIDI export,
+// and drum tracks, which share channel 10, get their volume lane as note
+// velocities instead. The master's lanes move its low-pass and high-pass
+// filters: the engine gets them as master controls, and MIDI has no way to
+// carry them.
 
-import type { PlaybackControl } from "../engine/types";
-import type { AutoParam, AutoPoint, Track } from "./types";
+import type { MasterControl, PlaybackControl } from "../engine/types";
+import type { AutoParam, AutoPoint, LaneOwner, Master, Track } from "./types";
 
 export interface ParamInfo {
   label: string;
-  /** MIDI controller the lane sends. */
-  cc: number;
+  /** MIDI controller the lane sends (track lanes only). */
+  cc?: number;
   /** Readout for a 0–1 lane value. */
   format: (v: number) => string;
   /** What the lane rests at with no points: the track's own value, or neutral. */
-  rest: (t: Track) => number;
+  rest: (t: LaneOwner) => number;
   /** The track control the lane replaces while it has points (volume multiplies instead). */
   replaces?: "pan" | "reverb" | "chorus";
 }
@@ -26,23 +29,43 @@ export function formatPanValue(v: number): string {
   return p === 0 ? "C" : p < 0 ? `L${-p}` : `R${p}`;
 }
 
+/** A master filter's cutoff for a 0–1 lane value: 20 Hz to 20 kHz, evenly in octaves (as the engine's filter.rs). */
+export const cutoffHz = (v: number) => 20 * 1000 ** Math.min(1, Math.max(0, v));
+
+/** Within this of its resting value a filter is off (as the engine judges it). */
+const FILTER_REST = 1e-3;
+
+export function formatCutoff(v: number, rest: number): string {
+  if (Math.abs(v - rest) < FILTER_REST) return "Off";
+  const hz = cutoffHz(v);
+  return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10_000 ? 0 : 1)} kHz` : `${Math.round(hz)} Hz`;
+}
+
+export const isTrack = (o: LaneOwner): o is Track => "isDrum" in o;
+
 export const AUTO_PARAMS: Record<AutoParam, ParamInfo> = {
   volume: { label: "Volume", cc: 11, format: percent, rest: () => 1 },
-  pan: { label: "Pan", cc: 10, format: formatPanValue, rest: (t) => (t.pan + 1) / 2, replaces: "pan" },
-  reverb: { label: "Reverb", cc: 91, format: percent, rest: (t) => t.reverb, replaces: "reverb" },
-  chorus: { label: "Chorus", cc: 93, format: percent, rest: (t) => t.chorus, replaces: "chorus" },
+  pan: { label: "Pan", cc: 10, format: formatPanValue, rest: (t) => (isTrack(t) ? (t.pan + 1) / 2 : 0.5), replaces: "pan" },
+  reverb: { label: "Reverb", cc: 91, format: percent, rest: (t) => (isTrack(t) ? t.reverb : 0), replaces: "reverb" },
+  chorus: { label: "Chorus", cc: 93, format: percent, rest: (t) => (isTrack(t) ? t.chorus : 0), replaces: "chorus" },
   vibrato: { label: "Vibrato", cc: 1, format: percent, rest: () => 0 },
+  lowpass: { label: "Low-pass", format: (v) => formatCutoff(v, 1), rest: () => 1 },
+  highpass: { label: "High-pass", format: (v) => formatCutoff(v, 0), rest: () => 0 },
 };
 
+/** A track's lanes. */
 export const PARAM_ORDER: AutoParam[] = ["volume", "pan", "reverb", "chorus", "vibrato"];
+/** The master's lanes. */
+export const MASTER_PARAMS: AutoParam[] = ["lowpass", "highpass"];
+const ALL_PARAMS: AutoParam[] = [...PARAM_ORDER, ...MASTER_PARAMS];
 
-/** Drum tracks share channel 10, so only their volume (as velocity) can follow a lane. */
-export const paramsFor = (t: Track): AutoParam[] => (t.isDrum ? ["volume"] : PARAM_ORDER);
+/** Drum tracks share channel 10, so only their volume (as velocity) can follow a lane. The master has its filters. */
+export const paramsFor = (o: LaneOwner): AutoParam[] => (isTrack(o) ? (o.isDrum ? ["volume"] : PARAM_ORDER) : MASTER_PARAMS);
 
-export const lanePoints = (t: Track, p: AutoParam): AutoPoint[] => t.automation?.[p] ?? [];
+export const lanePoints = (t: LaneOwner, p: AutoParam): AutoPoint[] => t.automation?.[p] ?? [];
 
 /** True while a lane with points drives this parameter. */
-export const isAutomated = (t: Track, p: AutoParam) => paramsFor(t).includes(p) && lanePoints(t, p).length > 0;
+export const isAutomated = (t: LaneOwner, p: AutoParam) => paramsFor(t).includes(p) && lanePoints(t, p).length > 0;
 
 /**
  * The lane's value at `tick`: held before the first point and after the last,
@@ -204,7 +227,36 @@ export function laneControls(points: AutoPoint[], cc: number, endTick: number, p
 /** CC events for a track's lanes (pitched tracks only; drums use velocity). */
 export function trackControls(t: Track, endTick: number, ppq: number): PlaybackControl[] {
   if (t.isDrum || !t.automation) return [];
-  return PARAM_ORDER.flatMap((p) => laneControls(lanePoints(t, p), AUTO_PARAMS[p].cc, endTick, ppq)).sort((a, b) => a.tick - b.tick);
+  return PARAM_ORDER.flatMap((p) => laneControls(lanePoints(t, p), AUTO_PARAMS[p].cc!, endTick, ppq)).sort((a, b) => a.tick - b.tick);
+}
+
+/** The engine keeps master values at 16 bits: send a change once it's this big. */
+const MASTER_STEP = 1 / 65_535;
+
+/**
+ * Master filter changes for the engine: each point, and along ramps and
+ * curves a value every 64th note when it has moved by a 16-bit step.
+ */
+export function masterControls(master: Master, endTick: number, ppq: number): MasterControl[] {
+  if (!master.automation) return [];
+  const step = ppq / 16;
+  const out: MasterControl[] = [];
+  for (const param of MASTER_PARAMS) {
+    const pts = lanePoints(master, param);
+    if (!pts.length) continue;
+    const add = (tick: number, value: number, force = false) => {
+      const last = out.length && out[out.length - 1].param === param ? out[out.length - 1] : null;
+      if (force || !last || Math.abs(last.value - value) >= MASTER_STEP) out.push({ tick: Math.round(tick), param: param as MasterControl["param"], value });
+    };
+    add(0, pts[0].value, true);
+    pts.forEach((p, i) => {
+      const next = pts[i + 1];
+      add(p.tick, p.value, true);
+      if (!next || p.step || next.value === p.value) return;
+      for (let t = p.tick + step; t < next.tick && t < endTick; t += step) add(t, valueAt(pts, t));
+    });
+  }
+  return out.sort((a, b) => a.tick - b.tick);
 }
 
 // ── Edits (on an Immer draft) ─────────────────────────────────────────────
@@ -225,7 +277,7 @@ export function normalizePoints(points: AutoPoint[]): AutoPoint[] {
   return sorted.filter((p, i) => i === sorted.length - 1 || sorted[i + 1].tick !== p.tick);
 }
 
-function setLane(t: Track, param: AutoParam, points: AutoPoint[]) {
+function setLane(t: LaneOwner, param: AutoParam, points: AutoPoint[]) {
   const auto = { ...(t.automation ?? {}) };
   if (points.length) auto[param] = normalizePoints(points);
   else delete auto[param];
@@ -234,13 +286,13 @@ function setLane(t: Track, param: AutoParam, points: AutoPoint[]) {
 }
 
 /** Add (or replace, at the same tick) a point. Returns its index after sorting. */
-export function addPoint(t: Track, param: AutoParam, point: AutoPoint): number {
+export function addPoint(t: LaneOwner, param: AutoParam, point: AutoPoint): number {
   setLane(t, param, [...lanePoints(t, param), point]);
   return lanePoints(t, param).findIndex((p) => p.tick === Math.max(0, Math.round(point.tick)));
 }
 
 /** Move point `index` to `to`. Returns its new index (it may pass its neighbours). */
-export function movePoint(t: Track, param: AutoParam, index: number, to: { tick: number; value: number }): number {
+export function movePoint(t: LaneOwner, param: AutoParam, index: number, to: { tick: number; value: number }): number {
   const pts = lanePoints(t, param).map((p) => ({ ...p }));
   if (!pts[index]) return index;
   const moved = { ...pts[index], tick: to.tick, value: to.value };
@@ -249,7 +301,7 @@ export function movePoint(t: Track, param: AutoParam, index: number, to: { tick:
   return lanePoints(t, param).findIndex((p) => p.tick === Math.max(0, Math.round(to.tick)));
 }
 
-export function deletePoints(t: Track, param: AutoParam, indices: number[]) {
+export function deletePoints(t: LaneOwner, param: AutoParam, indices: number[]) {
   setLane(
     t,
     param,
@@ -257,7 +309,7 @@ export function deletePoints(t: Track, param: AutoParam, indices: number[]) {
   );
 }
 
-export function setPointStep(t: Track, param: AutoParam, index: number, step: boolean) {
+export function setPointStep(t: LaneOwner, param: AutoParam, index: number, step: boolean) {
   setLane(
     t,
     param,
@@ -265,12 +317,12 @@ export function setPointStep(t: Track, param: AutoParam, index: number, step: bo
   );
 }
 
-export const clearLane = (t: Track, param: AutoParam) => setLane(t, param, []);
+export const clearLane = (t: LaneOwner, param: AutoParam) => setLane(t, param, []);
 
 /** Replace a lane's points (cleaned up); drops the lane when empty. */
-export const setLanePoints = (t: Track, param: AutoParam, points: AutoPoint[]) => setLane(t, param, points);
+export const setLanePoints = (t: LaneOwner, param: AutoParam, points: AutoPoint[]) => setLane(t, param, points);
 
-export function setPointCurve(t: Track, param: AutoParam, index: number, curve: number) {
+export function setPointCurve(t: LaneOwner, param: AutoParam, index: number, curve: number) {
   setLane(
     t,
     param,
@@ -319,7 +371,7 @@ export function copyPoints(points: AutoPoint[], indices: number[]): AutoPoint[] 
  * their span, and the lane is pinned just outside it, so the line before
  * and after carries on as it was. Returns the pasted points' indices.
  */
-export function pastePoints(t: Track, param: AutoParam, clip: AutoPoint[], at: number): number[] {
+export function pastePoints(t: LaneOwner, param: AutoParam, clip: AutoPoint[], at: number): number[] {
   if (!clip.length) return [];
   const start = Math.max(0, Math.round(at));
   const end = start + clip[clip.length - 1].tick;
@@ -335,9 +387,9 @@ export function pastePoints(t: Track, param: AutoParam, clip: AutoPoint[], at: n
  * points after move with the music; removed ones go, and the lane keeps the
  * value it had at the cut so nothing jumps.
  */
-export function shiftAutomation(t: Track, at: number, delta: number) {
+export function shiftAutomation(t: LaneOwner, at: number, delta: number) {
   if (!t.automation) return;
-  for (const param of PARAM_ORDER) {
+  for (const param of ALL_PARAMS) {
     const pts = lanePoints(t, param);
     if (!pts.length) continue;
     if (delta >= 0) {
@@ -362,10 +414,10 @@ export function shiftAutomation(t: Track, at: number, delta: number) {
  * pinned at the section's edges first, so the original and the copy each
  * play exactly as the section did.
  */
-export function duplicateAutomation(t: Track, from: number, to: number) {
+export function duplicateAutomation(t: LaneOwner, from: number, to: number) {
   if (!t.automation || to <= from) return;
   const len = to - from;
-  for (const param of PARAM_ORDER) {
+  for (const param of ALL_PARAMS) {
     const pts = lanePoints(t, param);
     if (!pts.length) continue;
     const pinned = withPins(pts, [from, to - 1, to]);

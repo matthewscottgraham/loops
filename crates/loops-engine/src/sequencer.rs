@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::model::{CompiledSong, EventKind, ResolvedMix, NUM_CHANNELS};
+use crate::model::{CompiledSong, EventKind, MasterParam, ResolvedMix, MASTER_STEPS, NUM_CHANNELS};
 
 /// The mixer's controllers, in the order of `ResolvedMix::channel_ccs`.
 const MIXER_CCS: [u8; 4] = [7, 10, 91, 93];
@@ -21,6 +21,10 @@ pub trait MidiSink {
     fn program_change(&mut self, channel: u8, program: u8);
     /// A beat passed (the metronome's cue). Most sinks ignore it.
     fn beat(&mut self, _beat: Beat) {}
+    /// A master filter moved to `value` (0–1): gliding there from a lane
+    /// event, or with `jump` after a seek, loop wrap or new song. Sinks
+    /// without filters ignore it.
+    fn master(&mut self, _param: MasterParam, _value: f32, _jump: bool) {}
 }
 
 /// A beat of the song or of the count-in.
@@ -172,10 +176,19 @@ impl Sequencer {
             sink.control_change(lane.channel, lane.controller, lane.value_at(self.tick));
             forget_mixer_cc(&mut self.sent, lane.channel, lane.controller);
         }
+        for lane in &self.song.master_lanes {
+            sink.master(lane.param, lane.value_at(self.tick), true);
+        }
     }
 
-    /// Expression and modulation back to rest on used channels without a lane for them.
+    /// Expression and modulation back to rest on used channels without a lane
+    /// for them, and master filters without a lane back to rest.
     fn reset_unautomated(&mut self, sink: &mut impl MidiSink) {
+        for param in MasterParam::ALL {
+            if !self.song.has_master_lane(param) {
+                sink.master(param, param.rest(), true);
+            }
+        }
         for (ch, prog) in self.song.channel_programs().iter().enumerate() {
             if prog.is_none() {
                 continue;
@@ -338,6 +351,7 @@ impl Sequencer {
                     sink.control_change(ev.channel, ev.key, value);
                     forget_mixer_cc(&mut self.sent, ev.channel, ev.key);
                 }
+                EventKind::Master { value } => sink.master(MasterParam::from_index(ev.key), f32::from(value) / MASTER_STEPS, false),
             }
             self.cursor += 1;
         }
@@ -382,6 +396,9 @@ mod tests {
         fn beat(&mut self, b: Beat) {
             self.0.push(format!("beat{}{}", if b.accent { " accent" } else { "" }, if b.count_in { " count-in" } else { "" }));
         }
+        fn master(&mut self, p: MasterParam, v: f32, jump: bool) {
+            self.0.push(format!("master {p:?} {v:.3}{}", if jump { " jump" } else { "" }));
+        }
     }
     impl Log {
         fn notes(&self) -> Vec<&str> {
@@ -412,7 +429,7 @@ mod tests {
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![] }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -505,11 +522,11 @@ mod tests {
         let mut seq = Sequencer::new();
         let mut log = Log::default();
         let song = load(&mut seq, &model(vec![track(0, vec![]), track(1, vec![])], None, 0), &mut log);
-        // Programs, expression and modulation back to rest, then the mixer.
+        // Programs, master filters, expression and modulation back to rest, then the mixer.
         assert_eq!(
             log.0,
             vec![
-                "pc 0 0", "pc 1 0", "cc 0 11 127", "cc 0 1 0", "cc 1 11 127", "cc 1 1 0",
+                "pc 0 0", "pc 1 0", "master Lowpass 1.000 jump", "master Highpass 0.000 jump", "cc 0 11 127", "cc 0 1 0", "cc 1 11 127", "cc 1 1 0",
                 "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 1 7 127", "cc 1 10 64", "cc 1 91 0", "cc 1 93 0"
             ]
         );
@@ -532,7 +549,7 @@ mod tests {
         load(&mut seq, &m, &mut log);
         log.0.clear();
         seq.resync(&mut log);
-        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 0 11 127", "cc 0 1 0"]);
+        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "master Lowpass 1.000 jump", "master Highpass 0.000 jump", "cc 0 11 127", "cc 0 1 0"]);
     }
 
     #[test]
@@ -764,5 +781,55 @@ mod tests {
         let (song, _) = CompiledSong::compile(&m);
         assert_eq!(song.lanes.len(), 1);
         assert_eq!(song.lanes[0].controller, 10);
+    }
+
+    fn masters(log: &Log) -> Vec<&str> {
+        log.0.iter().map(|s| s.as_str()).filter(|s| s.starts_with("master")).collect()
+    }
+
+    fn master_point(tick: u64, param: MasterParam, value: f32) -> MasterControlIn {
+        MasterControlIn { tick, param, value }
+    }
+
+    #[test]
+    fn master_lanes_compile_checked_and_from_tick_zero() {
+        let mut m = model(vec![track(0, vec![note(0, 480, 60)])], None, 3840);
+        m.master_controls = vec![
+            master_point(960, MasterParam::Lowpass, 0.5),
+            master_point(1920, MasterParam::Lowpass, f32::NAN),
+            master_point(1920, MasterParam::Lowpass, 3.0),
+            master_point(480, MasterParam::Unknown, 0.2),
+        ];
+        let (song, _) = CompiledSong::compile(&m);
+        assert_eq!(song.master_lanes.len(), 1, "no high-pass lane, nothing for the unknown filter");
+        let lane = &song.master_lanes[0];
+        assert_eq!(lane.param, MasterParam::Lowpass);
+        assert_eq!(lane.points, vec![(0, 32768), (960, 32768), (1920, 65535)], "seeded at 0, NaN dropped, 3 clamped to 1");
+        assert!((lane.value_at(1000.0) - 0.5).abs() < 1e-4);
+        assert!(song.has_master_lane(MasterParam::Lowpass) && !song.has_master_lane(MasterParam::Highpass));
+    }
+
+    #[test]
+    fn master_lanes_play_rest_and_chase() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let mut m = model(vec![track(0, vec![note(0, 480, 60)])], None, 3840);
+        m.master_controls = vec![master_point(0, MasterParam::Lowpass, 0.2), master_point(960, MasterParam::Lowpass, 0.8)];
+        load(&mut seq, &m, &mut log);
+        let loaded = masters(&log);
+        assert!(loaded.contains(&"master Highpass 0.000 jump"), "the high-pass has no lane: back to rest");
+        assert!(loaded.contains(&"master Lowpass 0.200 jump"), "the low-pass jumps to its lane");
+        log.0.clear();
+        seq.play();
+        seq.advance(961, SR, &mut log);
+        assert_eq!(masters(&log), vec!["master Lowpass 0.200", "master Lowpass 0.800"], "events at their ticks, gliding");
+        log.0.clear();
+        seq.seek(100.0, &mut log);
+        assert_eq!(masters(&log), vec!["master Lowpass 0.200 jump"], "a seek jumps to the lane's value");
+        // A song without master lanes puts both filters back at rest.
+        log.0.clear();
+        load(&mut seq, &model(vec![track(0, vec![])], None, 3840), &mut log);
+        let rested = masters(&log);
+        assert!(rested.contains(&"master Lowpass 1.000 jump") && rested.contains(&"master Highpass 0.000 jump"), "{rested:?}");
     }
 }

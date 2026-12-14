@@ -1,6 +1,6 @@
-// One automation lane under a track: a header naming the parameter (with its
-// value at the playhead, or how many points are selected, and a menu), and
-// the line of points to draw on.
+// One automation lane under a track or the master: a header naming the
+// parameter (with its value at the playhead, or how many points are selected,
+// and a menu), and the line of points to draw on.
 //
 // Mouse: click empty space to add a point; drag empty space to box-select
 // (⇧ adds); drag a point to move it with the rest of the selection (⇧ moves
@@ -11,10 +11,10 @@
 // selected point for its menu; handles show on selected points' segments.
 
 import { useRef, useState } from "react";
-import { AUTO_PARAMS, lanePoints, paramsFor, shape, valueAt } from "../../model/automation";
+import { AUTO_PARAMS, isTrack, lanePoints, paramsFor, shape, valueAt } from "../../model/automation";
 import { snapTick } from "../../model/time";
-import type { AutoParam, AutoPoint, Track } from "../../model/types";
-import { automationEdits, focusLane, hideLane, isPointSelected, selectPoint, selectPoints, showLane, useAutomation } from "../../state/automation";
+import type { AutoParam, AutoPoint, LaneOwner } from "../../model/types";
+import { automationEdits, focusLane, hideLane, isPointSelected, ownerById, selectPoint, selectPoints, showLane, useAutomation } from "../../state/automation";
 import { useProject } from "../../state/project";
 import { useTransport } from "../../state/transport";
 import { useView } from "../../state/view";
@@ -45,7 +45,20 @@ function track(el: HTMLElement, e: React.PointerEvent, move: (ev: PointerEvent) 
   el.addEventListener("pointercancel", done);
 }
 
-export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number; carry?: Carry }) {
+/** Who a lane belongs to: a track, or the master (`id` MASTER_ID), with how to name and colour it. */
+export interface LaneOwnerView {
+  id: string;
+  owner: LaneOwner;
+  name: string;
+  color: string;
+}
+
+/** Shown on the lane until it has points: what the parameter does meanwhile. */
+const restingText = (o: LaneOwner, param: AutoParam) =>
+  isTrack(o) ? `${AUTO_PARAMS[param].label.toLowerCase()} stays at the track's setting` : "the filter stays off";
+
+export function AutomationLane({ owner: view, param, slot, lanes, k, width, carry }: { owner: LaneOwnerView; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number; carry?: Carry }) {
+  const trk = view.owner;
   const compact = useCompact();
   const h = compact ? 40 : 48;
   const info = AUTO_PARAMS[param];
@@ -58,10 +71,10 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
   const [box, setBox] = useState<Box | null>(null);
   const [hoverSeg, setHoverSeg] = useState<number | null>(null);
 
-  const lane = { trackId: trk.id, param };
-  const laneKey = `${trk.id}:${param}`;
+  const lane = { trackId: view.id, param };
+  const laneKey = `${view.id}:${param}`;
   const rest = info.rest(trk);
-  const selHere = selected && selected.trackId === trk.id && selected.param === param ? selected.indices : [];
+  const selHere = selected && selected.trackId === view.id && selected.param === param ? selected.indices : [];
   const isSel = (i: number) => isPointSelected(selected, { ...lane, index: i });
   const now = points.length ? valueAt(points, tick) : rest;
   const y = (v: number) => PAD + (1 - v) * (h - 2 * PAD);
@@ -158,7 +171,7 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
       const dTick = ev.shiftKey ? 0 : snapped(anchor.tick + dx, ev.metaKey) - anchor.tick;
       const dValue = ev.shiftKey ? fineValue(ev.clientY - start.y) : valueFromY(local(ev).y) - anchor.value;
       const now = automationEdits.moveFrom(lane, from, indices, dTick, dValue, gesture);
-      const moved1 = lanePoints(useProject.getState().project.tracks.find((t) => t.id === trk.id) ?? trk, param);
+      const moved1 = lanePoints(ownerById(useProject.getState().project, view.id) ?? trk, param);
       const at = now.map((i) => moved1[i]).find((p) => p && p.tick === Math.max(0, anchor.tick + dTick)) ?? moved1[now[0]];
       if (at) setReadout({ x: at.tick * k, y: y(at.value), text: indices.length > 1 ? `${info.format(at.value)} · ${indices.length} points` : info.format(at.value) });
     }, () => {
@@ -233,7 +246,7 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
       if (seg !== null) return dragBend(e, seg);
     }
     const pos = local(e);
-    const addHere = () => automationEdits.add(trk.id, param, snapped(pos.x / k), valueFromY(pos.y));
+    const addHere = () => automationEdits.add(view.id, param, snapped(pos.x / k), valueFromY(pos.y));
     if (e.pointerType === "touch") {
       // A finger scrolls the timeline: a tap adds a point; hold, then drag, to box-select.
       const start = { x: e.clientX, y: e.clientY };
@@ -291,7 +304,11 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
     e.currentTarget.style.cursor = handleUnder(e) !== null ? "ns-resize" : pointAt(e) !== null ? "grab" : "";
   };
 
-  const hint = trk.isDrum ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)." : "";
+  const hint = !isTrack(trk)
+    ? "Filters on the whole mix: the low-pass takes off the highs as it closes, the high-pass the lows. Audio export follows them; MIDI files can't carry them."
+    : trk.isDrum
+      ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)."
+      : "";
   const r = compact ? 6 : 4.5;
   const hr = compact ? 5 : 3.5;
   const many = selHere.length > 1;
@@ -300,7 +317,7 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
 
   return (
     <div className="row auto-row" style={{ height: h }}>
-      <LaneHeader track={trk} param={param} slot={slot} lanes={lanes} value={headerValue} valueTitle={many ? `${selHere.length} points selected` : undefined} automated={points.length > 0 || many} hint={hint} />
+      <LaneHeader owner={view} param={param} slot={slot} lanes={lanes} value={headerValue} valueTitle={many ? `${selHere.length} points selected` : undefined} automated={points.length > 0 || many} hint={hint} />
       <div
         ref={laneRef}
         className="lane auto-lane"
@@ -313,10 +330,10 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
         title={
           points.length
             ? "Click to add a point, drag to box-select; drag points to move them (⇧ fine value); drag a segment's middle handle to curve it"
-            : `Click to add a point. Until then ${info.label.toLowerCase()} stays at the track's setting.`
+            : `Click to add a point. Until then ${restingText(trk, param)}.`
         }
       >
-        <svg className="auto-svg" width={width} height={h} style={{ color: trk.color }}>
+        <svg className="auto-svg" width={width} height={h} style={{ color: view.color }}>
           {/* A clip drag in progress: the automation it will take along, and where it will land. */}
           {carry && points.some((p) => carry.from.some((s) => p.tick >= s.start && p.tick < s.end)) && (
             <>
@@ -347,20 +364,20 @@ export function AutomationLane({ track: trk, param, slot, lanes, k, width, carry
       </div>
       {menu && (
         <Popover at={menu.at} onClose={() => setMenu(null)}>
-          <PointMenu track={trk} param={param} index={menu.index} tick={menu.tick} onClose={() => setMenu(null)} />
+          <PointMenu owner={view} param={param} index={menu.index} tick={menu.tick} onClose={() => setMenu(null)} />
         </Popover>
       )}
     </div>
   );
 }
 
-function PointMenu({ track: trk, param, index, tick, onClose }: { track: Track; param: AutoParam; index: number | null; tick: number; onClose: () => void }) {
-  const points = lanePoints(trk, param);
+function PointMenu({ owner: view, param, index, tick, onClose }: { owner: LaneOwnerView; param: AutoParam; index: number | null; tick: number; onClose: () => void }) {
+  const points = lanePoints(view.owner, param);
   const point: AutoPoint | undefined = index !== null ? points[index] : undefined;
   const selected = useAutomation((s) => s.selected);
   const canPaste = useAutomation((s) => s.clipboard.length > 0);
-  const lane = { trackId: trk.id, param };
-  const sel = selected && selected.trackId === trk.id && selected.param === param ? selected.indices : [];
+  const lane = { trackId: view.id, param };
+  const sel = selected && selected.trackId === view.id && selected.param === param ? selected.indices : [];
   const many = sel.length > 1;
   const ref = { ...lane, index: index ?? 0 };
   const paste = { label: "Paste here", shortcut: "⌘V", onSelect: () => automationEdits.paste(tick), disabled: !canPaste };
@@ -386,38 +403,39 @@ function PointMenu({ track: trk, param, index, tick, onClose }: { track: Track; 
     : [
         paste,
         "separator",
-        { label: `Clear ${AUTO_PARAMS[param].label.toLowerCase()} lane`, onSelect: () => automationEdits.clear(trk.id, param), disabled: !points.length, danger: true },
+        { label: `Clear ${AUTO_PARAMS[param].label.toLowerCase()} lane`, onSelect: () => automationEdits.clear(view.id, param), disabled: !points.length, danger: true },
       ];
   return <Menu items={items} onClose={onClose} />;
 }
 
-function LaneHeader({ track, param, slot, lanes, value, valueTitle, automated, hint }: { track: Track; param: AutoParam; slot: number; lanes: AutoParam[]; value: string; valueTitle?: string; automated: boolean; hint: string }) {
+function LaneHeader({ owner: view, param, slot, lanes, value, valueTitle, automated, hint }: { owner: LaneOwnerView; param: AutoParam; slot: number; lanes: AutoParam[]; value: string; valueTitle?: string; automated: boolean; hint: string }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
-  const unshown = paramsFor(track).filter((p) => !lanes.includes(p));
+  const { id, owner } = view;
+  const unshown = paramsFor(owner).filter((p) => !lanes.includes(p));
   const items: (MenuItem | "separator")[] = [
-    ...unshown.map((p) => ({ label: `Add ${AUTO_PARAMS[p].label} lane`, onSelect: () => showLane(track.id, p) })),
+    ...unshown.map((p) => ({ label: `Add ${AUTO_PARAMS[p].label} lane`, onSelect: () => showLane(id, p) })),
     ...(unshown.length ? (["separator"] as const) : []),
-    { label: "Clear lane", onSelect: () => automationEdits.clear(track.id, param), disabled: !automated, danger: true },
-    { label: "Hide lane", onSelect: () => hideLane(track.id, param), title: "Its points stay and keep playing" },
+    { label: "Clear lane", onSelect: () => automationEdits.clear(id, param), disabled: !automated, danger: true },
+    { label: "Hide lane", onSelect: () => hideLane(id, param), title: "Its points stay and keep playing" },
   ];
   return (
-    <div className="row-header auto-header" style={{ borderLeftColor: track.color }} title={hint || undefined}>
+    <div className="row-header auto-header" style={{ borderLeftColor: view.color }} title={hint || undefined}>
       <select
         className="auto-param"
         value={param}
-        aria-label={`${track.name} automation lane`}
-        onChange={(e) => showLane(track.id, e.target.value as AutoParam, slot)}
+        aria-label={`${view.name} automation lane`}
+        onChange={(e) => showLane(id, e.target.value as AutoParam, slot)}
       >
-        {paramsFor(track).map((p) => (
+        {paramsFor(owner).map((p) => (
           <option key={p} value={p} disabled={p !== param && lanes.includes(p)}>
             {AUTO_PARAMS[p].label}
-            {lanePoints(track, p).length ? " •" : ""}
+            {lanePoints(owner, p).length ? " •" : ""}
           </option>
         ))}
       </select>
       <span
         className={`auto-value ${automated ? "" : "resting"}`}
-        title={valueTitle ?? (automated ? "Value at the playhead" : "No points: the track's own setting")}
+        title={valueTitle ?? (automated ? "Value at the playhead" : isTrack(owner) ? "No points: the track's own setting" : "No points: the filter is off")}
         aria-label={valueTitle}
       >
         {value}

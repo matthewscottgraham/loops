@@ -1,6 +1,7 @@
-// Automation in the timeline: which lanes each track shows (saved with the
-// project), the selected points, the automation clipboard, and the edits
-// (bound to the project store, so each is an undo step).
+// Automation in the timeline: which lanes each track (and the master) shows,
+// saved with the project; the selected points, the automation clipboard, and
+// the edits (bound to the project store, so each is an undo step). Lanes are
+// keyed by owner: a track's id, or MASTER_ID for the master's filter lanes.
 
 import { create } from "zustand";
 import {
@@ -18,12 +19,13 @@ import {
   setPointStep,
 } from "../model/automation";
 import { barTicksFor, meterAtBar, tickToPosition } from "../model/time";
-import type { AutoParam, AutoPoint, Project, Track } from "../model/types";
+import { MASTER_ID, type AutoParam, type AutoPoint, type LaneOwner, type Project } from "../model/types";
 import { useProject } from "./project";
 import { useTransport } from "./transport";
 import { selectClips, selectTrack, setFocus, useView } from "./view";
 
 export interface LaneRef {
+  /** The lane's owner: a track's id, or MASTER_ID. */
   trackId: string;
   param: AutoParam;
 }
@@ -48,7 +50,9 @@ interface AutomationView {
 export const useAutomation = create<AutomationView>()(() => ({ selected: null, lane: null, clipboard: [] }));
 
 const project = () => useProject.getState().project;
-const trackById = (p: Project, id: string) => p.tracks.find((t) => t.id === id);
+/** The track with this id, or the master for MASTER_ID (in a draft, the draft's own object, to edit). */
+export const ownerById = (p: Project, id: string): LaneOwner | undefined => (id === MASTER_ID ? p.master : p.tracks.find((t) => t.id === id));
+const trackById = ownerById;
 const edit = (...args: Parameters<ReturnType<typeof useProject.getState>["edit"]>) => useProject.getState().edit(...args);
 const pointsOf = (ref: LaneRef) => {
   const t = trackById(project(), ref.trackId);
@@ -71,15 +75,16 @@ const setLanes = (trackId: string, lanes: AutoParam[]) =>
     v.lanes = all;
   });
 
-/** Lanes to show when a track's automation is opened: those with points, else Volume. */
-function defaultLanes(t: Track): AutoParam[] {
+/** Lanes to show when automation is opened: those with points, else the first it can have (Volume, or Low-pass). */
+function defaultLanes(t: LaneOwner): AutoParam[] {
   const withPoints = paramsFor(t).filter((p) => lanePoints(t, p).length > 0);
-  return withPoints.length ? withPoints : ["volume"];
+  return withPoints.length ? withPoints : [paramsFor(t)[0]];
 }
 
-/** The lanes a track shows now (dropping any its kind can't have, e.g. after becoming a drum track). */
-export function openLanes(p: Project, t: Track): AutoParam[] {
-  return (p.view?.lanes?.[t.id] ?? []).filter((param) => paramsFor(t).includes(param));
+/** The lanes an owner shows now (dropping any its kind can't have, e.g. after becoming a drum track). */
+export function openLanes(p: Project, id: string): AutoParam[] {
+  const owner = ownerById(p, id);
+  return owner ? (p.view?.lanes?.[id] ?? []).filter((param) => paramsFor(owner).includes(param)) : [];
 }
 
 export function toggleAutomation(trackId: string) {
@@ -115,7 +120,7 @@ export function focusLane(ref: LaneRef) {
   if (lane?.trackId !== ref.trackId || lane.param !== ref.param) useAutomation.setState({ lane: ref, selected: selected && sameLane(selected, ref) ? selected : null });
   setFocus("automation");
   selectClips([]);
-  selectTrack(ref.trackId);
+  if (ref.trackId !== MASTER_ID) selectTrack(ref.trackId);
 }
 
 const sameLane = (a: LaneRef, b: LaneRef) => a.trackId === b.trackId && a.param === b.param;

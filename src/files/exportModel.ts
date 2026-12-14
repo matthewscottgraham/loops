@@ -5,7 +5,7 @@
 import { compileProject } from "../model/compile";
 import { barToTick, bpmAt, meterAtBar, tickToBar } from "../model/time";
 import type { MeterChange, Project, TempoChange } from "../model/types";
-import type { PlaybackControl, PlaybackModel } from "../engine/types";
+import type { MasterControl, PlaybackControl, PlaybackModel } from "../engine/types";
 
 /** A stretch of the song, in ticks; exported starting at tick 0. */
 export interface ExportRange {
@@ -29,6 +29,7 @@ export function exportModel(project: Project, range?: ExportRange): PlaybackMode
         .map((n) => ({ ...n, tick: n.tick - a, duration: Math.min(n.duration, b - n.tick) }));
       if (t.controls?.length) t.controls = sliceControls(t.controls, a, b);
     }
+    if (model.masterControls?.length) model.masterControls = sliceMasterControls(model.masterControls, a, b);
     model.endTick = b - a;
   }
   return model;
@@ -39,6 +40,15 @@ export function sliceControls(controls: PlaybackControl[], a: number, b: number)
   const start = new Map<number, number>();
   for (const c of controls) if (c.tick <= a) start.set(c.controller, c.value);
   const out: PlaybackControl[] = [...start].map(([controller, value]) => ({ tick: 0, controller, value }));
+  for (const c of controls) if (c.tick > a && c.tick < b) out.push({ ...c, tick: c.tick - a });
+  return out;
+}
+
+/** Master controls inside [a, b) moved to start at 0, each filter starting at its value at `a`. */
+export function sliceMasterControls(controls: MasterControl[], a: number, b: number): MasterControl[] {
+  const start = new Map<MasterControl["param"], number>();
+  for (const c of controls) if (c.tick <= a) start.set(c.param, c.value);
+  const out: MasterControl[] = [...start].map(([param, value]) => ({ tick: 0, param, value }));
   for (const c of controls) if (c.tick > a && c.tick < b) out.push({ ...c, tick: c.tick - a });
   return out;
 }

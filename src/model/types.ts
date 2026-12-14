@@ -101,11 +101,27 @@ export interface Track {
   /** Chorus send, 0-1 (MIDI CC93). */
   chorus: number;
   /** Lanes that change values over the song (model/automation.ts). Absent when there are none. */
-  automation?: Partial<Record<AutoParam, AutoPoint[]>>;
+  automation?: Automation;
 }
 
-/** What an automation lane changes. */
-export type AutoParam = "volume" | "pan" | "reverb" | "chorus" | "vibrato";
+/** What an automation lane changes: a track's mixer values, or the master filters. */
+export type AutoParam = "volume" | "pan" | "reverb" | "chorus" | "vibrato" | "lowpass" | "highpass";
+
+/** An owner's automation lanes, by parameter. */
+export type Automation = Partial<Record<AutoParam, AutoPoint[]>>;
+
+/** The master: the whole mix's volume, and lanes for its filters. */
+export interface Master {
+  volume: number;
+  /** Low-pass and high-pass filter lanes. Absent when there are none (both filters off). */
+  automation?: Automation;
+}
+
+/** Has automation lanes: a track, or the master. */
+export type LaneOwner = Track | Master;
+
+/** Stands for the master where lanes are keyed by owner (view.lanes, the automation selection). */
+export const MASTER_ID = "master";
 
 /** A point on an automation lane: a value (0–1) at a song tick. */
 export interface AutoPoint {
@@ -151,7 +167,7 @@ export interface Project {
   name: string;
   tempoMap: TempoChange[];
   meterMap: MeterChange[];
-  master: { volume: number };
+  master: Master;
   tracks: Track[];
   patterns: Record<Id, Pattern>;
   clips: Clip[];
@@ -169,7 +185,7 @@ export interface Project {
 }
 
 export interface ProjectView {
-  /** Automation lanes shown under each track, by track id, in order. */
+  /** Automation lanes shown under each track, by track id (the master's under MASTER_ID), in order. */
   lanes?: Record<Id, AutoParam[]>;
   /** Whether moving, copying and pasting clips takes the automation under them (missing: yes). */
   automationFollows?: boolean;

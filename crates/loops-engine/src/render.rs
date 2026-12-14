@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
+use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
 use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix};
 use crate::sequencer::Sequencer;
@@ -68,6 +69,8 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     let rate = RENDER_RATE as f64;
     let one_pass = (seconds_to(&song, song.end_tick) * rate).ceil() as usize;
     let mut bus = MasterBus::new(RENDER_RATE as f32);
+    let mut filters = MasterFilters::new(RENDER_RATE as f32);
+    let mut targets = FilterTargets::default();
     // The bus runs this far behind: render that much more, and drop it from the front.
     let delay = bus.latency();
     let main = match pass {
@@ -83,7 +86,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
         .map_err(|e| RenderError::Refused(format!("This SoundFont can't be used: {e:?}")))?;
     let mut seq = Sequencer::new();
     {
-        let mut sink = SongSink { synth: &mut synth };
+        let mut sink = SongSink { synth: &mut synth, filters: &mut targets };
         seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
         seq.seek(0.0, &mut sink);
     }
@@ -92,10 +95,11 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
 
     let mut out: Vec<f32> = Vec::with_capacity(main.saturating_add(tail_max).saturating_mul(2));
     let (mut left, mut right) = ([0f32; SUB_BLOCK], [0f32; SUB_BLOCK]);
-    let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, out: &mut Vec<f32>, frames: usize| -> f32 {
-        seq.advance(frames, rate, &mut SongSink { synth });
+    let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, targets: &mut FilterTargets, out: &mut Vec<f32>, frames: usize| -> f32 {
+        seq.advance(frames, rate, &mut SongSink { synth, filters: targets });
         let (l, r) = (&mut left[..frames], &mut right[..frames]);
         synth.render(l, r);
+        filters.process(l, r, targets);
         let peak = bus.process(l, r, gain);
         for (a, b) in l.iter().zip(r.iter()) {
             out.push(*a);
@@ -111,7 +115,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
             return Err(RenderError::Cancelled);
         }
         let frames = SUB_BLOCK.min(main - rendered);
-        block(&mut seq, &mut synth, &mut out, frames);
+        block(&mut seq, &mut synth, &mut targets, &mut out, frames);
         rendered += frames;
         let done = rendered as f32 / main as f32;
         if done - reported >= 0.01 {
@@ -122,7 +126,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
 
     match pass {
         Pass::Song => {
-            seq.stop(&mut SongSink { synth: &mut synth });
+            seq.stop(&mut SongSink { synth: &mut synth, filters: &mut targets });
             let silent_run = (SILENT_RUN_SECONDS * rate) as usize;
             let (mut tail, mut silent) = (0, 0);
             while tail < tail_max && silent < silent_run {
@@ -130,7 +134,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
                     return Err(RenderError::Cancelled);
                 }
                 let frames = SUB_BLOCK.min(tail_max - tail);
-                let peak = block(&mut seq, &mut synth, &mut out, frames);
+                let peak = block(&mut seq, &mut synth, &mut targets, &mut out, frames);
                 silent = if peak < SILENCE { silent + frames } else { 0 };
                 tail += frames;
             }
@@ -251,6 +255,7 @@ mod tests {
                 controls: vec![],
             }],
             no_clicks: false,
+            master_controls: vec![],
         }
     }
 
@@ -282,6 +287,19 @@ mod tests {
         assert!(peak(&out[..rate * 2]) > 0.01, "audible");
         assert!(peak(&out) <= crate::master::CEILING + 1e-6, "under the ceiling");
         assert!(peak(&out[..SUB_BLOCK]) > 0.0, "starts on the first note, not after the bus delay");
+    }
+
+    /// Exports go through the master filters as playback does: a low-pass
+    /// closed right down leaves almost nothing of a piano melody.
+    #[test]
+    fn exports_follow_the_master_filters() {
+        let open = run(&model(), Pass::Song, false).unwrap();
+        let mut closed = model();
+        closed.master_controls = vec![MasterControlIn { tick: 0, param: MasterParam::Lowpass, value: 0.0 }];
+        let muffled = run(&closed, Pass::Song, false).unwrap();
+        let rms = |s: &[f32]| (s.iter().map(|x| f64::from(x * x)).sum::<f64>() / s.len() as f64).sqrt();
+        let n = RENDER_RATE as usize * 2;
+        assert!(rms(&muffled[..n]) < rms(&open[..n]) * 0.1, "a 20 Hz low-pass leaves little: {} vs {}", rms(&muffled[..n]), rms(&open[..n]));
     }
 
     #[test]

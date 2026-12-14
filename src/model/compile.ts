@@ -5,7 +5,7 @@ import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tic
 import type { Clip, Pattern, Project, Track } from "./types";
 import type { SongKeys } from "./keys";
 import { loopKeyAt, patternNotes } from "./chordParts";
-import { drumVelocity, trackControls } from "./automation";
+import { drumVelocity, masterControls, trackControls } from "./automation";
 
 export const DRUM_CHANNEL = 9;
 
@@ -88,6 +88,7 @@ export function compileProject(project: Project): PlaybackModel {
     };
   });
   const lr = project.loopRegion;
+  const master = masterControls(project.master, Math.max(endTick, lr?.endTick ?? 0), project.ppq);
   return {
     ppq: project.ppq,
     tempoMap: normalizeTempoMap(project.tempoMap),
@@ -96,6 +97,7 @@ export function compileProject(project: Project): PlaybackModel {
     endTick,
     masterVolume: project.master.volume,
     tracks,
+    ...(master.length ? { masterControls: master } : {}),
   };
 }
 
@@ -108,7 +110,7 @@ export function compileMixer(project: Project): MixerModel {
 
 /**
  * True when `next` differs from `prev` only in mixer values (track volume,
- * pan, mute, solo, master) or in things the engine ignores (names, colours),
+ * pan, mute, solo, master volume) or in things the engine ignores (names, colours),
  * so a cheap `set_mixer` is enough.
  */
 export function isMixerOnlyChange(prev: Project, next: Project): boolean {
@@ -119,6 +121,7 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
     prev.tempoMap !== next.tempoMap ||
     prev.meterMap !== next.meterMap ||
     prev.loopRegion !== next.loopRegion ||
+    prev.master.automation !== next.master.automation ||
     prev.tracks.length !== next.tracks.length
   ) {
     return false;

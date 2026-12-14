@@ -12,6 +12,7 @@ import { Menu, Popover } from "./Popover";
 import { coarsePointer } from "../compact";
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLane } from "./timeline/AutomationLane";
+import { MasterLanes } from "./timeline/MasterLanes";
 import { openLanes } from "../state/automation";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
@@ -132,9 +133,12 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
               })}
           </div>
         </div>
-        {openLanes(project, t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} carry={carried.get(t.id)} />)}
+        {openLanes(project, t.id).map((param, slot, lanes) => (
+          <AutomationLane key={param} owner={{ id: t.id, owner: t, name: t.name, color: t.color }} param={param} slot={slot} lanes={lanes} k={k} width={width} carry={carried.get(t.id)} />
+        ))}
         </Fragment>
       ))}
+      {project.tracks.length > 0 && <MasterLanes project={project} k={k} width={width} />}
       {/* Room below the last track (clear of the floating zoom controls). */}
       <div className="row tracks-end" aria-hidden="true">
         <div className="row-header" />

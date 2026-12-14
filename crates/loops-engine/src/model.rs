@@ -65,6 +65,61 @@ pub const AUTOMATABLE: [u8; 5] = [1, 10, 11, 91, 93];
 /// (the UI scales drum velocities instead).
 pub const DRUM_CHANNEL: u8 = 9;
 
+/// A master filter an automation lane can drive.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum MasterParam {
+    Lowpass,
+    Highpass,
+    /// Anything else from the UI: ignored.
+    #[serde(other)]
+    Unknown,
+}
+
+impl MasterParam {
+    /// The filters, in the order their lanes are kept.
+    pub const ALL: [MasterParam; 2] = [MasterParam::Lowpass, MasterParam::Highpass];
+
+    /// Where the filter does nothing: the low-pass fully open, the high-pass fully closed.
+    pub fn rest(self) -> f32 {
+        match self {
+            MasterParam::Lowpass => 1.0,
+            MasterParam::Highpass | MasterParam::Unknown => 0.0,
+        }
+    }
+
+    /// Stored in an event's `key`.
+    pub fn index(self) -> u8 {
+        match self {
+            MasterParam::Lowpass => 0,
+            MasterParam::Highpass => 1,
+            MasterParam::Unknown => u8::MAX,
+        }
+    }
+
+    pub fn from_index(i: u8) -> MasterParam {
+        match i {
+            0 => MasterParam::Lowpass,
+            1 => MasterParam::Highpass,
+            _ => MasterParam::Unknown,
+        }
+    }
+}
+
+/// A master filter change from an automation lane, in absolute song ticks.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MasterControlIn {
+    pub tick: u64,
+    pub param: MasterParam,
+    /// 0–1, as on the lane.
+    pub value: f32,
+}
+
+/// Master lane values are kept at 16 bits: fine enough that a slow filter
+/// sweep never steps audibly.
+pub const MASTER_STEPS: f32 = 65_535.0;
+
 /// Per-track mixer values; may change live.
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +176,9 @@ pub struct PlaybackModel {
     /// Leave the metronome out even when it's on (instrument previews). Missing: false.
     #[serde(default)]
     pub no_clicks: bool,
+    /// Master filter automation. Missing: none (both filters at rest).
+    #[serde(default)]
+    pub master_controls: Vec<MasterControlIn>,
 }
 
 /// Mixer-only update (`set_mixer`), index-aligned with the last model's tracks.
@@ -136,6 +194,8 @@ pub enum EventKind {
     NoteOff,
     /// An automation change; the event's `key` holds the controller.
     Control { value: u8 },
+    /// A master filter change; the event's `key` holds the [`MasterParam`] index.
+    Master { value: u16 },
     NoteOn { velocity: u8 },
 }
 
@@ -145,7 +205,7 @@ impl EventKind {
     fn order(self) -> u8 {
         match self {
             EventKind::NoteOff => 0,
-            EventKind::Control { .. } => 1,
+            EventKind::Control { .. } | EventKind::Master { .. } => 1,
             EventKind::NoteOn { .. } => 2,
         }
     }
@@ -165,6 +225,21 @@ impl ControlLane {
     pub fn value_at(&self, tick: f64) -> u8 {
         let i = self.points.partition_point(|&(t, _)| (t as f64) <= tick).saturating_sub(1);
         self.points.get(i).map_or(0, |&(_, v)| v)
+    }
+}
+
+/// One master filter lane: sorted (tick, value in [`MASTER_STEPS`]), the first at tick 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MasterLane {
+    pub param: MasterParam,
+    pub points: Vec<(u64, u16)>,
+}
+
+impl MasterLane {
+    /// The lane's value (0–1) at `tick`.
+    pub fn value_at(&self, tick: f64) -> f32 {
+        let i = self.points.partition_point(|&(t, _)| (t as f64) <= tick).saturating_sub(1);
+        self.points.get(i).map_or(self.param.rest(), |&(_, v)| f32::from(v) / MASTER_STEPS)
     }
 }
 
@@ -189,6 +264,8 @@ pub struct CompiledSong {
     pub events: Vec<Event>,
     /// Automation lanes, one per (channel, controller).
     pub lanes: Vec<ControlLane>,
+    /// Master filter lanes, one per filter that has one.
+    pub master_lanes: Vec<MasterLane>,
     /// (channel, program) per track.
     pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
@@ -340,6 +417,35 @@ fn add_lanes(lanes: &mut Vec<ControlLane>, events: &mut Vec<Event>, track: u16, 
     }
 }
 
+/// Turn master filter changes into lanes and events (values checked: non-finite
+/// ones are dropped, the rest clamped to 0–1).
+fn add_master_lanes(events: &mut Vec<Event>, controls: &[MasterControlIn]) -> Vec<MasterLane> {
+    let mut lanes = Vec::new();
+    for param in MasterParam::ALL {
+        let mut points: Vec<(u64, u16)> = controls
+            .iter()
+            .filter(|c| c.param == param && c.value.is_finite())
+            .map(|c| (c.tick, (c.value.clamp(0.0, 1.0) * MASTER_STEPS).round() as u16))
+            .collect();
+        if points.is_empty() {
+            continue;
+        }
+        points.sort_by_key(|&(t, _)| t);
+        // Later changes at the same tick win.
+        points.reverse();
+        points.dedup_by_key(|&mut (t, _)| t);
+        points.reverse();
+        if points[0].0 != 0 {
+            points.insert(0, (0, points[0].1));
+        }
+        for &(tick, value) in &points {
+            events.push(Event { tick, track: 0, channel: 0, key: param.index(), kind: EventKind::Master { value } });
+        }
+        lanes.push(MasterLane { param, points });
+    }
+    lanes
+}
+
 impl CompiledSong {
     pub fn empty() -> Self {
         CompiledSong {
@@ -348,6 +454,7 @@ impl CompiledSong {
             meter_map: vec![FOUR_FOUR],
             events: Vec::new(),
             lanes: Vec::new(),
+            master_lanes: Vec::new(),
             tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
@@ -377,6 +484,7 @@ impl CompiledSong {
             }
         }
 
+        let master_lanes = add_master_lanes(&mut events, &model.master_controls);
         events.sort_by_key(|e| (e.tick, e.kind.order()));
 
         let mut tempo_map: Vec<TempoPoint> = model
@@ -398,6 +506,7 @@ impl CompiledSong {
             tempo_map,
             events,
             lanes,
+            master_lanes,
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
             tracks,
@@ -468,6 +577,11 @@ impl CompiledSong {
     /// Index of the first event at or after `tick`.
     pub fn event_index_at(&self, tick: f64) -> usize {
         self.events.partition_point(|e| (e.tick as f64) < tick)
+    }
+
+    /// True when a lane drives this master filter.
+    pub fn has_master_lane(&self, param: MasterParam) -> bool {
+        self.master_lanes.iter().any(|l| l.param == param)
     }
 
     /// True when an automation lane drives this controller on this channel.

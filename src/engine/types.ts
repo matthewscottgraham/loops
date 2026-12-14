@@ -48,6 +48,13 @@ export interface PlaybackTrack extends TrackMix {
   controls?: PlaybackControl[];
 }
 
+/** A master filter change from an automation lane: a 0–1 lane value. */
+export interface MasterControl {
+  tick: number;
+  param: "lowpass" | "highpass";
+  value: number;
+}
+
 /** Mixer-only update, index-aligned with the last PlaybackModel's tracks. */
 export interface MixerModel {
   masterVolume: number;
@@ -71,6 +78,8 @@ export interface PlaybackModel {
   tracks: PlaybackTrack[];
   /** Leave the metronome out even when it's on (instrument previews). Absent: false. */
   noClicks?: boolean;
+  /** Master filter automation, sorted by tick. Absent or empty: both filters off. */
+  masterControls?: MasterControl[];
 }
 
 export type EngineStatus =
