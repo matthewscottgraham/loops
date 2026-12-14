@@ -14,7 +14,8 @@ import { levelFill, panFill } from "./rangeFill";
 import { isAutomated } from "../model/automation";
 import { toggleAutomation } from "../state/automation";
 
-type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number } } | null;
+/** What's open, where, and the button that opened it (a second press on it closes; none for a right-click). */
+type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number }; anchor: HTMLElement | null } | null;
 
 export function TrackHeader({ track, index, count }: { track: Track; index: number; count: number }) {
   const selected = useView((s) => s.selectedTrackId === track.id);
@@ -29,8 +30,12 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
   const openAt = (kind: "menu" | "instrument" | "fx", e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setOpen({ kind, at: kind === "menu" && e.type === "contextmenu" ? { x: e.clientX, y: e.clientY } : { x: r.left, y: r.bottom + 4 } });
+    const fromButton = e.type !== "contextmenu";
+    // Its button toggles it, as menus do everywhere else.
+    if (fromButton && open?.kind === kind) return close();
+    const button = e.currentTarget as HTMLElement;
+    const r = button.getBoundingClientRect();
+    setOpen({ kind, at: fromButton ? { x: r.left, y: r.bottom + 4 } : { x: e.clientX, y: e.clientY }, anchor: fromButton ? button : null });
   };
 
   return (
@@ -131,12 +136,12 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
 
       {open?.kind === "instrument" && <InstrumentCard track={track} onClose={close} />}
       {open?.kind === "fx" && (
-        <Popover at={open.at} onClose={close}>
+        <Popover at={open.at} onClose={close} anchor={open.anchor}>
           <FxPanel track={track} />
         </Popover>
       )}
       {open?.kind === "menu" && (
-        <Popover at={open.at} onClose={close}>
+        <Popover at={open.at} onClose={close} anchor={open.anchor}>
           <TrackMenu track={track} index={index} count={count} onClose={close} onRename={() => setRenaming(true)} />
         </Popover>
       )}
@@ -185,9 +190,6 @@ function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; i
       disabled: !track.isDrum && !canMelodic,
       title: !track.isDrum && !canMelodic ? INSTRUMENT_LIMIT_HINT : undefined,
     },
-    track.isDrum
-      ? { label: "Make instrument track", onSelect: () => trackEdits.setDrum(track, false), disabled: !canMelodic, title: canMelodic ? undefined : INSTRUMENT_LIMIT_HINT }
-      : { label: "Make drum track", onSelect: () => trackEdits.setDrum(track, true) },
     "separator",
     { label: "Move up", onSelect: () => trackEdits.move(track, -1), disabled: index === 0 },
     { label: "Move down", onSelect: () => trackEdits.move(track, 1), disabled: index === count - 1 },

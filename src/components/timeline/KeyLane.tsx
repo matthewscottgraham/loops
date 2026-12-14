@@ -66,9 +66,9 @@ function KeyEditor({ tick, project, onChange, onRemove }: { tick: number; projec
   const key = keyAt(project, tick);
   const bar = tickToBar(project.ppq, project.meterMap, tick) + 1;
   return (
-    <div className="key-editor">
-      <div className="key-editor-title">{isStart ? "Song key" : exists ? `Key from bar ${bar}` : `New key from bar ${bar}`}</div>
-      <div className="key-editor-row">
+    <div className="marker-editor">
+      <div className="marker-editor-title">{isStart ? "Song key" : exists ? `Key from bar ${bar}` : `New key from bar ${bar}`}</div>
+      <div className="marker-editor-row">
         <select
           value={key ? String(key.root) : ""}
           onChange={(e) => onChange(e.target.value === "" ? null : { root: Number(e.target.value), scale: key?.scale ?? "major" })}
@@ -94,7 +94,7 @@ function KeyEditor({ tick, project, onChange, onRemove }: { tick: number; projec
           Remove key change
         </button>
       )}
-      {!exists && <p className="key-editor-note">Pick a different key to add the change.</p>}
+      {!exists && <p className="marker-editor-note">Pick a different key to add the change.</p>}
     </div>
   );
 }

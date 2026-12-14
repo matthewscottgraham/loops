@@ -6,12 +6,15 @@ import { DEFAULT_REVERB, newId, type Project, type Track } from "./types";
 
 export const MIN_BPM = 20;
 export const MAX_BPM = 400;
-const VALID_DENS = [1, 2, 4, 8, 16, 32];
+/** Note values a time signature can count in. */
+export const VALID_DENS = [1, 2, 4, 8, 16, 32];
+/** Most beats in a bar. */
+export const MAX_BEATS = 32;
 
 const clampBpm = (bpm: number) => Math.min(MAX_BPM, Math.max(MIN_BPM, bpm));
 
 export function isValidMeter(num: number, den: number) {
-  return Number.isInteger(num) && num >= 1 && num <= 32 && VALID_DENS.includes(den);
+  return Number.isInteger(num) && num >= 1 && num <= MAX_BEATS && VALID_DENS.includes(den);
 }
 
 // ── Tempo ────────────────────────────────────────────────────────────────

@@ -910,13 +910,14 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .audio-export progress::-webkit-progress-value { background: var(--accent); border-radius: 3px; }
 .audio-export progress::-moz-progress-bar { background: var(--accent); }
 
-/* Key lane (Timeline.tsx) */
+/* Key and time signature lanes: their cards (KeyLane.tsx, MeterLane.tsx) */
 .key-marker.unset { color: var(--faint); font-style: italic; }
-.key-editor { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 220px; }
-.key-editor-title { font-size: 12px; font-weight: 600; }
-.key-editor-row { display: flex; gap: 6px; }
-.key-editor-row select { flex: 1; min-width: 0; height: 28px; }
-.key-editor-note { margin: 0; color: var(--muted); font-size: 11px; }
+.marker-editor { padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 220px; }
+.marker-editor-title { font-size: 12px; font-weight: 600; }
+.marker-editor-row { display: flex; gap: 6px; }
+.marker-editor-row select { flex: 1; min-width: 0; height: 28px; }
+.marker-editor-sep { align-self: center; color: var(--muted); }
+.marker-editor-note { margin: 0; color: var(--muted); font-size: 11px; }
 button.danger-text { color: var(--danger-text); align-self: flex-start; }
 
 /* Phones and tablets: no keyboard, so no key equivalents in menus or buttons. */

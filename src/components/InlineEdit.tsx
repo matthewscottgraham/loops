@@ -41,9 +41,3 @@ export function InlineEdit({ value, onCommit, onCancel, style, width = 56 }: Pro
     />
   );
 }
-
-/** Parse "7/8" style time signatures. */
-export function parseMeter(text: string): { num: number; den: number } | null {
-  const m = text.trim().match(/^(\d+)\s*\/\s*(\d+)$/);
-  return m ? { num: Number(m[1]), den: Number(m[2]) } : null;
-}
