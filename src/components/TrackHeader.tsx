@@ -101,25 +101,32 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         </button>
       </div>
       <div className="mix">
-        <input
-          type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
-          style={levelFill(track.volume)}
-          aria-label={`${track.name} volume`}
-          aria-valuetext={formatDb(track.volume)}
-          title={`Volume ${formatDb(track.volume)} (double-click to reset)`}
-          onChange={(e) => trackEdits.volume(track, Number(e.target.value))}
-          onDoubleClick={() => trackEdits.volume(track, DEFAULT_VOLUME)}
-        />
-        <input
-          type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
-          style={panFill(track.pan)}
-          aria-label={`${track.name} pan`}
-          aria-valuetext={panAuto ? "Automated" : formatPan(track.pan)}
-          disabled={panAuto}
-          title={panAuto ? "Pan is automated: change it on its lane" : `Pan ${formatPan(track.pan)} (double-click to centre)`}
-          onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
-          onDoubleClick={() => trackEdits.pan(track, 0)}
-        />
+        {/* Visible names for the sliders; aria-label still gives the track. */}
+        <div className="mix-field vol-field">
+          <span className="mix-label" aria-hidden="true">Volume</span>
+          <input
+            type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
+            style={levelFill(track.volume)}
+            aria-label={`${track.name} volume`}
+            aria-valuetext={formatDb(track.volume)}
+            title={`Volume ${formatDb(track.volume)} (double-click to reset)`}
+            onChange={(e) => trackEdits.volume(track, Number(e.target.value))}
+            onDoubleClick={() => trackEdits.volume(track, DEFAULT_VOLUME)}
+          />
+        </div>
+        <div className="mix-field pan-field">
+          <span className="mix-label" aria-hidden="true">Pan</span>
+          <input
+            type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
+            style={panFill(track.pan)}
+            aria-label={`${track.name} pan`}
+            aria-valuetext={panAuto ? "Automated" : formatPan(track.pan)}
+            disabled={panAuto}
+            title={panAuto ? "Pan is automated: change it on its lane" : `Pan ${formatPan(track.pan)} (double-click to centre)`}
+            onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
+            onDoubleClick={() => trackEdits.pan(track, 0)}
+          />
+        </div>
       </div>
 
       {open?.kind === "instrument" && <InstrumentCard track={track} onClose={close} />}

@@ -354,11 +354,15 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .inline-edit { position: absolute; top: 2px; z-index: 2; font-size: 11px; padding: 1px 4px; }
 
 /* Tracks */
-.track-row { height: 76px; }
+.track-row { height: 94px; }
 .track-header { padding: 7px 10px 7px 10px; border-left: 3px solid; }
 .track-header .controls, .track-header .mix { display: flex; align-items: center; gap: 6px; }
-.track-header .mix .pan { flex: 0 1 54px; min-width: 32px; }
-.track-header .mix .vol { flex: 1; min-width: 0; }
+.track-header .mix { align-items: flex-end; }
+.track-header .mix-field { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.track-header .vol-field { flex: 1; }
+.track-header .pan-field { flex: 0 1 54px; min-width: 32px; }
+.track-header .mix-field input { width: 100%; }
+.track-header .mix-label { color: var(--muted); font-size: 11px; line-height: 12px; text-align: center; padding-top: 4px; }
 .ms {
   width: 22px;
   height: 18px;
@@ -839,8 +843,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .ms.fx { width: 30px; }
   .auto-param, .auto-more { height: 32px; }
   .follow-toggle { width: 34px; height: 28px; }
-  /* Three lines in an 84px row: name + instrument, M/S/FX/A, volume + pan. */
-  .track-row { height: 84px; }
+  /* Four lines in a 102px row: name + instrument, M/S/FX/A, slider labels, volume + pan. */
+  .track-row { height: 102px; }
   .track-header { gap: 2px; padding-top: 3px; padding-bottom: 3px; }
   .track-header .more { width: 30px; height: 26px; }
   .track-header button.instrument { height: 22px; }
