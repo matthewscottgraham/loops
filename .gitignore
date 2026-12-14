@@ -19,6 +19,12 @@ lerna-debug.log*
 .env
 .env.*
 .claude/settings.local.json
+# Signing keys and certificates belong in the repository secrets
+*.p12
+*.p8
+*.key
+*.pem
+*.mobileprovision
 
 # Half-written saves (the app writes here, then renames)
 *.saving
