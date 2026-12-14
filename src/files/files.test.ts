@@ -72,6 +72,16 @@ describe("project file", () => {
     expect(compileProject(back)).toEqual(compileProject(demo));
   });
 
+  it("keeps the song's drum sounds, whole MIDI notes only", () => {
+    const p = { ...createDemoProject(), drumSounds: [36, 38, 75] };
+    expect(parseProject(serializeProject(p)).drumSounds).toEqual([36, 38, 75]);
+    // Absent (the rock kit) stays absent; junk is dropped.
+    expect(parseProject(serializeProject(createDemoProject())).drumSounds).toBeUndefined();
+    const junk = JSON.parse(serializeProject(p));
+    junk.project.drumSounds = [36, "38", 300, 36.5, 42];
+    expect(parseProject(JSON.stringify(junk)).drumSounds).toEqual([36, 42]);
+  });
+
   it("round-trips a project", () => {
     const p = createDemoProject();
     expect(parseProject(serializeProject(p))).toEqual(p);

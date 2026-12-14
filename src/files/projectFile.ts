@@ -7,6 +7,7 @@ import { SCALES } from "../model/scales";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { normalizePoints, paramsFor } from "../model/automation";
 import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
+import { cleanDrumRows } from "../model/drumKit";
 
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
@@ -219,7 +220,14 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     keyChanges,
     sections,
     ...readView(p.view, tracks),
+    ...readDrumSounds(p.drumSounds),
   };
+}
+
+/** The song's drum sounds, if it chose its own. */
+function readDrumSounds(v: unknown): Pick<Project, "drumSounds"> {
+  const sounds = cleanDrumRows(v);
+  return sounds ? { drumSounds: sounds } : {};
 }
 
 /** How the project was left on screen: the lanes each track shows (known tracks and parameters only, once each), and the follow toggle. */

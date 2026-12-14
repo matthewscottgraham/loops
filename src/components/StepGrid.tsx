@@ -10,19 +10,18 @@ import { registerPinch } from "../touch";
 import { ZoomControls } from "./ZoomControls";
 import { engine } from "../engine/api";
 import { assignChannels } from "../model/compile";
-import { GM_DRUM_NAMES } from "../model/gm";
+import { drumName, drumRows } from "../model/drumKit";
+import { DrumSoundsCard } from "./DrumSoundsCard";
+import { Popover } from "./Popover";
 import { addNote, deleteNotes, rollGridTicks, setVelocities } from "../model/notes";
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import { newId, type Note } from "../model/types";
 import { useProject } from "../state/project";
-import { addDrumRow, playheadInPattern, setRollZoom, useRoll, zoomRollX, type RollTarget } from "../state/roll";
+import { playheadInPattern, setRollZoom, useRoll, zoomRollX, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
 
 const LABEL_W = 124;
 const MIN_STEP_W = 20;
-
-/** The usual kit, top to bottom. */
-const DEFAULT_ROWS = [36, 38, 39, 42, 46, 44, 41, 45, 48, 49, 51, 54, 56];
 
 /** Velocities a long press (or ⇧-click) steps through: normal → accent → soft → normal. */
 function nextVelocity(v: number): number {
@@ -36,7 +35,7 @@ let dragSeq = 0;
 export function StepGrid({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
   const grid = useRoll((s) => s.grid);
-  const extraRows = useRoll((s) => s.extraDrumRows);
+  const [soundsCard, setSoundsCard] = useState<{ at: { x: number; y: number }; anchor: HTMLElement } | null>(null);
   const defaultVelocity = useRoll((s) => s.velocity);
   const pxPerQuarter = useRoll((s) => s.pxPerQuarter);
   const ppq = project.ppq;
@@ -63,11 +62,9 @@ export function StepGrid({ target }: { target: RollTarget }) {
   const beatT = beatTicks(ppq, meter.den);
   const channel = useMemo(() => assignChannels(project.tracks).get(track.id) ?? 9, [project.tracks, track.id]);
 
-  // Rows: the usual kit, any added by hand, and anything else the loop uses.
-  const rows = useMemo(() => {
-    const used = [...new Set(pattern.notes.map((n) => n.pitch))].sort((a, b) => a - b);
-    return [...new Set([...DEFAULT_ROWS, ...extraRows, ...used])];
-  }, [pattern.notes, extraRows]);
+  // Rows: the song's drum sounds (Sounds card), plus anything the loop plays.
+  const used = useMemo(() => new Set(pattern.notes.map((n) => n.pitch)), [pattern.notes]);
+  const rows = useMemo(() => drumRows(project.drumSounds, used), [project.drumSounds, used]);
 
   // Notes by row and step.
   const cells = useMemo(() => {
@@ -172,8 +169,6 @@ export function StepGrid({ target }: { target: RollTarget }) {
     p.last = { pitch, i };
   };
 
-  const unused = Object.entries(GM_DRUM_NAMES).filter(([p]) => !rows.includes(Number(p)));
-
   return (
     <div className="step-grid-wrap">
       <div ref={gridRef} className="step-grid" onPointerMove={onGridMove} style={{ gridTemplateColumns: `${LABEL_W}px repeat(${steps}, minmax(${stepW}px, 1fr))` }}>
@@ -189,8 +184,8 @@ export function StepGrid({ target }: { target: RollTarget }) {
         })}
         {rows.map((pitch) => (
           <Row key={pitch}>
-            <button className="step-label" onClick={() => hit(pitch, 100)} title={`${GM_DRUM_NAMES[pitch] ?? `Note ${pitch}`} (MIDI ${pitch}): click to hear it`}>
-              {GM_DRUM_NAMES[pitch] ?? `Note ${pitch}`}
+            <button className="step-label" onClick={() => hit(pitch, 100)} title={`${drumName(pitch)} (MIDI ${pitch}): click to hear it`}>
+              {drumName(pitch)}
             </button>
             {Array.from({ length: steps }, (_, i) => {
               const notes = cells.get(`${pitch}:${i}`);
@@ -220,22 +215,27 @@ export function StepGrid({ target }: { target: RollTarget }) {
       </div>
       <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoomRollX(1 / 1.25)} onZoomIn={() => zoomRollX(1.25)} onFit={fit} />
       <div className="step-footer">
-        <select
-          value=""
-          onChange={(e) => {
-            if (e.target.value) addDrumRow(Number(e.target.value));
+        <button
+          className={`roll-menu-button ${soundsCard ? "open" : ""}`}
+          aria-haspopup="dialog"
+          aria-expanded={!!soundsCard}
+          title="Choose the drum sounds every drum loop in the song shows, or a preset kit"
+          onClick={(e) => {
+            if (soundsCard) return setSoundsCard(null);
+            const r = e.currentTarget.getBoundingClientRect();
+            // Opens upward from the footer: the Popover keeps it on screen.
+            setSoundsCard({ at: { x: r.left, y: r.top - 8 - 520 }, anchor: e.currentTarget });
           }}
-          aria-label="Add a drum sound"
         >
-          <option value="">+ Add a sound…</option>
-          {unused.map(([p, name]) => (
-            <option key={p} value={p}>
-              {name}
-            </option>
-          ))}
-        </select>
+          Sounds <span className="roll-menu-label">{rows.length}</span>
+        </button>
         <span className="step-hint">{coarsePointer ? "Tap steps to set them, long press for accent / soft · steps follow the Grid setting" : "Click or drag to set steps · right-click a step for accent / soft · steps follow the Grid setting"}</span>
       </div>
+      {soundsCard && (
+        <Popover at={soundsCard.at} anchor={soundsCard.anchor} onClose={() => setSoundsCard(null)}>
+          <DrumSoundsCard sounds={project.drumSounds} used={used} onHear={(p) => hit(p, 100)} />
+        </Popover>
+      )}
     </div>
   );
 }

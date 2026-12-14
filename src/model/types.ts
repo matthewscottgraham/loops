@@ -164,6 +164,8 @@ export interface Project {
   sections: Section[];
   /** How the project was left on screen: saved with it, but not undo steps. */
   view?: ProjectView;
+  /** The drum sounds every drum loop's step grid shows (MIDI notes; model/drumKit.ts). Absent: the rock kit. */
+  drumSounds?: number[];
 }
 
 export interface ProjectView {

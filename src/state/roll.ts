@@ -59,8 +59,6 @@ interface RollState {
   highlightKey: boolean;
   /** The velocity lane under the notes is open (it starts collapsed). */
   showVelocity: boolean;
-  /** Drum sounds added to the step grid by hand (MIDI notes). */
-  extraDrumRows: number[];
   /** Instrument tracks: the notes, or the chord part (chords and their rhythm). */
   chordView: "notes" | "chords";
   /** Chords selected in the Chords view. */
@@ -104,7 +102,6 @@ export const useRoll = create<RollState>()(() => ({
   showOtherTracks: false,
   highlightKey: true,
   showVelocity: false,
-  extraDrumRows: [],
   chordView: "notes",
   selectedChordIds: [],
 }));
@@ -121,7 +118,6 @@ export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ..
 export const toggleOtherTracks = () => set((s) => ({ showOtherTracks: !s.showOtherTracks }));
 export const toggleHighlightKey = () => set((s) => ({ highlightKey: !s.highlightKey }));
 export const toggleVelocity = () => set((s) => ({ showVelocity: !s.showVelocity }));
-export const addDrumRow = (pitch: number) => set((s) => ({ extraDrumRows: s.extraDrumRows.includes(pitch) ? s.extraDrumRows : [...s.extraDrumRows, pitch] }));
 
 const set = useRoll.setState;
 const get = useRoll.getState;
