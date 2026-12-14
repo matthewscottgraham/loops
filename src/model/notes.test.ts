@@ -140,3 +140,11 @@ describe("audition", () => {
     expect(m.tracks[0].notes.map((n) => n.tick)).toEqual([0, Q]);
   });
 });
+
+describe("grid labels", () => {
+  it("spell out triplets", async () => {
+    const { gridLabel } = await import("./notes");
+    expect(gridLabel("1/8T")).toBe("1/8 triplet");
+    expect(gridLabel("1/16")).toBe("1/16");
+  });
+});

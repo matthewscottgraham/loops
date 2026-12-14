@@ -218,6 +218,9 @@ export function pasteNotes(p: Project, patternId: string, data: NoteClipboard, t
 export const ROLL_GRIDS = ["1/4", "1/8", "1/16", "1/32", "1/4T", "1/8T", "1/16T"] as const;
 export type RollGrid = (typeof ROLL_GRIDS)[number];
 
+/** How a grid reads in menus: "1/8T" is "1/8 triplet". */
+export const gridLabel = (g: RollGrid) => (g.endsWith("T") ? `${g.slice(0, -1)} triplet` : g);
+
 export function rollGridTicks(ppq: number, grid: RollGrid): number {
   const triplet = grid.endsWith("T");
   const div = Number(grid.slice(2, triplet ? -1 : undefined));

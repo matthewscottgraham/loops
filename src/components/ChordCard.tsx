@@ -23,7 +23,7 @@ import {
 } from "../model/chords";
 import { assignChannels } from "../model/compile";
 import { keyAt } from "../model/keys";
-import { ROLL_GRIDS, rollGridTicks, type RollGrid } from "../model/notes";
+import { gridLabel, ROLL_GRIDS, rollGridTicks, type RollGrid } from "../model/notes";
 import { keyName, pitchName, type Key } from "../model/scales";
 import { barTicksFor, beatTicks, bpmAt, tickToPosition } from "../model/time";
 import type { Project } from "../model/types";
@@ -301,7 +301,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
               <select value={c.rate} onChange={(e) => change({ rate: e.target.value as RollGrid })} title="Note length of the arpeggio" aria-label="Rate">
                 {ARP_RATES.map((r) => (
                   <option key={r} value={r}>
-                    {r}
+                    {gridLabel(r)}
                   </option>
                 ))}
               </select>

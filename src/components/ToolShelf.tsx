@@ -5,7 +5,7 @@
 // drum tracks have neither. Notes always snap to the Grid setting.
 
 import type { ReactNode } from "react";
-import { ROLL_GRIDS, type RollGrid } from "../model/notes";
+import { gridLabel, ROLL_GRIDS, type RollGrid } from "../model/notes";
 import { closeCard, setGrid, toggleCard, useRoll, type RollTarget } from "../state/roll";
 import { ChordCard } from "./ChordCard";
 import { ChordIcon, CloseIcon } from "./Icons";
@@ -57,7 +57,7 @@ function GridSelect() {
     <select value={grid} onChange={(e) => setGrid(e.target.value as RollGrid)} aria-label="Grid">
       {ROLL_GRIDS.map((g) => (
         <option key={g} value={g}>
-          {g}
+          {gridLabel(g)}
         </option>
       ))}
     </select>
