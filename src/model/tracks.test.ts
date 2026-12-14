@@ -9,6 +9,7 @@ import {
   removeTrack,
   renameTrack,
   setTrackDrum,
+  setTrackInstrument,
   setTrackProgram,
   updateTrack,
 } from "./actions";
@@ -126,5 +127,22 @@ describe("mixer fast path", () => {
     expect(formatPan(0)).toBe("C");
     expect(formatPan(-1)).toBe("L50");
     expect(formatPan(0.3)).toBe("R15");
+  });
+
+  it("sets an instrument, switching kind in one step but not past the limit", () => {
+    const p = createDemoProject(); // 3 melodic + 1 drum
+    const mel = p.tracks.find((t) => !t.isDrum)!;
+    setTrackInstrument(p, mel.id, true, 16);
+    expect(mel.isDrum).toBe(true);
+    expect(mel.program).toBe(16);
+    setTrackInstrument(p, mel.id, false, 33);
+    expect(mel.isDrum).toBe(false);
+    expect(mel.program).toBe(33);
+    while (canAddMelodic(p)) addTrack(p, { isDrum: false });
+    const drum = p.tracks.find((t) => t.isDrum)!;
+    const before = drum.program;
+    setTrackInstrument(p, drum.id, false, 5);
+    expect(drum.isDrum).toBe(true);
+    expect(drum.program).toBe(before);
   });
 });

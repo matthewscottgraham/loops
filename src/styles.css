@@ -468,9 +468,8 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .track-header button.instrument .label { overflow: hidden; text-overflow: ellipsis; }
 .kind-tag { font-size: 11px; font-weight: 600; padding: 0 3px; border-radius: 2px; border: 1px solid var(--line); color: var(--muted); line-height: 14px; }
 
-.add-track-row { height: 40px; border-bottom: none; }
-.add-track { display: flex; gap: 6px; align-items: center; padding: 0 10px; background: var(--bg); }
-.add-track button { font-size: 12px; padding: 2px 9px; height: 24px; }
+.tracks-end { height: 40px; border-bottom: none; }
+.tracks-end .row-header { background: var(--bg); }
 
 /* ── Popovers & menus ── */
 .popover {
@@ -512,14 +511,36 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .swatch:hover:not(:disabled) { filter: brightness(1.15); }
 .swatch.current { box-shadow: 0 0 0 2px var(--popover), 0 0 0 3.5px var(--text); }
 
-.instrument-picker { width: 260px; display: flex; flex-direction: column; gap: 4px; }
-.picker-title { font-size: 12px; font-weight: 600; padding: 4px 4px 2px; }
-.picker-list { max-height: 340px; overflow-y: auto; }
-.picker-group { position: sticky; top: 0; background: var(--popover); color: var(--muted); font-size: 11px; font-weight: 600; padding: 8px 6px 3px; }
-.picker-item { justify-content: flex-start; gap: 8px; width: 100%; text-align: left; border: none; background: transparent; padding: 3px 6px; border-radius: 4px; }
-.picker-item .num { color: var(--faint); width: 22px; text-align: right; font-variant-numeric: tabular-nums; }
-.picker-item:hover:not(:disabled) { background: var(--panel-3); }
-.picker-item.current, .picker-item.current:hover:not(:disabled) { background: var(--accent-soft); color: var(--text); box-shadow: inset 2px 0 var(--accent); }
+/* Instrument card: Add Track and a track's instrument */
+.row-header.zoom .add-track-button { width: auto; padding: 0 8px; font-size: 11px; white-space: nowrap; }
+.instrument-card {
+  width: min(880px, calc(100vw - 32px - var(--safe-left, 0px) - var(--safe-right, 0px)));
+  height: min(600px, calc(100vh - 32px));
+  display: flex;
+  flex-direction: column;
+  background: var(--popover);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+.instrument-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.instrument-card h2 { margin: 0; font-size: 15px; font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instrument-card header .segmented { width: 240px; }
+.instrument-card header .segmented button { height: 28px; }
+.instrument-card-note { width: 100%; margin: 0; color: var(--muted); font-size: 11px; }
+.instrument-groups { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 12px; }
+.instrument-group { position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 0 6px; background: var(--popover); color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+.instrument-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; } /* GM families are 8 each */
+@media (max-width: 600px) { .instrument-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.instrument-tile { justify-content: flex-start; gap: 8px; min-height: 34px; padding: 4px 10px; text-align: left; }
+.instrument-tile .num { color: var(--faint); min-width: 22px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+.instrument-tile .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instrument-tile .current-tag { color: var(--muted); font-size: 11px; }
+.instrument-tile.on .num, .instrument-tile.on .current-tag { color: var(--accent-text); }
+.instrument-card footer { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.instrument-card footer button { height: 30px; padding: 0 14px; }
+.instrument-card-status { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ── Output meter (transport) ── */
 .meter { position: relative; width: 60px; height: 5px; background: var(--bg); border-radius: 2px; overflow: hidden; flex-shrink: 0; }
@@ -762,6 +783,11 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
    Keep the query in step with COMPACT_QUERY in compact.ts, and --header-w
    with headerWidth() there. */
 @media (max-height: 520px), (max-width: 700px) {
+  .instrument-card { height: calc(100vh - 16px - var(--safe-top, 0px) - var(--safe-bottom, 0px)); }
+  .instrument-card header { padding: 8px 12px; }
+  .instrument-groups { padding: 0 12px 8px; }
+  .instrument-group { padding: 8px 0 4px; }
+  .instrument-card footer { padding: 6px 12px; }
   :root { --header-w: 176px; }
 
   /* Transport: one row, nothing clipped. Drop the seconds readout, the Loop
@@ -781,6 +807,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .track-header .kind-tag { display: none; }
   .row-header.label { padding: 4px 8px; }
   .row-header.zoom { padding: 0 6px; }
+  .row-header.zoom .snap-label { display: none; } /* the select says Snap to screen readers */
   .loops-panel { width: 180px; }
 
   /* Piano roll: most of the height, the arrangement keeps a strip. */
@@ -826,9 +853,9 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .tool-shelf { width: 42px; }
   .zoom-controls button { width: 38px; height: 34px; }
   .menu-item { padding: 9px 12px; }
-  .picker-item { padding: 8px 6px; }
+  .instrument-tile { min-height: 44px; }
+  .instrument-card footer button, .instrument-card header .segmented button { height: 38px; }
   .row-header.zoom button { height: 26px; }
-  .add-track button { height: 32px; }
   .step-grid { grid-auto-rows: 30px; }
   .step-label, .step-corner, .step-num { height: 30px; }
 }

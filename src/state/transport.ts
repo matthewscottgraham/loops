@@ -6,6 +6,7 @@
 import { create } from "zustand";
 import { engine } from "../engine/api";
 import type { EngineStatus, PresetInfo } from "../engine/types";
+import { instrumentPreviewModel } from "../model/instrumentPreview";
 import { compileAudition, compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
 import type { Project } from "../model/types";
 import { bpmAt } from "../model/time";
@@ -108,6 +109,7 @@ export async function startAudition(clipId: string) {
   lastAuditionTick = 0;
   lastAuditionAt = performance.now();
   auditionSent = project;
+  previewingInstrument = false;
   set({ auditionClipId: clipId });
   await engine.auditionStart(model);
 }
@@ -119,6 +121,29 @@ export async function stopAudition() {
   await engine.auditionStop();
 }
 
+
+// --- Instrument preview (instrument card) ----------------------------------
+
+let previewingInstrument = false;
+
+/** Play a short scale or beat on `program`, through the audition player. Stops the song or a clip audition. */
+export async function previewInstrument(isDrum: boolean, program: number) {
+  if (get().status.state !== "ready") return;
+  const { project } = useProject.getState();
+  if (get().playing) await stop();
+  lastLocalCommandAt = performance.now();
+  if (get().auditionClipId) set({ auditionClipId: null });
+  previewingInstrument = true;
+  await engine.auditionStart(instrumentPreviewModel(isDrum, program, { ppq: project.ppq, masterVolume: project.master.volume }));
+}
+
+/** Silence a preview, if one is playing; the song's instruments come back. */
+export async function stopInstrumentPreview() {
+  if (!previewingInstrument) return;
+  previewingInstrument = false;
+  lastLocalCommandAt = performance.now();
+  await engine.auditionStop();
+}
 
 /** Smoothed audition position in pattern ticks, or null when not auditioning. */
 export function auditionDisplayTick(): number | null {

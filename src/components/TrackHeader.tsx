@@ -6,7 +6,8 @@ import { useProject } from "../state/project";
 import { DEFAULT_VOLUME, INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectTrack, useView } from "../state/view";
 import { InlineEdit } from "./InlineEdit";
-import { InstrumentPicker, instrumentName, useInstrumentLists } from "./InstrumentPicker";
+import { InstrumentCard } from "./InstrumentCard";
+import { instrumentName, useInstrumentLists } from "./instrumentLists";
 import { CaretIcon, MoreIcon } from "./Icons";
 import { Menu, Popover, type MenuItem } from "./Popover";
 import { levelFill, panFill } from "./rangeFill";
@@ -56,7 +57,14 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
             {track.name}
           </div>
         )}
-        <button className="instrument" onClick={(e) => openAt("instrument", e)} title="Choose instrument">
+        <button
+          className="instrument"
+          onClick={(e) => openAt("instrument", e)}
+          title="Choose instrument"
+          aria-label={`Instrument for ${track.name}: ${instrumentName(track, lists)}`}
+          aria-haspopup="dialog"
+          aria-expanded={open?.kind === "instrument"}
+        >
           {track.isDrum && <span className="kind-tag" title="Drum track (MIDI channel 10)">DRUMS</span>}
           <span className="label">{instrumentName(track, lists)}</span>
           <CaretIcon />
@@ -114,11 +122,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         />
       </div>
 
-      {open?.kind === "instrument" && (
-        <Popover at={open.at} onClose={close}>
-          <InstrumentPicker track={track} onPick={(p) => trackEdits.setProgram(track, p)} onClose={close} />
-        </Popover>
-      )}
+      {open?.kind === "instrument" && <InstrumentCard track={track} onClose={close} />}
       {open?.kind === "fx" && (
         <Popover at={open.at} onClose={close}>
           <FxPanel track={track} />

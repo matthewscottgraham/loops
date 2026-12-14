@@ -13,7 +13,6 @@ import { coarsePointer } from "../compact";
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLane } from "./timeline/AutomationLane";
 import { openLanes } from "../state/automation";
-import { AddTrackRow } from "./clips/AddTrackRow";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
 import { NewLoopButton } from "./clips/NewLoopButton";
@@ -136,7 +135,11 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
         {openLanes(project, t).map((param, slot, lanes) => <AutomationLane key={param} track={t} param={param} slot={slot} lanes={lanes} k={k} width={width} carry={carried.get(t.id)} />)}
         </Fragment>
       ))}
-      <AddTrackRow />
+      {/* Room below the last track (clear of the floating zoom controls). */}
+      <div className="row tracks-end" aria-hidden="true">
+        <div className="row-header" />
+        <div className="lane" />
+      </div>
       {marquee && <div className="marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }} />}
       {laneMenu && (
         <Popover at={laneMenu.at} onClose={() => setLaneMenu(null)}>

@@ -1,13 +1,14 @@
 // The arrangement: ruler, marker lanes (sections, tempo, signature, key),
 // track lanes and playhead, with zoom. The pieces are in ./timeline.
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { songEndTick } from "../model/compile";
 import { barLines, barToTick, tickToBar, type SnapMode } from "../model/time";
 import { useProject } from "../state/project";
 import { setAutomationFollows } from "../state/automation";
 import { setFocus, setSnap, setZoom, useView, zoomBy } from "../state/view";
 import { FollowIcon } from "./Icons";
+import { InstrumentCard } from "./InstrumentCard";
 import { headerWidth, useCompact } from "../compact";
 import { TrackLanes } from "./Clips";
 import { LoopsPanel } from "./LoopsPanel";
@@ -56,6 +57,7 @@ export function Timeline() {
 
   const loopsPanel = useView((s) => s.loopsPanel);
   const follows = useProject((s) => s.project.view?.automationFollows !== false);
+  const [addingTrack, setAddingTrack] = useState(false);
 
   return (
     <div className="timeline-area">
@@ -66,9 +68,18 @@ export function Timeline() {
 
         <div className="row ruler-row">
           <div className="row-header zoom">
+            <button
+              className="add-track-button"
+              aria-haspopup="dialog"
+              aria-expanded={addingTrack}
+              title="Add an instrument or drum track"
+              onClick={() => setAddingTrack(true)}
+            >
+              + Add Track
+            </button>
             <label className="snap" title="Snap clips to the grid">
-              Snap
-              <select value={snap} onChange={(e) => setSnap(e.target.value as SnapMode)}>
+              <span className="snap-label">Snap</span>
+              <select value={snap} aria-label="Snap" onChange={(e) => setSnap(e.target.value as SnapMode)}>
                 <option value="bar">Bar</option>
                 <option value="beat">Beat</option>
                 <option value="16th">1/16</option>
@@ -114,6 +125,7 @@ export function Timeline() {
     </div>
     <ZoomControls className="floating" fits="the song" onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
     </div>
+    {addingTrack && <InstrumentCard onClose={() => setAddingTrack(false)} />}
     {loopsPanel && <LoopsPanel />}
     {/* The shelf docks on the right, as in the loop editor (PianoRoll.tsx). */}
     <ArrangeShelf />

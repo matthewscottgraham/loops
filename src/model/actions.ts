@@ -188,6 +188,12 @@ export function setTrackDrum(p: Project, trackId: string, isDrum: boolean) {
   t.program = 0;
 }
 
+/** Give a track a drum kit or a melodic program, switching its kind if needed (not past the instrument limit). */
+export function setTrackInstrument(p: Project, trackId: string, isDrum: boolean, program: number) {
+  setTrackDrum(p, trackId, isDrum);
+  if (p.tracks.find((t) => t.id === trackId)?.isDrum === isDrum) setTrackProgram(p, trackId, program);
+}
+
 export function setTrackColor(p: Project, trackId: string, color: string) {
   const t = p.tracks.find((t) => t.id === trackId);
   if (t) t.color = color;

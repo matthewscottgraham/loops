@@ -10,6 +10,7 @@ import {
   renameTrack,
   setTrackColor,
   setTrackDrum,
+  setTrackInstrument,
   setTrackProgram,
   updateTrack,
   type TrackMixPatch,
@@ -35,6 +36,9 @@ export const trackEdits = {
 
   rename: (t: Track, name: string) => edit("Rename track", (d) => renameTrack(d, t.id, name)),
   setProgram: (t: Track, program: number) => edit("Change instrument", (d) => setTrackProgram(d, t.id, program)),
+  /** Kit or program in one undo step, switching between drum and instrument track if the kind differs. */
+  setInstrument: (t: Track, isDrum: boolean, program: number) =>
+    edit(t.isDrum === isDrum ? "Change instrument" : isDrum ? "Make drum track" : "Make instrument track", (d) => setTrackInstrument(d, t.id, isDrum, program)),
   setDrum: (t: Track, isDrum: boolean) => edit(isDrum ? "Make drum track" : "Make instrument track", (d) => setTrackDrum(d, t.id, isDrum)),
   setColor: (t: Track, color: string) => edit("Track colour", (d) => setTrackColor(d, t.id, color)),
   move: (t: Track, delta: number) => edit(delta < 0 ? "Move track up" : "Move track down", (d) => moveTrack(d, t.id, delta)),
