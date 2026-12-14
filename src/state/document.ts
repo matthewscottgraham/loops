@@ -12,16 +12,14 @@ import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
 import { exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
-import { emptyProject, parseDocument, serializeDocument } from "../files/projectFile";
-import { addTrack } from "../model/actions";
+import { newProject, parseDocument, serializeDocument } from "../files/projectFile";
 import { extractLoop } from "../model/clips";
 import { singleSongDocument } from "../model/songs";
 import { tickToBar } from "../model/time";
 import type { LoopsDocument, Project } from "../model/types";
 import { newId } from "../model/types";
-import { produce } from "immer";
 import { selectedClips } from "./clipEdits";
-import { useProject } from "./project";
+import { FIRST_SONG, useProject } from "./project";
 import { closeRoll, useRoll } from "./roll";
 import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
@@ -38,7 +36,7 @@ interface DocumentState {
 
 export const useDocument = create<DocumentState>()(() => ({
   path: null,
-  name: useProject.getState().project.name,
+  name: "Untitled",
   saved: currentDocument(),
 }));
 
@@ -120,11 +118,7 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
   return true;
 }
 
-function newProjectContent(name: string): Project {
-  return produce(emptyProject(name), (d) => {
-    addTrack(d, { isDrum: false, id: newId("trk") });
-  });
-}
+const newProjectContent = (name: string): Project => newProject(name);
 
 /** A name that's safe as a file name. */
 /** The loop region and its bars ("bars 5-8"), or null (after saying how to mark one). */
@@ -293,8 +287,8 @@ export const fileCommands = {
       }
       const project = newProjectContent(name);
       // The browser preview has nowhere to write; its Save downloads a copy.
-      if (!fileIO.canSaveInPlace) return replaceProject(project, null);
-      const doc = singleSongDocument(project, "Song 1");
+      const doc = singleSongDocument(project, FIRST_SONG);
+      if (!fileIO.canSaveInPlace) return replaceDocument(doc, null, name);
       const path = await fileIO.saveFile("project", null, `${name}.loops`, encode(doc));
       if (!path) return;
       await replaceDocument(doc, path, fileNameOf(path));

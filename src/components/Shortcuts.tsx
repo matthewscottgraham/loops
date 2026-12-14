@@ -60,6 +60,8 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["⌘S ⇧⌘S", "Save · save as"],
       ["⌘I · ⇧⌘I", "Import MIDI · TuxGuitar"],
       ["⇧⌘E · ⌥⌘E", "Export MIDI · audio"],
+      ["⌥⌘N", "New song"],
+      ["⇧⌘] · ⇧⌘[", "Next · previous song"],
       ["⌘Z ⇧⌘Z", "Undo · redo"],
       ["⌘/ or ?", "This list"],
     ],

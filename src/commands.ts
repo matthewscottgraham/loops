@@ -2,6 +2,7 @@
 // what ⌘-keys run in the browser preview, and the Editor that edit commands
 // act on (notes when the piano roll has focus, otherwise clips).
 
+import { songCommands } from "./state/songCommands";
 import type { CommandId } from "./commandIds";
 import { automationEdits, automationFocused } from "./state/automation";
 import { openAcknowledgements } from "./components/Acknowledgements";
@@ -92,6 +93,13 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   "import-midi": fileCommands.importMidi,
   "import-tuxguitar": fileCommands.importTuxGuitar,
   "import-from-project": fileCommands.importFromProject,
+  "song-new": songCommands.add,
+  "song-duplicate": songCommands.duplicate,
+  "song-rename": () => void songCommands.rename(),
+  "song-delete": () => void songCommands.remove(),
+  "song-next": songCommands.next,
+  "song-previous": songCommands.previous,
+  "song-import": () => void songCommands.importFromSong(),
   "export-midi": fileCommands.exportMidi,
   "export-loop": () => fileCommands.exportLoop(),
   "export-region": fileCommands.exportRegion,

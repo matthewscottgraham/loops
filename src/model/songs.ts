@@ -12,6 +12,12 @@ export function singleSongDocument(project: Project, name = project.name, id = n
   return { songs: [{ id, name, project }], activeSongId: id };
 }
 
+/** The name for a new song: "Song N", N the first free number from the song count up. */
+export function nextSongName(songs: { name: string }[]): string {
+  const names = new Set(songs.map((s) => s.name));
+  for (let i = songs.length + 1; ; i++) if (!names.has(`Song ${i}`)) return `Song ${i}`;
+}
+
 export function uniqueSongName(songs: { name: string }[], base: string): string {
   const names = new Set(songs.map((s) => s.name));
   if (!names.has(base)) return base;

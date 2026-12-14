@@ -10,6 +10,7 @@ import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type Ch
 import { cleanDrumRows } from "../model/drumKit";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
 import { newId, type LoopsDocument, type Song } from "../model/types";
+import { addTrack } from "../model/actions";
 
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
@@ -298,6 +299,13 @@ function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
   // Only "off" is worth keeping: on is the default.
   if (v.automationFollows === false) view.automationFollows = false;
   return Object.keys(view).length ? { view } : {};
+}
+
+/** What File → New makes, and the app opens with: one instrument track, ready for a loop. */
+export function newProject(name = "Untitled"): Project {
+  const p = emptyProject(name);
+  addTrack(p, { isDrum: false });
+  return p;
 }
 
 /** A fresh, empty project. */

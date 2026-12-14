@@ -8,7 +8,7 @@ import { produce, produceWithPatches } from "immer";
 import { create } from "zustand";
 import { addTrack } from "../model/actions";
 import { adoptLoopKeys } from "../model/loopKeys";
-import { MAX_SONGS, sourceChanged, sourceOf, uniqueSongName, updateFromSource } from "../model/songs";
+import { MAX_SONGS, nextSongName, sourceChanged, sourceOf, uniqueSongName, updateFromSource } from "../model/songs";
 import { MAX_HISTORY, type EditOptions, type HistoryEntry } from "../model/store";
 import { newId, type LoopsDocument, type Pattern, type Project, type Song } from "../model/types";
 import { emptyProject } from "../files/projectFile";
@@ -100,7 +100,7 @@ export async function addSong(): Promise<string | null> {
     d.key = like.key ? { ...like.key } : null;
     addTrack(d, { isDrum: false });
   });
-  return insertAfterActive(entries, { id: newId("song"), name: uniqueSongName(entries, "Song"), project, past: [], future: [] });
+  return insertAfterActive(entries, { id: newId("song"), name: nextSongName(entries), project, past: [], future: [] });
 }
 
 /** A copy of a song, right after it; shown at once. Its loops are its own from then on. */

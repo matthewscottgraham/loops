@@ -4,11 +4,11 @@
 // history; changes to the list aren't undo steps, so deleting asks first.
 
 import { useRef, useState } from "react";
-import { askName } from "../../files/askName";
-import { fileIO } from "../../files/io";
+import { useCompact } from "../../compact";
 import { MAX_SONGS } from "../../model/songs";
-import { beginSongImport } from "../../state/projectImport";
-import { addSong, deleteSong, duplicateSong, moveSong, renameSong, switchSong, useSongs } from "../../state/songs";
+import { songCommands } from "../../state/songCommands";
+import { useView } from "../../state/view";
+import { addSong, duplicateSong, moveSong, switchSong, useSongs } from "../../state/songs";
 import { Menu, Popover, type MenuItem } from "../Popover";
 
 export function SongSwitcher() {
@@ -24,33 +24,24 @@ export function SongSwitcher() {
     setAt({ x: r.left, y: r.bottom + 4 });
   };
 
-  const rename = async () => {
-    const name = await askName("Rename Song", active.name, "Rename");
-    if (name) renameSong(active.id, name);
-  };
-  const remove = async () => {
-    const ok = await fileIO.ask(
-      `Delete “${active.name}”?`,
-      "The song and its undo history go. Loops copied from it into other songs keep their notes. This can't be undone.",
-      "Delete",
-      "Cancel",
-    );
-    if (ok) await deleteSong(active.id);
-  };
   const full = entries.length >= MAX_SONGS;
+  // The phone's loop page has no room for it, and a switch would close the loop anyway.
+  const loopPage = useView((s) => s.page) === "loop";
+  const phone = useCompact();
+  if (phone && loopPage) return null;
 
   const items: (MenuItem | "separator")[] = [
     ...entries.map((e) => ({ label: e.name, checked: e.id === activeId, onSelect: () => void switchSong(e.id) })),
     "separator",
     { label: "New Song", onSelect: () => void addSong(), disabled: full, title: "An empty song at this song's tempo and key" },
     { label: `Duplicate “${active.name}”`, onSelect: () => void duplicateSong(active.id), disabled: full, title: "A copy of this song to try changes on" },
-    { label: "Rename…", onSelect: () => void rename() },
+    { label: "Rename…", onSelect: () => void songCommands.rename() },
     { label: "Move Up", onSelect: () => moveSong(active.id, -1), disabled: index <= 0 },
     { label: "Move Down", onSelect: () => moveSong(active.id, 1), disabled: index >= entries.length - 1 },
     "separator",
-    { label: "Import from Another Song…", onSelect: () => void beginSongImport(), disabled: entries.length < 2, title: "Copy tracks and loops from another song of this project" },
+    { label: "Import from Another Song…", onSelect: () => void songCommands.importFromSong(), disabled: entries.length < 2, title: "Copy tracks and loops from another song of this project" },
     "separator",
-    { label: `Delete “${active.name}”…`, onSelect: () => void remove(), disabled: entries.length < 2, danger: true },
+    { label: `Delete “${active.name}”…`, onSelect: () => void songCommands.remove(), disabled: entries.length < 2, danger: true },
   ];
 
   return (

@@ -2,7 +2,7 @@ import { produce } from "immer";
 import { describe, expect, it } from "vitest";
 import { createDemoProject } from "./demoProject";
 import { describeSource, importFromProject } from "./importProject";
-import { dropDeadSources, loopHash, singleSongDocument, sourceChanged, sourceOf, uniqueSongName, updateFromSource } from "./songs";
+import { dropDeadSources, loopHash, nextSongName, singleSongDocument, sourceChanged, sourceOf, uniqueSongName, updateFromSource } from "./songs";
 import { PPQ, type LoopsDocument, type Project } from "./types";
 import { emptyProject, parseDocument, parseProject, serializeDocument, serializeProject } from "../files/projectFile";
 
@@ -130,5 +130,13 @@ describe("loops imported from another song", () => {
     produce(doc.songs[1].project, (d) => void (ok = updateFromSource(d, copyId, [doc.songs[1]])));
     expect(ok).toBe(false);
     expect(describeSource(doc.songs[1].project)[0].loops).toHaveLength(1);
+  });
+});
+
+describe("nextSongName", () => {
+  it("numbers from the song count up, skipping names in use", () => {
+    expect(nextSongName([{ name: "Song 1" }])).toBe("Song 2");
+    expect(nextSongName([{ name: "Verse idea" }, { name: "Song 3" }])).toBe("Song 4");
+    expect(nextSongName([{ name: "Song 2" }])).toBe("Song 3");
   });
 });

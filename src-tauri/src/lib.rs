@@ -348,6 +348,23 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "export-region-audio", "Export Loop Region as Audio…", true, None::<&str>)?,
         ],
     )?;
+    let song_menu = Submenu::with_items(
+        app,
+        "Song",
+        true,
+        &[
+            &MenuItem::with_id(app, "song-new", "New Song", true, Some("CmdOrCtrl+Alt+N"))?,
+            &MenuItem::with_id(app, "song-duplicate", "Duplicate Song", true, None::<&str>)?,
+            &MenuItem::with_id(app, "song-rename", "Rename Song\u{2026}", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "song-next", "Next Song", true, Some("CmdOrCtrl+Shift+]"))?,
+            &MenuItem::with_id(app, "song-previous", "Previous Song", true, Some("CmdOrCtrl+Shift+["))?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "song-import", "Import from Another Song\u{2026}", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "song-delete", "Delete Song\u{2026}", true, None::<&str>)?,
+        ],
+    )?;
     let edit_menu = Submenu::with_items(
         app,
         "Edit",
@@ -390,7 +407,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         true,
         &[&MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("CmdOrCtrl+/"))?],
     )?;
-    Menu::with_items(app, &[&app_menu, &file_menu, &edit_menu, &clip_menu, &window_menu, &help_menu])
+    Menu::with_items(app, &[&app_menu, &file_menu, &song_menu, &edit_menu, &clip_menu, &window_menu, &help_menu])
 }
 
 /// iPhone: landscape only, no status bar. Tauri's window layer allows portrait

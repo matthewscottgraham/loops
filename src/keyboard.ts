@@ -27,7 +27,19 @@ const META_COMMANDS: Record<string, CommandId> = {
   i: "import-midi",
   "/": "shortcuts",
 };
-const SHIFT_META_COMMANDS: Record<string, CommandId> = { z: "redo", s: "save-as", e: "export-midi", i: "import-tuxguitar" };
+const SHIFT_META_COMMANDS: Record<string, CommandId> = {
+  z: "redo",
+  s: "save-as",
+  e: "export-midi",
+  i: "import-tuxguitar",
+  // ⇧⌘] and ⇧⌘[: the shifted keys read as braces on most layouts.
+  "]": "song-next",
+  "}": "song-next",
+  "[": "song-previous",
+  "{": "song-previous",
+};
+/** ⌥⌘ shortcuts, matched by key code: ⌥ changes the typed letter. */
+const ALT_META_CODES: Record<string, CommandId> = { KeyN: "song-new" };
 
 /** Keys that only mean something in the piano roll. Returns true if handled. */
 function rollKey(e: KeyboardEvent): boolean {
@@ -72,7 +84,7 @@ function onKey(e: KeyboardEvent) {
     }
     // In the app the native menu handles these; the browser preview has no menu.
     if (isTauri()) return;
-    const cmd = e.shiftKey ? SHIFT_META_COMMANDS[letter] : META_COMMANDS[letter];
+    const cmd = e.altKey ? ALT_META_CODES[e.code] : e.shiftKey ? SHIFT_META_COMMANDS[e.key] ?? SHIFT_META_COMMANDS[letter] : META_COMMANDS[letter];
     if (cmd) {
       e.preventDefault();
       runCommand(cmd);
