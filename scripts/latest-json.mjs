@@ -27,8 +27,8 @@ const signed = (pattern) => {
 const mac = signed(/\.app\.tar\.gz$/);
 const windows = signed(/-setup\.exe$/);
 const platforms = {
-  // One universal app serves both kinds of Mac.
-  ...(mac && { "darwin-aarch64": mac, "darwin-x86_64": mac }),
+  // Apple silicon Macs only.
+  ...(mac && { "darwin-aarch64": mac }),
   ...(windows && { "windows-x86_64": windows }),
 };
 if (!Object.keys(platforms).length) {

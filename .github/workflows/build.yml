@@ -38,12 +38,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # One app for Apple silicon and Intel Macs.
+          # Apple silicon Macs only.
           - name: macos
             runner: macos-latest
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            args: --target universal-apple-darwin
-            bundle-dir: src-tauri/target/universal-apple-darwin/release/bundle
+            rust-targets: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+            bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
             files: dmg/*.dmg
             update-files: macos/*.app.tar.gz macos/*.app.tar.gz.sig
           # The config lists the macOS bundles; Windows gets its own.

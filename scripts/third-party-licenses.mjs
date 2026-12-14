@@ -20,8 +20,8 @@ const OUT = join(TAURI, "resources", "THIRD-PARTY-LICENSES.txt");
 const SOUNDFONT_LICENSE = join(TAURI, "resources", "GeneralUser-GS-LICENSE.txt");
 const TEXTS = join(ROOT, "scripts", "licence-texts");
 
-/** The platforms Loops ships on (the Mac app is universal). */
-const TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-apple-ios", "x86_64-pc-windows-msvc"];
+/** The platforms Loops ships on (the Mac app is for Apple silicon only). */
+const TARGETS = ["aarch64-apple-darwin", "aarch64-apple-ios", "x86_64-pc-windows-msvc"];
 
 /** Licence, notice and copyright files a package ships. */
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|copyright|unlicense)([-._].*)?$/i;

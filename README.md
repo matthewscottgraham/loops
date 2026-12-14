@@ -22,7 +22,7 @@ Press **⌘/** (or **?**) in the app for every keyboard shortcut. [DESIGN.md](DE
 
 ## Install
 
-Download the Mac `.dmg` or the Windows installer from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Loops updates itself.
+Download the Mac `.dmg` (Apple silicon, macOS 12 or later) or the Windows installer (64-bit) from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Loops updates itself.
 
 From 1.0.2, the Mac app is signed with a Developer ID and notarized by Apple, so it opens like any other app. Earlier versions and the Windows installer aren't signed, so the system asks once:
 
