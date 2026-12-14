@@ -1080,7 +1080,12 @@ button.danger-text { color: var(--danger-text); align-self: flex-start; }
 .update-detail.error { color: var(--danger-text); overflow-wrap: anywhere; }
 .update-notes { font-size: 12px; }
 .update-notes summary { cursor: pointer; color: var(--muted); }
-.update-notes p { margin-top: 4px; max-height: 160px; overflow-y: auto; white-space: pre-wrap; line-height: 1.4; -webkit-user-select: text; user-select: text; }
+.update-notes-body { margin-top: 4px; max-height: 160px; overflow-y: auto; line-height: 1.4; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; display: flex; flex-direction: column; gap: 4px; }
+.update-notes-heading { font-weight: 600; }
+.update-notes-body ul, .update-notes-body ol { margin: 0; padding-left: 18px; }
+.update-notes-body li + li { margin-top: 2px; }
+.update-notes-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; background: var(--panel-3); border-radius: 3px; padding: 0 3px; }
+.update-notes-body pre { margin: 0; padding: 4px 6px; font-size: 11px; background: var(--panel-3); border-radius: 4px; white-space: pre-wrap; }
 .update-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; }
 .update-progress { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .update-progress > div { height: 100%; background: var(--accent); transition: width 120ms linear; }

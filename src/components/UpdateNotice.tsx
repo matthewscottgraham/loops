@@ -2,7 +2,9 @@
 // shows the download and install, and answers Check for Updates… with
 // "up to date" or what went wrong. Nothing shows while there's nothing to say.
 
+import { Fragment, useMemo, type ReactNode } from "react";
 import { fileCommands } from "../state/document";
+import { parseNotes, type Inline } from "../updateNotes";
 import { checkForUpdates, dismissUpdate, installUpdate, useUpdates } from "../state/updates";
 
 export function UpdateNotice() {
@@ -36,7 +38,7 @@ export function UpdateNotice() {
           {status.info.notes && (
             <details className="update-notes">
               <summary>What's new</summary>
-              <p>{status.info.notes}</p>
+              <ReleaseNotes source={status.info.notes} />
             </details>
           )}
           <div className="update-actions">
@@ -88,4 +90,47 @@ export function UpdateNotice() {
       )}
     </section>
   );
+}
+
+/** The notes' Markdown as elements (updateNotes.ts); never as HTML. */
+function ReleaseNotes({ source }: { source: string }) {
+  const blocks = useMemo(() => parseNotes(source), [source]);
+  return (
+    <div className="update-notes-body">
+      {blocks.map((b, i) => {
+        switch (b.kind) {
+          case "heading":
+            // Headings inside a small card read as bold lines, not page titles.
+            return (
+              <p key={i} className="update-notes-heading">
+                {inline(b.content)}
+              </p>
+            );
+          case "paragraph":
+            return <p key={i}>{inline(b.content)}</p>;
+          case "code":
+            return <pre key={i}>{b.text}</pre>;
+          case "list": {
+            const items = b.items.map((item, j) => <li key={j}>{inline(item)}</li>);
+            return b.ordered ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>;
+          }
+        }
+      })}
+    </div>
+  );
+}
+
+function inline(nodes: Inline[]): ReactNode {
+  return nodes.map((n, i) => {
+    switch (n.kind) {
+      case "text":
+        return <Fragment key={i}>{n.text}</Fragment>;
+      case "code":
+        return <code key={i}>{n.text}</code>;
+      case "strong":
+        return <strong key={i}>{inline(n.children)}</strong>;
+      case "em":
+        return <em key={i}>{inline(n.children)}</em>;
+    }
+  });
 }
