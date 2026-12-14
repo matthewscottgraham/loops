@@ -37,11 +37,11 @@ export const ClipView = memo(
     const shift = drum ? 0 : (clip.transpose ?? 0);
     // The loop's own range, so a transposed copy sits higher or lower than its siblings.
     const [lo, hi] = useMemo(() => {
-      const all = patternNotes(pattern, loopKeyAt(keys, clip.startTick));
+      const all = patternNotes(pattern, loopKeyAt(keys, clip.startTick), drum);
       if (!all.length) return [60, 72];
       const ps = all.map((n) => n.pitch);
       return [Math.min(...ps) - 5, Math.max(...ps) + 5];
-    }, [pattern, keys, clip.startTick]);
+    }, [pattern, keys, clip.startTick, drum]);
     const span = Math.max(hi - lo + 1, 12);
     const repeats: number[] = [];
     const L = pattern.lengthTicks;

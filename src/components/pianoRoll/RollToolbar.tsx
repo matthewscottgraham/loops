@@ -7,7 +7,9 @@ import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { formatTranspose } from "../../model/clips";
 import { clipEdits } from "../../state/clipEdits";
 import { useCompact } from "../../compact";
-import { noteEdits, showSequence, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
+import { keyAt } from "../../model/keys";
+import { keyName } from "../../model/scales";
+import { noteEdits, showSequence, toggleHighlightKey, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
 import { CloseIcon, LinkIcon } from "../Icons";
 import { InlineEdit } from "../InlineEdit";
 import { GridSelect } from "../ToolShelf";
@@ -20,6 +22,8 @@ export function RollToolbar({ target }: { target: RollTarget }) {
   const drumView = useRoll((s) => s.drumView);
   const chordView = useRoll((s) => s.chordView);
   const showOthers = useRoll((s) => s.showOtherTracks);
+  const highlightKey = useRoll((s) => s.highlightKey);
+  const key = track.isDrum ? null : keyAt(project, clip.startTick);
   const phone = useCompact();
 
   const linked = project.clips.filter((c) => c.patternId === pattern.id).length;
@@ -85,6 +89,15 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         <label className="roll-group" title="Draw the notes other tracks play here, faintly, for reference">
           <input type="checkbox" checked={showOthers} onChange={toggleOtherTracks} />
           Other tracks
+        </label>
+      )}
+      {!track.isDrum && chordView === "notes" && (
+        <label
+          className="roll-group"
+          title={key ? `Shade the rows by the key here (${keyName(key)}): notes in it lighter, the rest darker` : "The song has no key here yet: set one in the Key lane to shade its notes"}
+        >
+          <input type="checkbox" checked={highlightKey && key !== null} disabled={!key} onChange={toggleHighlightKey} />
+          Highlight key
         </label>
       )}
 

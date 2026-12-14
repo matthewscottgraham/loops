@@ -55,3 +55,45 @@ describe("the open editor follows the selected clip", () => {
     expect(useRoll.getState().clipId).toBe(a.id);
   });
 });
+
+describe("editing a loop in the key where its clip plays", () => {
+  const B_MINOR = { root: 11, scale: "minor" };
+  const bassClips = () => {
+    const p = useProject.getState().project;
+    const t = p.tracks.find((t) => t.name === "Bass")!;
+    return p.clips.filter((c) => c.trackId === t.id);
+  };
+
+  it("shows the notes as they sound there, and keeps the other clips sounding the same after an edit", async () => {
+    const { setSongKey } = await import("../model/loopKeys");
+    const { clipNotes } = await import("../model/compile");
+    const { addNote } = await import("../model/notes");
+    const { editLoop, rollTarget } = await import("./roll");
+    // From bar 5 the song is in B minor: the second bass clip plays there.
+    useProject.getState().edit("Key change", (d) => setSongKey(d, 4 * 3840, B_MINOR));
+    const [first, second] = bassClips();
+    const sounding = (clipId: string) => {
+      const p = useProject.getState().project;
+      const c = p.clips.find((c) => c.id === clipId)!;
+      return clipNotes(c, p.patterns[c.patternId], p).map((n) => n.pitch);
+    };
+    const firstBefore = sounding(first.id);
+    openRoll(second.id);
+    const pitchSet = (ps: number[]) => [...new Set(ps)].sort((a, b) => a - b);
+    expect(pitchSet(rollTarget()!.pattern.notes.map((n) => n.pitch))).toEqual(pitchSet(sounding(second.id)));
+    expect(pitchSet(sounding(second.id))).not.toEqual(pitchSet(firstBefore));
+    expect(rollTarget()!.project.patterns[second.patternId]).toBe(rollTarget()!.pattern);
+
+    // Add B (the root of B minor) where it shows: it sounds as B here.
+    editLoop("Add note", (d, id) => void addNote(d, id, { pitch: 47, startTick: 0, durationTicks: 240, velocity: 100 }, "new"));
+    const stored = useProject.getState().project.patterns[second.patternId];
+    expect(stored.key).toEqual(B_MINOR);
+    expect(stored.notes.find((n) => n.id === "new")!.pitch).toBe(47);
+    // The first clip (A minor) still plays its old notes, plus the new one as A.
+    expect(sounding(first.id)).toEqual(expect.arrayContaining(firstBefore));
+    expect(sounding(first.id)).toContain(45);
+    // One undo step takes back the note and the rewrite.
+    useProject.getState().undo();
+    expect(sounding(first.id)).toEqual(firstBefore);
+  });
+});

@@ -68,8 +68,14 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
   for (let row = top; row <= bottom; row++) {
     const pitch = 127 - row;
     const y = row * g.rowH - sy;
-    ctx.fillStyle = key && !inScale(pitch, key) ? COLORS.outOfScale : isBlackKey(pitch) ? COLORS.black : COLORS.white;
+    const scaleRow = key ? inScale(pitch, key) : false;
+    ctx.fillStyle = key && !scaleRow ? COLORS.outOfScale : isBlackKey(pitch) ? COLORS.black : COLORS.white;
     ctx.fillRect(0, y, s.w, g.rowH);
+    if (scaleRow) {
+      // In the key: a shade lighter, so the scale reads at a glance.
+      ctx.fillStyle = COLORS.inScale;
+      ctx.fillRect(0, y, s.w, g.rowH);
+    }
     if (key && (((pitch - key.root) % 12) + 12) % 12 === 0) {
       ctx.fillStyle = COLORS.root;
       ctx.fillRect(0, y, s.w, g.rowH);

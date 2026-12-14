@@ -3,6 +3,7 @@
 
 import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
+import { SCALES } from "../model/scales";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { normalizePoints, paramsFor } from "../model/automation";
 import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
@@ -10,9 +11,9 @@ import { MAX_TRANSPOSE, PPQ, type AutoParam, type ChordPart, type ChordRhythm, t
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
  * 2: clips can be transposed and muted. 3: tracks can have automation lanes.
- * 4: automation segments can curve.
+ * 4: automation segments can curve. 5: loops have a key, and their notes follow key changes.
  */
-export const FILE_FORMAT = 4;
+export const FILE_FORMAT = 5;
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
@@ -54,6 +55,13 @@ const AUTO_PARAMS: AutoParam[] = ["volume", "pan", "reverb", "chorus", "vibrato"
 const MAX_POINTS = 10_000;
 
 /** A track's automation lanes, cleaned up; undefined when there are none. */
+/** A loop's key: a pitch class and a scale we know (unknown scales would read as major). */
+function readKey(v: unknown): Pattern["key"] {
+  if (!isObj(v) || typeof v.scale !== "string" || !Object.prototype.hasOwnProperty.call(SCALES, v.scale)) return undefined;
+  const root = num(v.root, -1, -1, 11);
+  return Number.isInteger(root) && root >= 0 ? { root, scale: v.scale } : undefined;
+}
+
 function readAutomation(v: unknown): Track["automation"] {
   if (!isObj(v)) return undefined;
   const out: Track["automation"] = {};
@@ -143,6 +151,8 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
         }
       : undefined;
     patterns[id] = { id, name: str(raw.name, "Loop"), lengthTicks: Math.round(num(raw.lengthTicks, ppq * 4, 1)), notes };
+    const loopKey = readKey(raw.key);
+    if (loopKey) patterns[id].key = loopKey;
     if (chords.length) patterns[id].chords = chords;
     if (chordRhythm) patterns[id].chordRhythm = chordRhythm;
   }

@@ -12,6 +12,7 @@
 
 import { arpSequence, chordPitches, resolveDegree } from "./chords";
 import { keyAt, type SongKeys } from "./keys";
+import { notesInKey } from "./loopKeys";
 import type { Key } from "./scales";
 import type { ChordPart, ChordRhythm, Note, Pattern, Project } from "./types";
 
@@ -73,9 +74,10 @@ export function chordPartNotes(p: Pattern, keyFor: LoopKey): Note[] {
   return out;
 }
 
-/** Everything a loop plays: its own notes and its chord part's. */
-export function patternNotes(p: Pattern, keyFor: LoopKey): Note[] {
-  return p.chords?.length ? [...p.notes, ...chordPartNotes(p, keyFor)] : p.notes;
+/** Everything a loop plays: its own notes (in the key where each plays, unless on drums) and its chord part's. */
+export function patternNotes(p: Pattern, keyFor: LoopKey, isDrum = false): Note[] {
+  const own = isDrum ? p.notes : notesInKey(p, keyFor);
+  return p.chords?.length ? [...own, ...chordPartNotes(p, keyFor)] : own;
 }
 
 // ── Edits (immer drafts) ───────────────────────────────────────────────────

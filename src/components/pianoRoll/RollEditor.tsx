@@ -8,12 +8,11 @@ import { assignChannels } from "../../model/compile";
 import { keyAt } from "../../model/keys";
 import { addNote, floorToGrid, rollGridTicks } from "../../model/notes";
 import { newId } from "../../model/types";
-import { useProject } from "../../state/project";
 import { Menu, Popover } from "../Popover";
 import type { Key } from "../../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { CaretIcon } from "../Icons";
-import { noteEdits, playheadInPattern, selectNotes, setRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
+import { editLoop, noteEdits, playheadInPattern, selectNotes, setRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
 import { useTransport } from "../../state/transport";
 import { useCompact } from "../../compact";
 import { dropTargets } from "../../dragOut";
@@ -44,7 +43,8 @@ export function RollEditor({ target }: { target: RollTarget }) {
 
   const { project, clip, pattern, track } = target;
   const isDrum = track.isDrum;
-  const key: Key | null = isDrum ? null : keyAt(project, clip.startTick);
+  // The key only shades the rows (the toggle in the toolbar).
+  const key: Key | null = isDrum || !roll.highlightKey ? null : keyAt(project, clip.startTick);
 
   const geo: Geometry = useMemo(() => {
     const ppq = project.ppq;
@@ -239,7 +239,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
   const addNoteAt = (tick: number, pitch: number) => {
     const r = useRoll.getState();
     const note = { id: newId("note"), pitch, startTick: tick, durationTicks: Math.max(minLength(geo), r.noteLength), velocity: r.velocity };
-    useProject.getState().edit("Add note", (d) => void addNote(d, pattern.id, note, note.id));
+    editLoop("Add note", (d, id) => void addNote(d, id, note, note.id));
     selectNotes([note.id]);
     previewOn(pitch, note.velocity);
     window.setTimeout(() => {

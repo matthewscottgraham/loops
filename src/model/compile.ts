@@ -38,7 +38,7 @@ export function clipNotes(clip: Clip, pattern: Pattern, keys: SongKeys, isDrum =
   const clipEnd = clip.startTick + clip.lengthTicks;
   const offset = ((clip.offsetTicks % L) + L) % L;
   for (let repStart = clip.startTick - offset; repStart < clipEnd; repStart += L) {
-    for (const n of patternNotes(pattern, loopKeyAt(keys, repStart))) {
+    for (const n of patternNotes(pattern, loopKeyAt(keys, repStart), isDrum)) {
       if (n.startTick < 0 || n.startTick >= L) continue;
       const tick = repStart + n.startTick;
       if (tick < clip.startTick || tick >= clipEnd) continue;

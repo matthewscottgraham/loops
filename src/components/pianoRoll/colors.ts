@@ -18,6 +18,7 @@ function read() {
     white: v("roll-row", "#222326"),
     black: v("roll-row-black", "#1c1d1f"),
     outOfScale: v("roll-row-out", "#18191b"),
+    inScale: alpha(overlay, 0.035),
     root: alpha(accent, 0.09),
     rowLine: alpha(overlay, 0.03),
     octave: alpha(overlay, 0.11),

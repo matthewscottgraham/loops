@@ -15,6 +15,7 @@ import { askName } from "../files/askName";
 import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
 import { addTrack } from "../model/actions";
 import { extractLoop } from "../model/clips";
+import { adoptLoopKeys } from "../model/loopKeys";
 import { tickToBar } from "../model/time";
 import type { Project } from "../model/types";
 import { newId } from "../model/types";
@@ -71,6 +72,8 @@ async function replaceProject(project: Project, path: string | null) {
   closeRoll();
   selectClips([]);
   useView.setState({ selectedTrackId: project.tracks[0]?.id ?? null });
+  // Loops from older files and imports take the key where they first play, so they follow key changes.
+  adoptLoopKeys(project);
   useProject.getState().load(project);
   useDocument.setState({ path, name: project.name, saved: project });
   await seek(0);

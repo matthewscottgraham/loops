@@ -20,6 +20,7 @@ import {
 import type { ArpPattern, ChordNote } from "../model/chords";
 import { transposeInScale } from "../model/groove";
 import { keyAt } from "../model/keys";
+import { patternInKey, rehomePattern } from "../model/loopKeys";
 import { addChordPart, chordPartNotes, chordPartToNotes, copyChordParts, deleteChordParts, duplicateChordParts, loopKeyAt, pasteChordParts, updateChordPart, type ChordClipboard } from "../model/chordParts";
 import { newId, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
@@ -54,6 +55,8 @@ interface RollState {
   chord: ChordSettings;
   /** Draw other tracks' notes faintly behind this loop's. */
   showOtherTracks: boolean;
+  /** Shade the rows by the key: notes in it lighter, its root tinted, the rest darker. */
+  highlightKey: boolean;
   /** The velocity lane under the notes is open (it starts collapsed). */
   showVelocity: boolean;
   /** Drum tracks: a step grid (one row per sound) or the full roll. */
@@ -100,7 +103,8 @@ export const useRoll = create<RollState>()(() => ({
   height: 340,
   card: null,
   chord: { mode: "chord", octave: 4, inversion: 0, sevenths: false, degree: 0, shift: 0, quality: null, length: "bar", pattern: "up", rate: "1/16", range: 1 },
-  showOtherTracks: true,
+  showOtherTracks: false,
+  highlightKey: true,
   showVelocity: false,
   drumView: "steps",
   extraDrumRows: [],
@@ -118,6 +122,7 @@ export const closeCard = () => {
 };
 export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
 export const toggleOtherTracks = () => set((s) => ({ showOtherTracks: !s.showOtherTracks }));
+export const toggleHighlightKey = () => set((s) => ({ highlightKey: !s.highlightKey }));
 export const toggleVelocity = () => set((s) => ({ showVelocity: !s.showVelocity }));
 export const setDrumView = (drumView: RollState["drumView"]) => set({ drumView, selectedNoteIds: [] });
 export const addDrumRow = (pitch: number) => set((s) => ({ extraDrumRows: s.extraDrumRows.includes(pitch) ? s.extraDrumRows : [...s.extraDrumRows, pitch] }));
@@ -218,12 +223,52 @@ export interface RollTarget {
   track: Track;
 }
 
-/** The clip being edited, with its pattern and track, or null if it's gone. */
+/** The key a melodic clip's loop is shown and edited in: the key where the clip starts (null on drums or with no key). */
+const editKey = (project: Project, clip: Clip, track: Track) => (track.isDrum ? null : keyAt(project, clip.startTick));
+
+const viewCache = new WeakMap<Project, Map<string, RollTarget>>();
+
+/**
+ * The clip being edited, with its pattern and track, or null if it's gone.
+ * The loop's notes are as they sound in this clip's key (model/loopKeys.ts),
+ * and so is `project`'s copy of it, so everything the editor draws and hit-tests agrees.
+ */
 export function rollTarget(project = useProject.getState().project, clipId = get().clipId): RollTarget | null {
   const clip = clipId ? project.clips.find((c) => c.id === clipId) : undefined;
-  const pattern = clip && project.patterns[clip.patternId];
+  const stored = clip && project.patterns[clip.patternId];
   const track = clip && project.tracks.find((t) => t.id === clip.trackId);
-  return clip && pattern && track ? { project, clip, pattern, track } : null;
+  if (!clip || !stored || !track) return null;
+  const key = editKey(project, clip, track);
+  const pattern = key && stored.key ? patternInKey(stored, key) : stored;
+  if (pattern === stored) return { project, clip, pattern, track };
+  // Same object for the same project, so memos and effects downstream stay put.
+  let byClip = viewCache.get(project);
+  if (!byClip) viewCache.set(project, (byClip = new Map()));
+  const cached = byClip.get(clip.id);
+  if (cached) return cached;
+  const view: RollTarget = { project: { ...project, patterns: { ...project.patterns, [pattern.id]: pattern } }, clip, pattern, track };
+  byClip.set(clip.id, view);
+  return view;
+}
+
+/**
+ * Make an edit to the open loop: first writing its notes in the key shown
+ * (no change to how it sounds), so pitches from the editor mean what they show.
+ * One undo step. False if no loop is open.
+ */
+export function editLoop(label: string, fn: (d: Project, patternId: string) => void, opts?: { coalesceKey?: string }): boolean {
+  const t = rollTarget();
+  if (!t) return false;
+  const key = editKey(t.project, t.clip, t.track);
+  useProject.getState().edit(
+    label,
+    (d) => {
+      if (key) rehomePattern(d, t.pattern.id, key);
+      fn(d, t.pattern.id);
+    },
+    opts,
+  );
+  return true;
 }
 
 /** Where the audition, or the song playhead inside this clip, is in pattern ticks. */
@@ -251,12 +296,8 @@ let clipboard: NoteClipboard | null = null;
 /** Chords copied in the Chords view (kept apart from notes: each pastes into its own view). */
 let chordClipboard: ChordClipboard | null = null;
 
-const editPattern = (label: string, fn: (d: Project, patternId: string) => void, coalesceKey?: string) => {
-  const t = rollTarget();
-  if (!t) return false;
-  useProject.getState().edit(label, (d) => fn(d, t.pattern.id), coalesceKey ? { coalesceKey } : undefined);
-  return true;
-};
+const editPattern = (label: string, fn: (d: Project, patternId: string) => void, coalesceKey?: string) =>
+  editLoop(label, fn, coalesceKey ? { coalesceKey } : undefined);
 
 const freshIds = (n: number) => Array.from({ length: n }, () => newId("note"));
 

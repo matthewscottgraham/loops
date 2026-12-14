@@ -1,6 +1,7 @@
 // Project data model (see DESIGN.md §3). All times are in ticks at PPQ 960.
 
 import type { DegreeChord } from "./chords";
+import type { Key } from "./scales";
 
 export const PPQ = 960;
 
@@ -55,6 +56,12 @@ export interface Pattern {
   name: string;
   lengthTicks: number;
   notes: Note[];
+  /**
+   * The key the notes are written in, so each is also a scale degree: played
+   * in another key, they move to the same degrees there (model/loopKeys.ts).
+   * Absent: they play as written (drum loops, or no key yet).
+   */
+  key?: Key;
   /** The chord part (model/chordParts.ts); its notes are made at playback. */
   chords?: ChordPart[];
   chordRhythm?: ChordRhythm;

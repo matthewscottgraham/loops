@@ -13,7 +13,7 @@ import { deleteNotes, floorToGrid, moveNotes, resizeNotes, setVelocities, addNot
 import { newId, type Note } from "../../model/types";
 import { useProject } from "../../state/project";
 import { claimPress, HOLD_MS } from "../../touch";
-import { noteEdits, rollTarget, selectNotes, useRoll, type RollTarget } from "../../state/roll";
+import { editLoop, noteEdits, rollTarget, selectNotes, useRoll, type RollTarget } from "../../state/roll";
 import { hitTest as hitTestNotes, marqueeSelection, minLength, pitchAtY as pitchAt } from "./geometry";
 import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, type Drag, type Geometry, type Hit } from "./types";
 
@@ -183,7 +183,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         if (!moved || !d) return;
         if (d.kind === "move") {
           if (d.copy) noteEdits.copyTo(d.ids, d.dTick, d.dPitch);
-          else if (d.dTick || d.dPitch) edit(d.ids.length > 1 ? "Move notes" : "Move note", (dr) => moveNotes(dr, pid, d.ids, d.dTick, d.dPitch));
+          else if (d.dTick || d.dPitch) editLoop(d.ids.length > 1 ? "Move notes" : "Move note", (dr, id) => moveNotes(dr, id, d.ids, d.dTick, d.dPitch));
         } else if (d.kind === "resize" && d.dTick) {
           edit(d.ids.length > 1 ? "Resize notes" : "Resize note", (dr) => resizeNotes(dr, pid, d.ids, d.edge, d.dTick, minLength(geo)));
           const after = rollTarget()?.pattern.notes.find((m) => m.id === n.id);
@@ -195,7 +195,6 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
 
   /** Double-click or double-tap on empty space: add a note, dragging on to stretch it. */
   const drawGesture = (e: React.PointerEvent, el: HTMLElement, x: number, y: number) => {
-    const pid = pattern.id;
     const start = Math.max(0, floorToGrid(x / geo.ppt, geo.gridT));
     const pitch = pitchAtY(y);
     const note: Note = { id: newId("note"), pitch, startTick: start, durationTicks: Math.max(minLength(geo), roll.noteLength), velocity: roll.velocity };
@@ -216,7 +215,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         const d = dragRef.current;
         setDrag(null);
         if (d?.kind !== "draw") return;
-        edit("Add note", (dr) => void addNote(dr, pid, d.note, d.note.id));
+        editLoop("Add note", (dr, id) => void addNote(dr, id, d.note, d.note.id));
         selectNotes([d.note.id]);
         if (stretched) useRoll.setState({ noteLength: d.note.durationTicks });
       },

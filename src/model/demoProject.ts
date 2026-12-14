@@ -1,6 +1,7 @@
 // The demo song shown on first launch: 8 bars built from 4 patterns,
 // including linked clip instances and a clip that repeats its pattern.
 
+import { adoptLoopKeys } from "./loopKeys";
 import { DEFAULT_REVERB, PPQ, newId, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
 
 const BAR = PPQ * 4;
@@ -76,7 +77,7 @@ export function createDemoProject(): Project {
     id: newId("clip"), trackId: t.id, patternId: p.id, startTick: startBar * BAR, lengthTicks: bars * BAR, offsetTicks: 0,
   });
 
-  return {
+  const project: Project = {
     version: 1,
     ppq: PPQ,
     name: "Demo",
@@ -100,4 +101,6 @@ export function createDemoProject(): Project {
       { id: newId("sec"), tick: 4 * BAR, name: "Theme" },
     ],
   };
+  adoptLoopKeys(project);
+  return project;
 }

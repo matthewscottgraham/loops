@@ -1,7 +1,8 @@
 // The song's key and key changes, edited in a popover.
 
 import { useState } from "react";
-import { keyAt, setKeyAt } from "../../model/keys";
+import { keyAt } from "../../model/keys";
+import { setSongKey } from "../../model/loopKeys";
 import { NOTE_NAMES, SCALES, keyName, type Key } from "../../model/scales";
 import { snapToBar, tickToBar } from "../../model/time";
 import type { Project } from "../../model/types";
@@ -46,9 +47,9 @@ export function KeyLane({ project, k }: { project: Project; k: number }) {
           <KeyEditor
             tick={open.tick}
             project={project}
-            onChange={(key) => edit(open.tick === 0 ? "Change key" : "Key change", (d) => setKeyAt(d, open.tick, key))}
+            onChange={(key) => edit(open.tick === 0 ? "Change key" : "Key change", (d) => setSongKey(d, open.tick, key))}
             onRemove={() => {
-              edit("Remove key change", (d) => setKeyAt(d, open.tick, null));
+              edit("Remove key change", (d) => setSongKey(d, open.tick, null));
               setOpen(null);
             }}
           />

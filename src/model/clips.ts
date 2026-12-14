@@ -5,6 +5,7 @@
 
 import { clearSpan, laySpan, liftSpan, mergeSpans, type LiftedSpan } from "./automation";
 import { clipNotes } from "./compile";
+import { keyAt } from "./keys";
 import { MAX_TRANSPOSE, newId, type AutoParam, type Clip, type Pattern, type Project } from "./types";
 
 const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
@@ -345,6 +346,9 @@ export function extractLoop(p: Project, ids: string[], startTick: number, endTic
     const pat = p.patterns[patternId];
     pat.name = names(src);
     pat.notes = notes; // already transposed, so the new clip plays at 0
+    // Written as they sounded, so in the key where the extract starts.
+    const key = isDrumClip(p, c) ? null : keyAt(p, a);
+    if (key) pat.key = { ...key };
     if (c.muted) p.clips.find((x) => x.id === id)!.muted = true;
     created.push(id);
   });

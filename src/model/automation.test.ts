@@ -147,12 +147,12 @@ describe("sections move automation with the music", () => {
 });
 
 describe("the project file with automation", () => {
-  it("saves as format 4 and loads it back", () => {
+  it("saves in the current format and loads it back", () => {
     const p = project();
     p.tracks[0].automation = { pan: pts([0, 0.1], [BAR, 0.9, true]) };
     const text = serializeProject(p);
-    expect(JSON.parse(text).format).toBe(4);
-    expect(FILE_FORMAT).toBe(4);
+    expect(JSON.parse(text).format).toBe(FILE_FORMAT);
+    expect(FILE_FORMAT).toBeGreaterThanOrEqual(4);
     expect(parseProject(text)).toEqual(p);
   });
   it("cleans up bad lanes", () => {
