@@ -7,8 +7,6 @@ import { useEffect, useMemo, useRef } from "react";
 import { engine } from "../engine/api";
 import {
   ARP_PATTERNS,
-  arpSequence,
-  arpeggio,
   blockChord,
   chordName,
   chordPitches,
@@ -19,44 +17,23 @@ import {
   resolveDegree,
   type ArpPattern,
   type ChordNote,
-  type DegreeChord,
 } from "../model/chords";
 import { assignChannels } from "../model/compile";
 import { keyAt } from "../model/keys";
-import { gridLabel, ROLL_GRIDS, rollGridTicks, type RollGrid } from "../model/notes";
-import { keyName, pitchName, type Key } from "../model/scales";
-import { barTicksFor, beatTicks, bpmAt, tickToPosition } from "../model/time";
-import type { Project } from "../model/types";
+import { gridLabel, ROLL_GRIDS, type RollGrid } from "../model/notes";
+import { keyName, pitchName } from "../model/scales";
+import { bpmAt } from "../model/time";
 import { CHORD_LENGTHS, chordEdits, noteEdits, partFields, setChord, useRoll, type ChordLength, type ChordSettings, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
 import { coarsePointer } from "../compact";
 import { dropTargets, startDragOut } from "../dragOut";
 import { PlayIcon } from "./Icons";
+import { chordNotes, degreeOf, lengthAt } from "./chordTool";
 
 const ARP_RATES = ROLL_GRIDS;
 /** Longest a preview plays for. */
 const MAX_PREVIEW_MS = 2500;
 
-function lengthTicks(length: ChordLength, beat: number, bar: number) {
-  return { beat, "2beats": 2 * beat, bar, "2bars": 2 * bar, "4bars": 4 * bar }[length];
-}
-
-/** The Chord tool's degree chord. */
-const degreeOf = (c: ChordSettings): DegreeChord => ({ degree: c.degree, shift: c.shift, quality: c.quality, seventh: c.sevenths });
-
-/** The chord's length (from the card's Length setting) where it starts, `at` ticks into the song. */
-function lengthAt(project: Project, length: ChordLength, at: number) {
-  const meter = tickToPosition(project.ppq, project.meterMap, at).meter;
-  return lengthTicks(length, beatTicks(project.ppq, meter.den), barTicksFor(project.ppq, meter));
-}
-
-/** Notes for the current settings in `key`, starting at 0: a block chord or an arpeggio. */
-function chordNotes(c: ChordSettings, key: Key | null, length: number, ppq: number, velocity: number): ChordNote[] {
-  const { root, typeId } = resolveDegree(key, degreeOf(c));
-  const pitches = chordPitches(root, typeId, c.octave, c.inversion);
-  if (c.mode === "chord") return blockChord(pitches, length, velocity);
-  return arpeggio(arpSequence(pitches, c.pattern, c.range), rollGridTicks(ppq, c.rate), length, velocity);
-}
 
 /** The Chord tool card: pick one of the key's chords and add it at the insert marker. */
 export function ChordCard({ target }: { target: RollTarget }) {

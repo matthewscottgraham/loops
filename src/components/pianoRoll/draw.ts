@@ -55,11 +55,13 @@ export interface GridScene {
   insertTick: number;
   /** Other tracks' notes, drawn faintly behind. */
   ghosts: GhostNote[];
+  /** What the Chord tool would add at the insert marker: dashed outlines over the notes. */
+  pending: GhostNote[];
 }
 
 export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
   const COLORS = rollColors();
-  const { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key, drag, playTick, insertTick, ghosts } = scene;
+  const { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key, drag, playTick, insertTick, ghosts, pending } = scene;
   const ctx = prepare(canvas, s.w, s.h);
   if (!ctx) return;
   const top = Math.max(0, Math.floor(sy / g.rowH));
@@ -134,6 +136,26 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
       ctx.fillStyle = "rgba(0,0,0,0.7)";
       ctx.fillText(t.track.isDrum ? (GM_DRUM_NAMES[n.pitch] ?? pitchName(n.pitch)) : pitchName(n.pitch), x + 3, y + g.rowH / 2, w - 5);
     }
+  }
+
+  // The Chord tool's chord or arpeggio, where Add would put it (not while one is being dragged in).
+  if (drag?.kind !== "chord" && pending.length) {
+    ctx.setLineDash([3, 2]);
+    for (const n of pending) {
+      const x = n.startTick * g.ppt - sx;
+      const w = Math.max(2, n.durationTicks * g.ppt - 1);
+      if (x > s.w || x + w < 0) continue;
+      const y = (127 - n.pitch) * g.rowH - sy;
+      if (y > s.h || y + g.rowH < 0) continue;
+      ctx.globalAlpha = 0.2;
+      ctx.fillStyle = n.color;
+      ctx.fillRect(x, y + 1, w, g.rowH - 2);
+      ctx.globalAlpha = 0.95;
+      ctx.strokeStyle = n.color;
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y + 1) + 0.5, Math.max(1, Math.round(w) - 1), g.rowH - 3);
+    }
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
   }
 
   // Selection box.

@@ -20,6 +20,7 @@ import { registerPinch } from "../../touch";
 import { ZoomControls } from "../ZoomControls";
 import { onThemeChange } from "../../theme/applyTheme";
 import { drawGrid, drawKeys, drawRuler, drawVelocity } from "./draw";
+import { pendingChord } from "../chordTool";
 import { displayNotes, minLength, otherTrackNotes, selectionWithDrag } from "./geometry";
 import { RULER_H, VEL_BAR_H, VEL_BAR_H_COMPACT, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
 import { useNotePreview } from "./useNotePreview";
@@ -77,9 +78,41 @@ export function RollEditor({ target }: { target: RollTarget }) {
     [roll.showOtherTracks, project, clip.id, clip.startTick, geo.L, geo.barT, pattern, track.color],
   );
 
+  // While the Chord tool is open on the notes, the chord or arpeggio it would add, at the insert marker.
+  const chordToolOpen = roll.card === "chord" && !isDrum && roll.chordView === "notes";
+  const pending = useMemo(
+    () => (chordToolOpen ? pendingChord(target, roll.chord, roll.insertTick, roll.velocity).map((n) => ({ ...n, color: track.color })) : []),
+    [chordToolOpen, target, roll.chord, roll.insertTick, roll.velocity, track.color],
+  );
+
+  // Keep the preview in the middle of the view: when it appears, and whenever it moves
+  // (another chord or octave, or the marker moving on after Add).
+  const pendingSpan = pending.length
+    ? [
+        Math.min(...pending.map((n) => n.pitch)),
+        Math.max(...pending.map((n) => n.pitch)),
+        Math.min(...pending.map((n) => n.startTick)),
+        Math.max(...pending.map((n) => n.startTick + n.durationTicks)),
+      ].join(":")
+    : "";
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !pendingSpan) return;
+    const [lo, hi, start, end] = pendingSpan.split(":").map(Number);
+    const g = live.current.geo;
+    const midY = ((127 - hi) * g.rowH + (128 - lo) * g.rowH) / 2;
+    const midX = ((start + end) / 2) * g.ppt;
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({
+      left: Math.max(0, midX - el.clientWidth / 2),
+      top: Math.max(0, midY - el.clientHeight / 2),
+      behavior: reduce ? "auto" : "smooth",
+    });
+  }, [pendingSpan]);
+
   // Everything draw() needs, refreshed every render so callbacks see current values.
-  const live = useRef({ target, geo, roll, key, size, ghosts });
-  live.current = { target, geo, roll, key, size, ghosts };
+  const live = useRef({ target, geo, roll, key, size, ghosts, pending });
+  live.current = { target, geo, roll, key, size, ghosts, pending };
 
   const channel = useMemo(() => assignChannels(project.tracks).get(track.id) ?? 0, [project.tracks, track.id]);
 
@@ -126,14 +159,14 @@ export function RollEditor({ target }: { target: RollTarget }) {
     frame.current = 0;
     const el = scrollRef.current;
     if (!el) return;
-    const { target: t, geo: g, roll: r, key: k, size: s, ghosts: gh } = live.current;
+    const { target: t, geo: g, roll: r, key: k, size: s, ghosts: gh, pending: pd } = live.current;
     const sx = el.scrollLeft;
     const sy = el.scrollTop;
     const drag = dragRef.current;
     const notes = displayNotes(t.project, t.pattern.id, drag);
     const selected = selectionWithDrag(r.selectedNoteIds, drag);
     const playTick = playheadInPattern(t);
-    drawGrid(gridRef.current, { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key: k, drag, playTick, insertTick: r.insertTick, ghosts: gh });
+    drawGrid(gridRef.current, { size: s, scrollX: sx, scrollY: sy, geo: g, target: t, notes, selected, key: k, drag, playTick, insertTick: r.insertTick, ghosts: gh, pending: pd });
     drawKeys(keysRef.current, g.keysW, s.h, sy, g, k, t.track.isDrum, sounding.current);
     drawRuler(rulerRef.current, s.w, sx, g, drag?.kind === "length" ? drag.tick : g.L, r.insertTick, playTick);
     drawVelocity(velRef.current, s.w, sx, g, notes, selected, t.track.color);
