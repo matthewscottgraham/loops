@@ -139,6 +139,7 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
     prev.meterMap !== next.meterMap ||
     prev.loopRegion !== next.loopRegion ||
     prev.sections !== next.sections ||
+    prev.paramMappings !== next.paramMappings ||
     prev.master.automation !== next.master.automation ||
     prev.tracks.length !== next.tracks.length
   ) {

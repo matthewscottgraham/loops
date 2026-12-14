@@ -174,6 +174,60 @@ pub struct SectionSpan {
 /// Most sections a song can have.
 pub const MAX_SECTIONS: usize = 1000;
 
+/// Most parameters a project can have, mappings in a song, and points in a curve.
+pub const MAX_PARAMETERS: usize = 64;
+pub const MAX_MAPPINGS: usize = 1024;
+pub const MAX_CURVE_POINTS: usize = 32;
+
+/// What a parameter moves. Volume targets scale the level the mixer sets
+/// (1 = as mixed, 0 = silent), so they work on top of volume automation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ParamTarget {
+    TrackVolume { track: u16 },
+    MasterVolume,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+pub struct CurvePoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// One parameter (by index) driving one target along a curve from the
+/// parameter's value (x, 0–1) to the target's (y, 0–1).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MappingIn {
+    pub parameter: usize,
+    pub target: ParamTarget,
+    pub curve: Vec<CurvePoint>,
+}
+
+/// A checked mapping: points sorted by x, x and y in 0–1, at least one point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mapping {
+    pub parameter: usize,
+    pub target: ParamTarget,
+    pub curve: Vec<(f32, f32)>,
+}
+
+impl Mapping {
+    /// The curve at `x`: straight lines between points, flat beyond the ends.
+    pub fn at(&self, x: f32) -> f32 {
+        let c = &self.curve;
+        let i = c.partition_point(|p| p.0 <= x);
+        if i == 0 {
+            return c[0].1;
+        }
+        if i == c.len() {
+            return c[i - 1].1;
+        }
+        let (a, b) = (c[i - 1], c[i]);
+        a.1 + (b.1 - a.1) * (x - a.0) / (b.0 - a.0)
+    }
+}
+
 /// When a requested jump happens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -211,6 +265,12 @@ pub struct PlaybackModel {
     /// The song's sections and what happens at their ends. Missing: none.
     #[serde(default)]
     pub sections: Vec<SectionSpan>,
+    /// Each parameter's value (0–1), by index. Missing: none.
+    #[serde(default)]
+    pub parameter_values: Vec<f32>,
+    /// What the parameters move in this song. Missing: nothing.
+    #[serde(default)]
+    pub mappings: Vec<MappingIn>,
 }
 
 /// Mixer-only update (`set_mixer`), index-aligned with the last model's tracks.
@@ -304,6 +364,10 @@ pub struct CompiledSong {
     pub end_tick: u64,
     /// Sorted, not overlapping, each at least a tick long.
     pub sections: Vec<SectionSpan>,
+    /// Each parameter's value when the song was sent (0–1), at most `MAX_PARAMETERS`.
+    pub parameter_values: Vec<f32>,
+    /// Track volume mappings sorted by track, then the master volume ones.
+    pub mappings: Vec<Mapping>,
     /// Whether its beats sound the metronome (when that's on).
     pub clicks: bool,
 }
@@ -317,6 +381,8 @@ pub struct ResolvedMix {
     /// Per track: velocity multiplier, used to balance tracks that share a
     /// channel (several drum tracks on channel 10).
     pub velocity_scale: Vec<f32>,
+    /// Per track: its fader (0–1), for scaling by parameters.
+    pub track_volume: Vec<f32>,
     /// Per channel CC7 / CC10 values; `None` for unused channels.
     pub channel_volume: [Option<u8>; NUM_CHANNELS],
     pub channel_pan: [Option<u8>; NUM_CHANNELS],
@@ -362,6 +428,7 @@ impl ResolvedMix {
             master: 0.8,
             audible: Vec::new(),
             velocity_scale: Vec::new(),
+            track_volume: Vec::new(),
             channel_volume: [None; NUM_CHANNELS],
             channel_pan: [None; NUM_CHANNELS],
             channel_reverb: [None; NUM_CHANNELS],
@@ -411,7 +478,8 @@ impl ResolvedMix {
             channel_chorus[ch as usize] = Some(to7(chorus));
         }
 
-        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, channel_volume, channel_pan, channel_reverb, channel_chorus }
+        let track_volume = tracks.iter().map(|(_, m)| m.volume.clamp(0.0, 1.0)).collect();
+        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, track_volume, channel_volume, channel_pan, channel_reverb, channel_chorus }
     }
 
     pub fn scaled_velocity(&self, track: u16, velocity: u8) -> u8 {
@@ -493,6 +561,8 @@ impl CompiledSong {
             loop_region: None,
             end_tick: 0,
             sections: Vec::new(),
+            parameter_values: Vec::new(),
+            mappings: Vec::new(),
             clicks: true,
         }
     }
@@ -545,6 +615,8 @@ impl CompiledSong {
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
             sections: compile_sections(&model.sections),
+            parameter_values: model.parameter_values.iter().take(MAX_PARAMETERS).map(|v| unit(*v)).collect(),
+            mappings: compile_mappings(&model.mappings, tracks.len()),
             tracks,
             clicks: !model.no_clicks,
         };
@@ -553,6 +625,22 @@ impl CompiledSong {
             tracks: model.tracks.iter().map(|t| t.mix).collect(),
         });
         (song, mix)
+    }
+
+    /// The product of the curves driving `track`'s volume at these parameter values.
+    pub fn track_gain(&self, track: u16, values: &[f32; MAX_PARAMETERS]) -> f32 {
+        let key = |m: &Mapping| match m.target {
+            ParamTarget::TrackVolume { track } => track as u32,
+            ParamTarget::MasterVolume => u32::MAX,
+        };
+        let from = self.mappings.partition_point(|m| key(m) < track as u32);
+        self.mappings[from..].iter().take_while(|m| key(m) == track as u32).map(|m| m.at(values[m.parameter])).product()
+    }
+
+    /// The product of the curves driving master volume.
+    pub fn master_gain(&self, values: &[f32; MAX_PARAMETERS]) -> f32 {
+        let from = self.mappings.partition_point(|m| m.target != ParamTarget::MasterVolume);
+        self.mappings[from..].iter().map(|m| m.at(values[m.parameter])).product()
     }
 
     /// Resolve a mixer update against this song's track/channel layout.
@@ -662,6 +750,39 @@ impl CompiledSong {
         }
         out
     }
+}
+
+/// A number from the page as 0–1 (anything else is 0).
+fn unit(v: f32) -> f32 {
+    if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// Keep mappings of a known parameter to a track that exists, with their
+/// points in 0–1 and sorted (a later point at the same x wins); sort them for
+/// `track_gain` and `master_gain`.
+fn compile_mappings(mappings: &[MappingIn], tracks: usize) -> Vec<Mapping> {
+    let mut out: Vec<Mapping> = mappings
+        .iter()
+        .filter(|m| m.parameter < MAX_PARAMETERS)
+        .filter(|m| match m.target {
+            ParamTarget::TrackVolume { track } => (track as usize) < tracks,
+            ParamTarget::MasterVolume => true,
+        })
+        .filter_map(|m| {
+            let mut curve: Vec<(f32, f32)> = m.curve.iter().take(MAX_CURVE_POINTS).map(|p| (unit(p.x), unit(p.y))).collect();
+            curve.sort_by(|a, b| a.0.total_cmp(&b.0));
+            curve.reverse();
+            curve.dedup_by(|a, b| a.0 == b.0);
+            curve.reverse();
+            (!curve.is_empty()).then_some(Mapping { parameter: m.parameter, target: m.target, curve })
+        })
+        .take(MAX_MAPPINGS)
+        .collect();
+    out.sort_by_key(|m| match m.target {
+        ParamTarget::TrackVolume { track } => track as u32,
+        ParamTarget::MasterVolume => u32::MAX,
+    });
+    out
 }
 
 /// Sections as the sequencer needs them: valid spans only, sorted, not

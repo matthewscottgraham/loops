@@ -25,6 +25,7 @@ import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
 import { beginProjectImport } from "./projectImport";
 import { currentDocument, currentSongs, loadDocument, useSongs } from "./songs";
+import { resetParameterValues } from "./parameters";
 
 interface DocumentState {
   /** File the project was opened from or saved to (null: never saved). */
@@ -43,9 +44,10 @@ export const useDocument = create<DocumentState>()(() => ({
 /** Matches nothing: the document is unsaved until it's written (imports, recoveries). */
 const NEVER_SAVED: LoopsDocument = { songs: [], activeSongId: "" };
 
-/** Unsaved: a song edited, added, removed, renamed or moved since the last save. Switching songs isn't an edit. */
+/** Unsaved: a song edited, added, removed, renamed or moved, or a parameter changed, since the last save. Switching songs isn't an edit. */
 export function isDirty(): boolean {
-  const saved = useDocument.getState().saved.songs;
+  const { songs: saved, parameters } = useDocument.getState().saved;
+  if ((parameters ?? []) !== useSongs.getState().parameters && (parameters?.length || useSongs.getState().parameters.length)) return true;
   const now = currentSongs();
   return now.length !== saved.length || now.some((s, i) => s.id !== saved[i].id || s.name !== saved[i].name || s.project !== saved[i].project);
 }
@@ -79,6 +81,7 @@ async function replaceDocument(doc: LoopsDocument, path: string | null, name: st
   if (useTransport.getState().playing) await stop();
   closeRoll();
   selectClips([]);
+  resetParameterValues();
   const active = doc.songs.find((s) => s.id === doc.activeSongId) ?? doc.songs[0];
   useView.setState({ selectedTrackId: active.project.tracks[0]?.id ?? null });
   loadDocument(doc);

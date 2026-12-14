@@ -12,6 +12,9 @@ import type { Project } from "../model/types";
 import { bpmAt } from "../model/time";
 import { useMetronome } from "./metronome";
 import { useProject } from "./project";
+import { compileParameters } from "../model/parameters";
+import { useParameterValues } from "./parameters";
+import { useSongs } from "./songs";
 
 interface TransportState {
   status: EngineStatus;
@@ -203,18 +206,22 @@ export function initTransport() {
   // rebuild the song in the engine.
   let pending = false;
   let lastSent: Project | null = null;
+  let lastParameters = useSongs.getState().parameters;
   // Opening or closing automation lanes changes nothing the engine plays.
   const onlyViewChanged = (a: Project, b: Project) =>
     (Object.keys({ ...a, ...b }) as (keyof Project)[]).every((k) => k === "view" || a[k] === b[k]);
   const push = () => {
     pending = false;
     const project = useProject.getState().project;
-    if (project === lastSent || (lastSent && onlyViewChanged(lastSent, project))) {
+    const parameters = useSongs.getState().parameters;
+    const parametersChanged = parameters !== lastParameters;
+    lastParameters = parameters;
+    if (!parametersChanged && (project === lastSent || (lastSent && onlyViewChanged(lastSent, project)))) {
       lastSent = project;
       return;
     }
-    if (lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project));
-    else engine.setPlaybackModel(compileProject(project));
+    if (!parametersChanged && lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project));
+    else engine.setPlaybackModel({ ...compileProject(project), ...compileParameters(project, parameters, useParameterValues.getState()) });
     lastSent = project;
     // Keep an audition in step with edits (it keeps its position).
     const clipId = get().auditionClipId;
@@ -228,6 +235,13 @@ export function initTransport() {
   push();
   useProject.subscribe((s, prev) => {
     if (s.project !== prev.project && !pending) {
+      pending = true;
+      requestAnimationFrame(push);
+    }
+  });
+  // Adding, removing or reordering parameters changes their indices: send the song again.
+  useSongs.subscribe((s, prev) => {
+    if (s.parameters !== prev.parameters && !pending) {
       pending = true;
       requestAnimationFrame(push);
     }

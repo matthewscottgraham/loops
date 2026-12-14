@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::model::{CompiledSong, EventKind, JumpWhen, MasterParam, ResolvedMix, MASTER_STEPS, NUM_CHANNELS};
+use crate::model::{CompiledSong, EventKind, JumpWhen, MasterParam, ResolvedMix, MASTER_STEPS, MAX_PARAMETERS, NUM_CHANNELS};
 
 /// The mixer's controllers, in the order of `ResolvedMix::channel_ccs`.
 const MIXER_CCS: [u8; 4] = [7, 10, 91, 93];
@@ -64,6 +64,13 @@ pub struct Sequencer {
     active: Vec<Active>,
     /// Last value sent per channel for each of the mixer CCs (volume, pan, reverb, chorus).
     sent: [[Option<u8>; 4]; NUM_CHANNELS],
+    /// The parameters' values now (0–1), by index.
+    params: [f32; MAX_PARAMETERS],
+    /// Per channel: the loudest member track's fader × parameter gain, which
+    /// sets the channel's volume; quieter members are scaled by velocity.
+    peak: [f32; NUM_CHANNELS],
+    /// Master volume × the parameters driving it.
+    master_gain: f32,
     /// The next beat to report, and whether it starts a bar.
     next_beat: (f64, bool),
     count_in: CountIn,
@@ -88,14 +95,64 @@ impl Sequencer {
             cursor: 0,
             active: Vec::with_capacity(MAX_ACTIVE),
             sent: [[None; 4]; NUM_CHANNELS],
+            params: [0.0; MAX_PARAMETERS],
+            peak: [0.0; NUM_CHANNELS],
+            master_gain: 1.0,
             next_beat: (0.0, true),
             count_in: CountIn::default(),
             pending: None,
         }
     }
 
+    /// Master volume, with the parameters driving it.
     pub fn master(&self) -> f32 {
-        self.mix.master
+        self.mix.master * self.master_gain
+    }
+
+    /// New parameter values (from the player, which glides them): rescale
+    /// the track and master volumes they drive.
+    pub fn set_parameters(&mut self, values: &[f32; MAX_PARAMETERS], sink: &mut impl MidiSink) {
+        self.params = *values;
+        self.send_mix(sink);
+    }
+
+    /// A track's fader × its parameter gain.
+    fn track_level(&self, track: u16) -> f32 {
+        let fader = self.mix.track_volume.get(track as usize).copied().unwrap_or(0.0);
+        if self.song.mappings.is_empty() { fader } else { fader * self.song.track_gain(track, &self.params).clamp(0.0, 1.0) }
+    }
+
+    /// Work out each channel's level and send the mixer's CCs that changed.
+    fn send_mix(&mut self, sink: &mut impl MidiSink) {
+        self.master_gain = if self.song.mappings.is_empty() { 1.0 } else { self.song.master_gain(&self.params).clamp(0.0, 1.0) };
+        self.peak = [0.0; NUM_CHANNELS];
+        for (i, &(ch, _)) in self.song.tracks.iter().enumerate() {
+            let level = self.track_level(i as u16);
+            let p = &mut self.peak[ch as usize % NUM_CHANNELS];
+            *p = p.max(level);
+        }
+        for ch in 0..NUM_CHANNELS {
+            for (slot, (cc, value)) in self.mix.channel_ccs(ch).into_iter().enumerate() {
+                // An automation lane drives this one: leave it to the lane.
+                if self.song.is_automated(ch, cc) {
+                    continue;
+                }
+                let value = if cc == 7 { value.map(|_| (self.peak[ch] * 127.0).round() as u8) } else { value };
+                if let Some(v) = value
+                    && self.sent[ch][slot] != Some(v)
+                {
+                    sink.control_change(ch as u8, cc, v);
+                    self.sent[ch][slot] = Some(v);
+                }
+            }
+        }
+    }
+
+    /// A note's velocity, scaled for a quieter track sharing its channel.
+    fn velocity(&self, track: u16, channel: u8, velocity: u8) -> u8 {
+        let peak = self.peak[channel as usize % NUM_CHANNELS];
+        let scale = if peak > 0.0 { self.track_level(track) / peak } else { 0.0 };
+        ((velocity as f32 * scale).round() as u8).clamp(1, 127)
     }
 
     pub fn is_playing(&self) -> bool {
@@ -158,20 +215,9 @@ impl Sequencer {
     /// Apply a mixer change live: sends only changed CCs and silences notes
     /// on tracks that became inaudible. Returns the old mix.
     pub fn set_mix(&mut self, mix: Arc<ResolvedMix>, sink: &mut impl MidiSink) -> Arc<ResolvedMix> {
-        for (ch, sent) in self.sent.iter_mut().enumerate().take(NUM_CHANNELS) {
-            for (slot, (cc, value)) in mix.channel_ccs(ch).into_iter().enumerate() {
-                // An automation lane drives this one: leave it to the lane.
-                if self.song.is_automated(ch, cc) {
-                    continue;
-                }
-                if let Some(v) = value
-                    && sent[slot] != Some(v)
-                {
-                    sink.control_change(ch as u8, cc, v);
-                    sent[slot] = Some(v);
-                }
-            }
-        }
+        let old = std::mem::replace(&mut self.mix, mix);
+        self.send_mix(sink);
+        let mix = self.mix.clone();
         let mut i = 0;
         while i < self.active.len() {
             let a = self.active[i];
@@ -182,7 +228,7 @@ impl Sequencer {
                 self.active.swap_remove(i);
             }
         }
-        std::mem::replace(&mut self.mix, mix)
+        old
     }
 
     /// Re-send programs and mixer CCs, e.g. after another sequencer used the synth.
@@ -388,7 +434,7 @@ impl Sequencer {
             match ev.kind {
                 EventKind::NoteOn { velocity } => {
                     if self.mix.is_audible(ev.track) {
-                        sink.note_on(ev.channel, ev.key, self.mix.scaled_velocity(ev.track, velocity));
+                        sink.note_on(ev.channel, ev.key, self.velocity(ev.track, ev.channel, velocity));
                         if self.active.len() < MAX_ACTIVE {
                             self.active.push(a);
                         }
@@ -482,7 +528,7 @@ mod tests {
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], sections: vec![] }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], sections: vec![], parameter_values: vec![], mappings: vec![] }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -995,6 +1041,79 @@ mod tests {
         let m = sectioned(vec![], None, 4000, vec![span(960, 1920, Some(5)), span(0, 960, Some(960)), span(500, 1500, None), span(3000, 3000, None)]);
         let (song, _) = CompiledSong::compile(&m);
         assert_eq!(song.sections, vec![span(0, 960, Some(960)), span(960, 1920, None)], "sorted; overlapping, empty and stray targets dropped");
+    }
+
+    fn curve(points: &[(f32, f32)]) -> Vec<CurvePoint> {
+        points.iter().map(|&(x, y)| CurvePoint { x, y }).collect()
+    }
+
+    fn params(values: &[f32]) -> [f32; MAX_PARAMETERS] {
+        let mut out = [0.0; MAX_PARAMETERS];
+        out[..values.len()].copy_from_slice(values);
+        out
+    }
+
+    #[test]
+    fn mappings_are_checked_and_curves_interpolate() {
+        let mut m = model(vec![track(0, vec![])], None, 960);
+        m.mappings = vec![
+            MappingIn { parameter: 0, target: ParamTarget::TrackVolume { track: 0 }, curve: curve(&[(1.0, 1.0), (0.0, 0.0), (0.5, 9.0), (0.5, 0.2)]) },
+            MappingIn { parameter: 0, target: ParamTarget::TrackVolume { track: 7 }, curve: curve(&[(0.0, 1.0)]) },
+            MappingIn { parameter: MAX_PARAMETERS, target: ParamTarget::MasterVolume, curve: curve(&[(0.0, 1.0)]) },
+            MappingIn { parameter: 1, target: ParamTarget::MasterVolume, curve: vec![] },
+            MappingIn { parameter: 1, target: ParamTarget::MasterVolume, curve: curve(&[(f32::NAN, 0.5)]) },
+        ];
+        let (song, _) = CompiledSong::compile(&m);
+        // A missing track, an unknown parameter and an empty curve are dropped;
+        // points are clamped, sorted, and the later one at the same x wins.
+        assert_eq!(song.mappings.len(), 2);
+        assert_eq!(song.mappings[0].curve, vec![(0.0, 0.0), (0.5, 0.2), (1.0, 1.0)]);
+        assert!((song.track_gain(0, &params(&[0.25])) - 0.1).abs() < 1e-6);
+        assert!((song.track_gain(0, &params(&[0.75])) - 0.6).abs() < 1e-6);
+        assert_eq!(song.track_gain(1, &params(&[0.25])), 1.0, "no mapping: as mixed");
+        assert_eq!(song.master_gain(&params(&[0.0, 0.9])), 0.5);
+    }
+
+    #[test]
+    fn parameters_scale_track_and_master_volume() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        // Two tracks on one channel (like drums), then one on its own.
+        let mut m = model(vec![track(9, vec![note(0, 100, 36)]), track(9, vec![note(0, 100, 38)]), track(1, vec![])], None, 960);
+        m.mappings = vec![
+            MappingIn { parameter: 0, target: ParamTarget::TrackVolume { track: 0 }, curve: curve(&[(0.0, 0.0), (1.0, 1.0)]) },
+            MappingIn { parameter: 0, target: ParamTarget::TrackVolume { track: 2 }, curve: curve(&[(0.0, 1.0), (1.0, 0.0)]) },
+            MappingIn { parameter: 1, target: ParamTarget::MasterVolume, curve: curve(&[(0.0, 0.5), (1.0, 1.0)]) },
+        ];
+        load(&mut seq, &m, &mut log);
+        log.0.clear();
+        seq.set_parameters(&params(&[0.5, 0.0]), &mut log);
+        // Track 0 at half: track 1 sets the shared channel's level, track 0 is quieter by velocity.
+        assert!(log.0.contains(&"cc 1 7 64".to_string()), "{:?}", log.0);
+        assert!(!log.0.iter().any(|e| e.starts_with("cc 9 7")), "channel 9 stays at full: {:?}", log.0);
+        assert_eq!(seq.master(), 0.5);
+        seq.play();
+        log.0.clear();
+        seq.advance(10, 1920.0, &mut log);
+        assert!(log.0.contains(&"on 9 36 50".to_string()), "{:?}", log.0);
+        assert!(log.0.contains(&"on 9 38 100".to_string()), "{:?}", log.0);
+        // Unchanged values send nothing.
+        log.0.clear();
+        seq.set_parameters(&params(&[0.5, 0.0]), &mut log);
+        assert!(!log.0.iter().any(|e| e.starts_with("cc")), "{:?}", log.0);
+    }
+
+    /// The editor's JSON for parameters reads as it should.
+    #[test]
+    fn parameters_read_from_the_editor() {
+        let json = r#"{"ppq":960,"tempoMap":[{"tick":0,"bpm":120}],"loopRegion":null,"endTick":960,"masterVolume":1,"tracks":[],
+            "parameterValues":[0.5],
+            "mappings":[{"parameter":0,"target":{"kind":"trackVolume","track":3},"curve":[{"x":0,"y":0},{"x":1,"y":1}]},
+                        {"parameter":0,"target":{"kind":"masterVolume"},"curve":[{"x":0,"y":1}]}]}"#;
+        let m: PlaybackModel = serde_json::from_str(json).unwrap();
+        assert_eq!(m.parameter_values, vec![0.5]);
+        assert_eq!(m.mappings[0].target, ParamTarget::TrackVolume { track: 3 });
+        assert_eq!(m.mappings[1].target, ParamTarget::MasterVolume);
     }
 }
 

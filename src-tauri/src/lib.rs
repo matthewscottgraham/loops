@@ -254,6 +254,12 @@ fn jump(engine: State<Engine>, tick: f64, when: JumpWhen) {
     }
 }
 
+/// Glide parameter `index` to `value` (0–1).
+#[tauri::command]
+fn set_parameter(engine: State<Engine>, index: usize, value: f32) {
+    engine.set_parameter(index, value);
+}
+
 /// Rebuild the menu bar (after the recent-projects list changes).
 /// iOS has no menu bar: there the UI offers these commands itself.
 #[cfg(mobile)]
@@ -604,6 +610,7 @@ pub fn run() {
             stop,
             seek,
             jump,
+            set_parameter,
             audition_start,
             audition_update,
             audition_stop,

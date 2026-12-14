@@ -80,6 +80,10 @@ export interface PlaybackModel {
   noClicks?: boolean;
   /** Master filter automation, sorted by tick. Absent or empty: both filters off. */
   masterControls?: MasterControl[];
+  /** Each parameter's value now (0–1), by index. Absent: none. */
+  parameterValues?: number[];
+  /** What the parameters move, by parameter index and track index. Absent: nothing. */
+  mappings?: EngineMapping[];
   /** The song's sections, sorted, and where each goes at its end (`next`: a tick to jump to). Absent: none. */
   sections?: SectionSpan[];
 }
@@ -88,6 +92,12 @@ export interface SectionSpan {
   start: number;
   end: number;
   next?: number;
+}
+
+export interface EngineMapping {
+  parameter: number;
+  target: { kind: "trackVolume"; track: number } | { kind: "masterVolume" };
+  curve: { x: number; y: number }[];
 }
 
 /** When a jump happens: straight away, at the next beat or bar, or when the section playing ends. */

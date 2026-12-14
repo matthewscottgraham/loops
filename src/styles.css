@@ -220,6 +220,32 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 .metronome-panel .segmented button { flex: 1; height: 28px; }
 .metronome-panel .segmented { display: flex; }
 .metronome-hint { margin: -2px 0 2px; font-size: 11px; color: var(--muted); line-height: 1.35; }
+
+/* Parameters (transport) */
+.parameters-button { height: 32px; padding: 0 10px; font-size: 12px; white-space: nowrap; }
+.parameters-button.open { background: var(--accent-soft); }
+.parameters-panel { padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; width: 280px; max-height: min(70vh, 560px); overflow-y: auto; }
+.parameters-hint { margin: 0; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.parameter { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.parameter-head { display: flex; gap: 6px; align-items: center; }
+.parameter-name { flex: 1; min-width: 0; height: 28px; font-size: 13px; font-weight: 600; }
+.parameter-remove, .parameter-default { font-size: 11px; height: 28px; padding: 0 8px; }
+.parameter-default { align-self: flex-start; }
+.parameter-slider, .mapping-end { display: flex; align-items: center; gap: 8px; }
+.parameter-slider input, .mapping-end input { flex: 1; min-width: 0; }
+.parameter-value { width: 34px; text-align: right; font-size: 11px; font-variant-numeric: tabular-nums; }
+.parameter-mappings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mapping { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px; background: color-mix(in srgb, var(--overlay) 5%, transparent); }
+.mapping-head { display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 600; }
+.mapping-head button { width: 28px; height: 28px; }
+.mapping-end span:first-child { width: 30px; font-size: 11px; color: var(--muted); }
+.parameter-target { height: 28px; font-size: 12px; }
+.parameters-add { height: 30px; font-size: 12px; }
+@media (pointer: coarse) {
+  .parameter-name, .parameter-remove, .parameter-default, .parameter-target, .parameters-add { height: 40px; }
+  .mapping-head button { width: 40px; height: 40px; }
+  .parameter-slider, .mapping-end { min-height: 40px; }
+}
 .position .bars.count-in { color: var(--accent-text); }
 /* Tempo: the field plus a menu for Tap, halve and double (transport/TempoField.tsx). */
 /* Tempo track header's Tap button (timeline/TempoTap.tsx). */

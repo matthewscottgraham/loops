@@ -17,12 +17,15 @@ use rustysynth::Synthesizer;
 use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
 use crate::metronome::{Click, MetronomeSettings};
-use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix};
+use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
 use crate::sequencer::{Beat, MidiSink, Sequencer};
 
 /// Frames rendered per sequencer step; bounds event timing jitter
 /// (~1.3 ms at 48 kHz).
 pub const SUB_BLOCK: usize = 64;
+/// How long a parameter takes to glide all the way from 0 to 1, so a jump
+/// in value never clicks or zippers.
+pub const PARAMETER_GLIDE_SECONDS: f64 = 0.25;
 
 /// Old songs/mixes/synths waiting to be freed off the audio thread.
 const GARBAGE_CAPACITY: usize = 256;
@@ -47,6 +50,8 @@ pub enum Command {
     SetSynth(Box<Synthesizer>),
     /// Metronome on/off, click volume and count-in, applied at once.
     SetMetronome(MetronomeSettings),
+    /// Glide a parameter (by index) to a value, 0–1.
+    SetParameter(usize, f32),
 }
 
 /// Old values handed back by the audio thread so they're freed elsewhere.
@@ -173,6 +178,13 @@ impl Controller {
         self.send(Command::SetMetronome(metronome.sanitized()));
     }
 
+    /// Glide parameter `index` to `value` (0–1). Out-of-range indices are ignored.
+    pub fn set_parameter(&self, index: usize, value: f32) {
+        if index < MAX_PARAMETERS && value.is_finite() {
+            self.send(Command::SetParameter(index, value.clamp(0.0, 1.0)));
+        }
+    }
+
     /// Fast path for fader/mute/solo changes: no recompilation.
     pub fn set_mixer(&self, mixer: &MixerModel) {
         let mix = self.current.lock().unwrap().resolve_mix(mixer);
@@ -258,6 +270,12 @@ pub struct Player {
     metronome: MetronomeSettings,
     click_left: Vec<f32>,
     click_right: Vec<f32>,
+    /// Each parameter's value now, and where it's gliding to.
+    param_now: [f32; MAX_PARAMETERS],
+    param_target: [f32; MAX_PARAMETERS],
+    /// How many parameters have had a value: a new one starts at its value
+    /// rather than gliding from 0.
+    params_known: usize,
 }
 
 impl Player {
@@ -281,6 +299,9 @@ impl Player {
             metronome: metronome.sanitized(),
             click_left: vec![0.0; SUB_BLOCK],
             click_right: vec![0.0; SUB_BLOCK],
+            param_now: [0.0; MAX_PARAMETERS],
+            param_target: [0.0; MAX_PARAMETERS],
+            params_known: 0,
         }
     }
 
@@ -289,7 +310,17 @@ impl Player {
             let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
             match cmd {
                 Command::SetSong(song, mix) => {
+                    // The song carries the values the host last set: glide to
+                    // them, but start a parameter not seen before at its value.
+                    for (i, &v) in song.parameter_values.iter().enumerate() {
+                        self.param_target[i] = v;
+                        if i >= self.params_known {
+                            self.param_now[i] = v;
+                        }
+                    }
+                    self.params_known = self.params_known.max(song.parameter_values.len());
                     let (old_song, old_mix) = self.seq.set_song(song, mix, &mut sink);
+                    self.seq.set_parameters(&self.param_now, &mut sink);
                     let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
                     let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
                 }
@@ -342,19 +373,45 @@ impl Player {
                 Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
                 Command::NoteOff { channel, key } => sink.note_off(channel, key),
                 Command::SetMetronome(m) => self.metronome = m,
+                Command::SetParameter(i, v) => {
+                    self.param_target[i] = v;
+                    if i >= self.params_known {
+                        self.param_now[i] = v;
+                        self.params_known = i + 1;
+                        self.seq.set_parameters(&self.param_now, &mut sink);
+                    }
+                }
             }
         }
+    }
+
+    /// Move each parameter toward its target by `frames` worth of glide.
+    /// Returns whether any moved.
+    fn glide_parameters(&mut self, frames: usize) -> bool {
+        let step = (frames as f64 / self.sample_rate / PARAMETER_GLIDE_SECONDS) as f32;
+        let mut moved = false;
+        for (now, &target) in self.param_now.iter_mut().zip(&self.param_target).take(self.params_known) {
+            if *now != target {
+                *now = if (target - *now).abs() <= step { target } else { *now + step.copysign(target - *now) };
+                moved = true;
+            }
+        }
+        moved
     }
 
     /// Render `frames` stereo frames, handing each to `write(frame, left, right)`
     /// in order. Applies pending commands first, then publishes position and level.
     pub fn render(&mut self, frames: usize, mut write: impl FnMut(usize, f32, f32)) {
         self.handle_commands();
-        let gain = self.seq.master();
         let mut peak = 0f32;
         let mut done = 0;
         while done < frames {
             let n = (frames - done).min(SUB_BLOCK);
+            if self.glide_parameters(n) {
+                let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
+                self.seq.set_parameters(&self.param_now, &mut sink);
+            }
+            let gain = self.seq.master();
             let mut sink = LiveSink { song: SongSink { synth: &mut self.synth, filters: &mut self.targets }, click: &mut self.click, metronome: self.metronome };
             self.seq.advance(n, self.sample_rate, &mut sink);
             self.audition.advance(n, self.sample_rate, &mut sink);
@@ -413,6 +470,8 @@ mod tests {
             no_clicks: true,
             master_controls: vec![],
             sections: vec![],
+            parameter_values: vec![],
+            mappings: vec![],
         }
     }
 
@@ -444,4 +503,33 @@ mod tests {
         assert!((tick - 960.0).abs() < 2.0, "tick {tick}");
         assert!(shared.take_peak() > 0.01);
     }
+
+    /// A parameter glides to a new value over `PARAMETER_GLIDE_SECONDS`, and a
+    /// new song keeps the value it's gliding to.
+    #[test]
+    fn parameters_glide() {
+        let rate = 44_100;
+        let (controller, endpoint) = link();
+        let mut player = Player::new(endpoint, synth(rate), rate, MetronomeSettings::default());
+        let mut m = model();
+        m.parameter_values = vec![1.0];
+        m.mappings = vec![MappingIn { parameter: 0, target: ParamTarget::MasterVolume, curve: vec![CurvePoint { x: 0.0, y: 0.0 }, CurvePoint { x: 1.0, y: 1.0 }] }];
+        controller.set_playback_model(&m);
+        player.render(SUB_BLOCK, |_, _, _| {});
+        assert_eq!(player.param_now[0], 1.0, "a new parameter starts at its value");
+        controller.set_parameter(0, 0.0);
+        let half = (rate as f64 * PARAMETER_GLIDE_SECONDS / 2.0) as usize;
+        player.render(half, |_, _, _| {});
+        assert!((player.param_now[0] - 0.5).abs() < 0.01, "{}", player.param_now[0]);
+        assert!((player.seq.master() - 0.8 * player.param_now[0]).abs() < 1e-6);
+        player.render(half + SUB_BLOCK, |_, _, _| {});
+        assert_eq!(player.param_now[0], 0.0);
+        controller.set_parameter(0, 1.0);
+        controller.set_parameter(MAX_PARAMETERS, 1.0);
+        m.parameter_values = vec![1.0];
+        controller.set_playback_model(&m);
+        player.render(SUB_BLOCK, |_, _, _| {});
+        assert!(player.param_now[0] > 0.0 && player.param_now[0] < 0.1, "glides on after a new song: {}", player.param_now[0]);
+    }
 }
+

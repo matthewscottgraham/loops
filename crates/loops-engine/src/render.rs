@@ -10,7 +10,7 @@ use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
 use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
-use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix};
+use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
 use crate::sequencer::Sequencer;
 use crate::player::{SongSink, SUB_BLOCK};
 
@@ -89,7 +89,11 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     let mut seq = Sequencer::new();
     {
         let mut sink = SongSink { synth: &mut synth, filters: &mut targets };
+        // The parameters stay where the song was sent with them.
+        let mut values = [0.0; MAX_PARAMETERS];
+        values.iter_mut().zip(&song.parameter_values).for_each(|(v, &p)| *v = p);
         seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
+        seq.set_parameters(&values, &mut sink);
         seq.seek(0.0, &mut sink);
     }
     seq.play();
@@ -259,6 +263,8 @@ mod tests {
             no_clicks: false,
             master_controls: vec![],
             sections: vec![],
+            parameter_values: vec![],
+            mappings: vec![],
         }
     }
 

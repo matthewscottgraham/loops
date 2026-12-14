@@ -10,6 +10,7 @@ import { levelFill } from "./rangeFill";
 import { AudioStatus } from "./transport/AudioStatus";
 import { ViewSwitch } from "./transport/ViewSwitch";
 import { MetronomeControl } from "./transport/MetronomeControl";
+import { ParametersControl } from "./transport/ParametersControl";
 import { SongSwitcher } from "./transport/SongSwitcher";
 
 export function Transport() {
@@ -40,6 +41,7 @@ export function Transport() {
           <LoopIcon /> <span className="loop-label">Loop</span>
         </button>
         <MetronomeControl />
+        <ParametersControl />
       </div>
 
       <Position />

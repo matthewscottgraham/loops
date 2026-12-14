@@ -122,6 +122,7 @@ export const mockEngine = {
     tick = t;
     pending = null;
   },
+  setParameter: async (_index: number, _value: number) => {},
   jump: async (t: number, when: JumpWhen) => {
     if (!playing || when === "now") {
       tick = t;

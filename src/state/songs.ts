@@ -11,7 +11,7 @@ import { addTrack } from "../model/actions";
 import { adoptLoopKeys } from "../model/loopKeys";
 import { MAX_SONGS, nextSongName, sourceChanged, sourceOf, uniqueSongName, updateFromSource } from "../model/songs";
 import { MAX_HISTORY, type EditOptions, type HistoryEntry } from "../model/store";
-import { newId, type LoopsDocument, type Pattern, type Project, type Song } from "../model/types";
+import { newId, type LoopsDocument, type Parameter, type Pattern, type Project, type Song } from "../model/types";
 import { emptyProject } from "../files/projectFile";
 import { selectPoints } from "./automation";
 import { useProject } from "./project";
@@ -28,6 +28,8 @@ interface SongsState {
   /** In order. The active song's project and history here are stale: useProject holds them. */
   entries: SongEntry[];
   activeId: string;
+  /** The project's parameters, shared by every song (state/parameters.ts edits them). */
+  parameters: Parameter[];
 }
 
 const first = useProject.getState().project;
@@ -35,6 +37,7 @@ const firstId = newId("song");
 export const useSongs = create<SongsState>()(() => ({
   entries: [{ id: firstId, name: first.name, project: first, past: [], future: [] }],
   activeId: firstId,
+  parameters: [],
 }));
 
 /** Every song, the active one as it is now. */
@@ -44,7 +47,10 @@ export function currentSongs(): Song[] {
   return entries.map((e) => ({ id: e.id, name: e.name, project: e.id === activeId ? live : e.project }));
 }
 
-export const currentDocument = (): LoopsDocument => ({ songs: currentSongs(), activeSongId: useSongs.getState().activeId });
+export const currentDocument = (): LoopsDocument => {
+  const { activeId, parameters } = useSongs.getState();
+  return { songs: currentSongs(), activeSongId: activeId, ...(parameters.length ? { parameters } : {}) };
+};
 
 export const activeSongName = () => {
   const { entries, activeId } = useSongs.getState();
@@ -73,7 +79,7 @@ export function loadDocument(doc: LoopsDocument) {
   // Loops from older files and imports take the key where they first play, so they follow key changes.
   for (const s of doc.songs) adoptLoopKeys(s.project);
   const active = doc.songs.find((s) => s.id === doc.activeSongId) ?? doc.songs[0];
-  useSongs.setState({ entries: doc.songs.map((s) => ({ ...s, past: [], future: [] })), activeId: active.id });
+  useSongs.setState({ entries: doc.songs.map((s) => ({ ...s, past: [], future: [] })), activeId: active.id, parameters: doc.parameters ?? [] });
   useProject.getState().load(active.project);
 }
 

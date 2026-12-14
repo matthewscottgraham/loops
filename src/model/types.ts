@@ -193,6 +193,8 @@ export interface Project {
   keyChanges?: KeyChange[];
   /** Sorted by tick. */
   sections: Section[];
+  /** What the project's parameters move in this song. Absent: nothing. */
+  paramMappings?: ParamMapping[];
   /** How the project was left on screen: saved with it, but not undo steps. */
   view?: ProjectView;
   /** The drum sounds every drum loop's step grid shows (MIDI notes; model/drumKit.ts). Absent: the rock kit. */
@@ -213,6 +215,27 @@ export interface Song {
 export interface LoopsDocument {
   songs: Song[];
   activeSongId: Id;
+  /** Named 0–1 values a game sets, shared by every song. Absent: none. */
+  parameters?: Parameter[];
+}
+
+/** A named control (Intensity, Danger…) a game sets from 0 to 1. */
+export interface Parameter {
+  id: Id;
+  name: string;
+  /** Where it starts, 0–1. */
+  default: number;
+}
+
+/** What a parameter can move: a track's volume or the master volume (1 = as mixed). */
+export type ParamTarget = { kind: "trackVolume"; trackId: Id } | { kind: "masterVolume" };
+
+/** A parameter moving a target along a curve from its value (x) to the target's (y), both 0–1. */
+export interface ParamMapping {
+  id: Id;
+  parameterId: Id;
+  target: ParamTarget;
+  curve: { x: number; y: number }[];
 }
 
 export interface ProjectView {

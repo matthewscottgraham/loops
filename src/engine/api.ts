@@ -15,6 +15,7 @@ const tauriEngine = {
   stop: () => invoke<void>("stop"),
   seek: (tick: number) => invoke<void>("seek", { tick }),
   jump: (tick: number, when: JumpWhen) => invoke<void>("jump", { tick, when }),
+  setParameter: (index: number, value: number) => invoke<void>("set_parameter", { index, value }),
   auditionStart: (model: PlaybackModel) => invoke<void>("audition_start", { model }),
   auditionUpdate: (model: PlaybackModel) => invoke<void>("audition_update", { model }),
   auditionStop: () => invoke<void>("audition_stop"),

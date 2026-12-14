@@ -11,6 +11,7 @@ import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type Ch
 import { cleanDrumRows } from "../model/drumKit";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
 import { newId, type LoopsDocument, type Song } from "../model/types";
+import { liveMappings, readMappings, readParameters } from "../model/parameters";
 import { addTrack } from "../model/actions";
 
 /**
@@ -29,8 +30,14 @@ export class ProjectFileError extends Error {}
 
 /** The document as file text: each song is its Project's fields with its own id and name. */
 export function serializeDocument(doc: LoopsDocument): string {
-  const songs = doc.songs.map((s) => ({ ...s.project, id: s.id, name: s.name }));
-  return JSON.stringify({ app: APP, format: FILE_FORMAT, project: { songs, activeSong: doc.activeSongId } }, null, 1);
+  const parameters = doc.parameters ?? [];
+  const songs = doc.songs.map((s) => {
+    // Mappings of a removed parameter or track do nothing: leave them out.
+    const paramMappings = liveMappings(s.project, parameters);
+    const { paramMappings: _all, ...rest } = s.project;
+    return { ...rest, ...(paramMappings.length ? { paramMappings } : {}), id: s.id, name: s.name };
+  });
+  return JSON.stringify({ app: APP, format: FILE_FORMAT, project: { songs, activeSong: doc.activeSongId, ...(parameters.length ? { parameters } : {}) } }, null, 1);
 }
 
 /** A single song as a one-song file. */
@@ -82,7 +89,13 @@ export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDoc
   }
   if (!songs.length) throw new ProjectFileError("This project has no songs.");
   const active = typeof raw.activeSong === "string" && ids.has(raw.activeSong) ? raw.activeSong : songs[0].id;
-  return dropDeadSources({ songs, activeSongId: active });
+  const parameters = readParameters(raw.parameters);
+  for (const s of songs) {
+    const kept = liveMappings(s.project, parameters);
+    if (kept.length) s.project.paramMappings = kept;
+    else delete s.project.paramMappings;
+  }
+  return dropDeadSources({ songs, activeSongId: active, ...(parameters.length ? { parameters } : {}) });
 }
 
 /** A loop's link to the loop it was copied from, in another song. */
@@ -246,6 +259,8 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     .map((s): Section => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, "Section").slice(0, 40), ...readSectionEnd(s.end) }))
     .sort((a, b) => a.tick - b.tick)
     .filter((s, i, all) => i === 0 || s.tick !== all[i - 1].tick);
+  const paramMappings = readMappings(p.paramMappings, new Set(tracks.map((t) => t.id)));
+
   // An end may only go to a section that's still there; going to itself is looping.
   const ids = new Set(sections.map((s) => s.id));
   for (const s of sections) {
@@ -268,6 +283,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     key,
     keyChanges,
     sections,
+    ...(paramMappings ? { paramMappings } : {}),
     ...readView(p.view, tracks),
     ...readDrumSounds(p.drumSounds),
   };

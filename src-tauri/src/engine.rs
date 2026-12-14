@@ -81,6 +81,11 @@ impl Engine {
         self.controller.send(cmd);
     }
 
+    /// Glide a parameter to a value (0–1); bad indices and values are ignored.
+    pub fn set_parameter(&self, index: usize, value: f32) {
+        self.controller.set_parameter(index, value);
+    }
+
     /// Compile and swap in a whole new song (notes, tempo, loop, mix).
     pub fn set_playback_model(&self, model: &PlaybackModel) {
         self.controller.set_playback_model(model);
@@ -272,6 +277,8 @@ mod tests {
             no_clicks: false,
             master_controls: vec![],
             sections: vec![],
+            parameter_values: vec![],
+            mappings: vec![],
         };
         engine.set_playback_model(&model);
         engine.send(Command::Play);
