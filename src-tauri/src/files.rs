@@ -439,18 +439,18 @@ fn trusted_recovery_path(p: &std::path::Path) -> bool {
     p.is_absolute() && is_project(p) && p.is_file()
 }
 
-/// A two-button question. Returns true for `ok`.
+/// A two-button question. Returns true for `ok`. When `ok` is destructive,
+/// `cancel` is the default button: the alert's first button is the default
+/// (Return), so the two swap places and the answer is turned round.
 #[tauri::command]
-pub async fn ask(app: AppHandle, title: String, message: String, ok: String, cancel: String) -> bool {
-    answer(|done| {
-        alert(&app, message)
-            .title(title)
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom(ok, cancel))
-            .show(done)
-    })
-    .await
-    .unwrap_or(false)
+pub async fn ask(app: AppHandle, title: String, message: String, ok: String, cancel: String, destructive: Option<bool>) -> bool {
+    let destructive = destructive.unwrap_or(false);
+    let buttons = if destructive { MessageDialogButtons::OkCancelCustom(cancel, ok) } else { MessageDialogButtons::OkCancelCustom(ok, cancel) };
+    let first = answer(|done| alert(&app, message).title(title).kind(MessageDialogKind::Warning).buttons(buttons).show(done)).await;
+    match first {
+        Some(pressed_first) => pressed_first != destructive,
+        None => false,
+    }
 }
 
 #[cfg(test)]

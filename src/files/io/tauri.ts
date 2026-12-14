@@ -19,7 +19,7 @@ export const tauriFileIO: FileIO = {
 
   askUnsaved: (name, action) => invoke<UnsavedChoice>("ask_unsaved", { name, action }),
   showMessage: (title, message, error = false) => invoke<void>("show_message", { title, message, error }),
-  ask: (title, message, ok, cancel) => invoke<boolean>("ask", { title, message, ok, cancel }),
+  ask: (title, message, ok, cancel, destructive = false) => invoke<boolean>("ask", { title, message, ok, cancel, destructive }),
 
   setDocument: (title, dirty) => invoke<void>("set_document", { title, dirty }),
   exitApp: () => invoke<void>("exit_app"),

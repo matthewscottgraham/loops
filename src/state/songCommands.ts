@@ -39,6 +39,7 @@ export const songCommands = {
       "The song and its undo history go. Loops copied from it into other songs keep their notes. This can't be undone.",
       "Delete",
       "Cancel",
+      true,
     );
     if (ok) await deleteSong(song.id);
   },

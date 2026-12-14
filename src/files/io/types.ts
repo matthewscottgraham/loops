@@ -44,8 +44,11 @@ export interface FileIO {
   /** "Save changes?" before `action` (e.g. "quit"). */
   askUnsaved(name: string, action: string): Promise<UnsavedChoice>;
   showMessage(title: string, message: string, error?: boolean): Promise<void>;
-  /** A two-button question; true for `ok`. */
-  ask(title: string, message: string, ok: string, cancel: string): Promise<boolean>;
+  /**
+   * A two-button question; true for `ok`. `destructive`: `ok` can't be
+   * undone, so `cancel` is the default button (Return keeps things as they are).
+   */
+  ask(title: string, message: string, ok: string, cancel: string, destructive?: boolean): Promise<boolean>;
 
   /** Window title and unsaved-changes flag. */
   setDocument(title: string, dirty: boolean): Promise<void>;
