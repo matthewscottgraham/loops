@@ -16,6 +16,7 @@ export const COMMAND_IDS = [
   "save-as",
   "import-midi",
   "import-tuxguitar",
+  "import-from-project",
   "export-midi",
   "export-loop",
   "export-region",

@@ -110,12 +110,12 @@ export const TRACK_COLORS = ["#e2b33d", "#4f97ef", "#6fbf5f", "#a979e6", "#e8615
 export const melodicCount = (p: Project) => p.tracks.filter((t) => !t.isDrum).length;
 export const canAddMelodic = (p: Project) => melodicCount(p) < MAX_MELODIC_TRACKS;
 
-function nextColor(p: Project): string {
+export function nextColor(p: Project): string {
   const used = new Set(p.tracks.map((t) => t.color));
   return TRACK_COLORS.find((c) => !used.has(c)) ?? TRACK_COLORS[p.tracks.length % TRACK_COLORS.length];
 }
 
-function uniqueName(p: Project, base: string): string {
+export function uniqueName(p: Project, base: string): string {
   const names = new Set(p.tracks.map((t) => t.name));
   if (!names.has(base)) return base;
   for (let i = 2; ; i++) if (!names.has(`${base} ${i}`)) return `${base} ${i}`;

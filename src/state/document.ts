@@ -25,6 +25,7 @@ import { useProject } from "./project";
 import { closeRoll, useRoll } from "./roll";
 import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
+import { beginProjectImport } from "./projectImport";
 
 interface DocumentState {
   /** File the project was opened from or saved to (null: never saved). */
@@ -312,6 +313,21 @@ export const fileCommands = {
   openPending,
   importMidi: () => importSong("midi", "a MIDI file", importMidi),
   importTuxGuitar: () => importSong("tuxguitar", "a TuxGuitar file", importTuxGuitar),
+
+  /** Bring tracks and loops over from another project, into this one (ImportProjectDialog). */
+  importFromProject: () =>
+    exclusive(async () => {
+      const f = await fileIO.openFile("project");
+      if (!f) return;
+      let source: Project;
+      try {
+        source = parseProject(new TextDecoder().decode(f.bytes), f.name);
+      } catch (e) {
+        await fileIO.showMessage("Couldn't import from that project", e instanceof Error ? e.message : String(e), true);
+        return;
+      }
+      beginProjectImport(source, f.name);
+    }),
 
   /** Send a copy of the project (a .loops file) through the share sheet, e.g. AirDrop it to the Mac. */
   shareProject: () =>

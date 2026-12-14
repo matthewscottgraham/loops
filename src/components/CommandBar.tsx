@@ -16,7 +16,8 @@ import { openAcknowledgements } from "./Acknowledgements";
 
 /**
  * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
- * is automatic (document.ts), so it has New, Open, Save As and Share; Share
+ * is automatic (document.ts), so it has New, Open, Save As, Import from
+ * Project and Share; Share
  * opens its own list (the project, or the song or a loop as MIDI or audio), and
  * Appearance picks light, dark or follow the system; Acknowledgements shows
  * the licences of what the app is built with.
@@ -68,6 +69,7 @@ export function FileMenuButton() {
                     { label: "New…", onSelect: fileCommands.newProject },
                     { label: "Open…", onSelect: fileCommands.open },
                     { label: "Save As…", onSelect: fileCommands.saveAs, title: "Save a copy under another name; changes save automatically" },
+                    { label: "Import from Project…", onSelect: fileCommands.importFromProject, title: "Bring tracks and loops over from another Loops project" },
                     "separator",
                     { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
                     "separator",

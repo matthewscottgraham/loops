@@ -44,7 +44,7 @@ function loopInfos(p: Project): LoopInfo[] {
 }
 
 /** "2 bars", "1 bar 2 beats" (in 4/4 from the song's start, which is what a loop's length is set in). */
-function lengthLabel(p: Project, ticks: number): string {
+export function lengthLabel(p: Project, ticks: number): string {
   const bars = tickToBar(p.ppq, p.meterMap, ticks);
   const rest = ticks - bars * ((p.ppq * 4 * p.meterMap[0].num) / p.meterMap[0].den);
   const beats = Math.round(rest / ((p.ppq * 4) / p.meterMap[0].den));

@@ -91,6 +91,7 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   "save-as": fileCommands.saveAs,
   "import-midi": fileCommands.importMidi,
   "import-tuxguitar": fileCommands.importTuxGuitar,
+  "import-from-project": fileCommands.importFromProject,
   "export-midi": fileCommands.exportMidi,
   "export-loop": () => fileCommands.exportLoop(),
   "export-region": fileCommands.exportRegion,

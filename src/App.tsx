@@ -1,6 +1,7 @@
 import { Acknowledgements } from "./components/Acknowledgements";
 import { Shortcuts } from "./components/Shortcuts";
 import { AudioExportDialog } from "./components/AudioExportDialog";
+import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { SelectionBar } from "./components/CommandBar";
 import { shareInsteadOfSave } from "./files/io";
 import { PianoRoll } from "./components/PianoRoll";
@@ -27,6 +28,7 @@ export default function App() {
       {shortcutsOpen && <Shortcuts />}
       {acknowledgementsOpen && <Acknowledgements />}
       <AudioExportDialog />
+      <ImportProjectDialog />
       <UpdateNotice />
     </div>
   );

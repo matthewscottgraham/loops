@@ -1089,3 +1089,24 @@ button.danger-text { color: var(--danger-text); align-self: flex-start; }
 @media (prefers-reduced-motion: reduce) {
   .update-progress > .indeterminate { animation: none; width: 100%; opacity: 0.5; }
 }
+
+/* Import from Project (ImportProjectDialog.tsx) */
+.import-project { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); }
+.import-scroll { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.import-project fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 6px 10px 8px; display: flex; flex-direction: column; }
+.import-project legend { padding: 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.import-row { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.import-row.disabled { cursor: default; }
+.import-row.disabled .import-name { color: var(--muted); }
+.import-swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.import-name { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-detail { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.import-option { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.import-target { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.import-target select { flex: 1; min-width: 0; height: 30px; }
+.import-project p.import-note, .import-project p.import-empty { margin: 4px 0 0; font-size: 12px; }
+.import-project p.import-warning { margin: 0; color: var(--danger-text); font-size: 12px; }
+@media (pointer: coarse) {
+  .import-row { min-height: 44px; }
+  .import-target select { height: 40px; }
+}
