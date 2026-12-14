@@ -1,5 +1,5 @@
 // The demo song shown on first launch: 8 bars built from 4 patterns,
-// including linked clip instances and a clip that repeats its pattern.
+// including linked clip instances (the beat, the bass) and a clip that repeats its pattern (the keys).
 
 import { adoptLoopKeys } from "./loopKeys";
 import { DEFAULT_REVERB, PPQ, newId, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
@@ -87,7 +87,8 @@ export function createDemoProject(): Project {
     tracks: [drums, bass, keys, lead],
     patterns: Object.fromEntries([pDrums, pBass, pKeys, pLead].map((p) => [p.id, p])),
     clips: [
-      clip(drums, pDrums, 0, 8), // one 1-bar loop repeated
+      // The 1-bar beat placed once a bar: eight linked copies of one loop.
+      ...[...Array(8).keys()].map((bar) => clip(drums, pDrums, bar, 1)),
       clip(bass, pBass, 0, 4),
       clip(bass, pBass, 4, 4), // linked instance
       clip(keys, pKeys, 0, 8), // 4-bar loop repeated twice

@@ -203,7 +203,8 @@ describe("exporting part of a song", () => {
 
   it("exports one pass of a loop on its own", () => {
     const p = produce(createDemoProject(), (d) => void d.tempoMap.push({ tick: BAR * 4, bpm: 128 }));
-    const lead = p.clips[4]; // the melody, starting at bar 5
+    const leadTrack = p.tracks.find((t) => t.name === "Lead")!;
+    const lead = p.clips.find((c) => c.trackId === leadTrack.id)!; // the melody, starting at bar 5
     const bytes = exportLoopMidi(p, lead.id)!;
     const { project: back } = importMidi(bytes, "Melody");
     expect(back.tracks.map((t) => t.name)).toEqual(["Lead"]);
