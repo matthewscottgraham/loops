@@ -1,6 +1,6 @@
 // Flattens a Project (patterns + clips) into the engine's PlaybackModel.
 
-import type { MeterPoint, MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack } from "../engine/types";
+import type { MeterPoint, MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack, SectionSpan } from "../engine/types";
 import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "./time";
 import type { Clip, Pattern, Project, Track } from "./types";
 import type { SongKeys } from "./keys";
@@ -64,6 +64,22 @@ export function songEndTick(project: Project): number {
   return barToTick(project.ppq, project.meterMap, bar + 1);
 }
 
+/**
+ * The sections up to the song's end, each with where it goes when it ends:
+ * its own start to loop, another section's start, or nowhere (carry on).
+ */
+export function compileSections(project: Project, endTick = songEndTick(project)): SectionSpan[] {
+  const starts = new Map(project.sections.map((s) => [s.id, s.tick]));
+  const out: SectionSpan[] = [];
+  project.sections.forEach((s, i) => {
+    const end = Math.min(project.sections[i + 1]?.tick ?? endTick, endTick);
+    if (end <= s.tick) return;
+    const target = s.end?.kind === "loop" ? s.tick : s.end?.kind === "goTo" ? starts.get(s.end.sectionId) : undefined;
+    out.push({ start: s.tick, end, ...(target !== undefined && target < endTick ? { next: target } : {}) });
+  });
+  return out;
+}
+
 export function compileProject(project: Project): PlaybackModel {
   const channels = assignChannels(project.tracks);
   const endTick = songEndTick(project);
@@ -98,6 +114,7 @@ export function compileProject(project: Project): PlaybackModel {
     masterVolume: project.master.volume,
     tracks,
     ...(master.length ? { masterControls: master } : {}),
+    ...(project.sections.length ? { sections: compileSections(project, endTick) } : {}),
   };
 }
 
@@ -121,6 +138,7 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
     prev.tempoMap !== next.tempoMap ||
     prev.meterMap !== next.meterMap ||
     prev.loopRegion !== next.loopRegion ||
+    prev.sections !== next.sections ||
     prev.master.automation !== next.master.automation ||
     prev.tracks.length !== next.tracks.length
   ) {

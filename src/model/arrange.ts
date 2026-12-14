@@ -6,7 +6,7 @@ import { duplicateAutomation, shiftAutomation } from "./automation";
 import { songEndTick } from "./compile";
 import { deleteKeyRange, duplicateKeyRange } from "./keys";
 import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "./time";
-import { newId, type MeterChange, type Project, type TempoChange } from "./types";
+import { newId, type MeterChange, type Project, type SectionEnd, type TempoChange } from "./types";
 
 // ── Sections ─────────────────────────────────────────────────────────────
 
@@ -46,6 +46,25 @@ export function renameSection(p: Project, id: string, name: string) {
 /** Remove the marker only; the music stays. */
 export function removeSection(p: Project, id: string) {
   p.sections = p.sections.filter((s) => s.id !== id);
+  forgetSection(p, id);
+}
+
+/** What happens at a section's end: null to carry on. Going to itself is looping. */
+export function setSectionEnd(p: Project, id: string, end: SectionEnd | null) {
+  const s = p.sections.find((x) => x.id === id);
+  if (!s) return;
+  if (end?.kind === "goTo") {
+    const target = end.sectionId;
+    if (target === id) end = { kind: "loop" };
+    else if (!p.sections.some((x) => x.id === target)) end = null;
+  }
+  if (end) s.end = end;
+  else delete s.end;
+}
+
+/** Sections that went to a removed one carry on instead. */
+function forgetSection(p: Project, id: string) {
+  for (const s of p.sections) if (s.end?.kind === "goTo" && s.end.sectionId === id) delete s.end;
 }
 
 /** A name for a copy of `name` that isn't taken ("Verse" → "Verse 2"). */
@@ -141,6 +160,7 @@ export function deleteSection(p: Project, id: string) {
   const e = sectionEnd(p, i);
   const L = e - s;
   p.sections.splice(i, 1);
+  forgetSection(p, id);
   if (L <= 0) return;
   const { ppq } = p;
   const oldTempo = normalizeTempoMap(p.tempoMap);

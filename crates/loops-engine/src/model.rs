@@ -159,6 +159,35 @@ pub struct TrackIn {
     pub controls: Vec<ControlIn>,
 }
 
+/// A section of the song, from `start` to `end` (the next section or the
+/// song's end), and where playback goes at its end: `next` is the tick to
+/// jump to (its own start to loop it), or none to carry on.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionSpan {
+    pub start: u64,
+    pub end: u64,
+    #[serde(default)]
+    pub next: Option<u64>,
+}
+
+/// Most sections a song can have.
+pub const MAX_SECTIONS: usize = 1000;
+
+/// When a requested jump happens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum JumpWhen {
+    /// Straight away.
+    Now,
+    /// At the next beat.
+    Beat,
+    /// At the next bar line.
+    Bar,
+    /// When the section playing ends (the song's end outside sections).
+    SectionEnd,
+}
+
 /// The wire format sent by the UI (`set_playback_model`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +208,9 @@ pub struct PlaybackModel {
     /// Master filter automation. Missing: none (both filters at rest).
     #[serde(default)]
     pub master_controls: Vec<MasterControlIn>,
+    /// The song's sections and what happens at their ends. Missing: none.
+    #[serde(default)]
+    pub sections: Vec<SectionSpan>,
 }
 
 /// Mixer-only update (`set_mixer`), index-aligned with the last model's tracks.
@@ -270,6 +302,8 @@ pub struct CompiledSong {
     pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
     pub end_tick: u64,
+    /// Sorted, not overlapping, each at least a tick long.
+    pub sections: Vec<SectionSpan>,
     /// Whether its beats sound the metronome (when that's on).
     pub clicks: bool,
 }
@@ -458,6 +492,7 @@ impl CompiledSong {
             tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
+            sections: Vec::new(),
             clicks: true,
         }
     }
@@ -509,6 +544,7 @@ impl CompiledSong {
             master_lanes,
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
+            sections: compile_sections(&model.sections),
             tracks,
             clicks: !model.no_clicks,
         };
@@ -574,6 +610,32 @@ impl CompiledSong {
         }
     }
 
+    /// The first bar line at or after `tick`.
+    pub fn bar_at_or_after(&self, tick: f64) -> f64 {
+        let mut at = tick;
+        // Bounded: a bar has at most MAX_BEATS_PER_BAR beats.
+        for _ in 0..=MAX_BEATS_PER_BAR {
+            let (beat, bar) = self.beat_at_or_after(at);
+            if bar {
+                return beat;
+            }
+            at = beat + 0.5;
+        }
+        at
+    }
+
+    /// The section playing at `tick`, if any.
+    pub fn section_at(&self, tick: f64) -> Option<&SectionSpan> {
+        let idx = self.sections.partition_point(|s| (s.start as f64) <= tick).checked_sub(1)?;
+        self.sections.get(idx).filter(|s| tick < s.end as f64)
+    }
+
+    /// The first section end after `tick` that jumps somewhere, as (end, target).
+    pub fn section_jump_after(&self, tick: f64) -> Option<(f64, f64)> {
+        let from = self.sections.partition_point(|s| (s.end as f64) <= tick);
+        self.sections[from..].iter().find_map(|s| s.next.map(|to| (s.end as f64, to as f64)))
+    }
+
     /// Index of the first event at or after `tick`.
     pub fn event_index_at(&self, tick: f64) -> usize {
         self.events.partition_point(|e| (e.tick as f64) < tick)
@@ -601,3 +663,17 @@ impl CompiledSong {
         out
     }
 }
+
+/// Sections as the sequencer needs them: valid spans only, sorted, not
+/// overlapping, and jumps only to ticks inside the song's sections.
+fn compile_sections(spans: &[SectionSpan]) -> Vec<SectionSpan> {
+    let mut out: Vec<SectionSpan> = spans.iter().copied().filter(|s| s.end > s.start).take(MAX_SECTIONS).collect();
+    out.sort_by_key(|s| s.start);
+    out.dedup_by(|b, a| b.start < a.end);
+    let starts: Vec<u64> = out.iter().map(|s| s.start).collect();
+    for s in &mut out {
+        s.next = s.next.filter(|to| starts.contains(to));
+    }
+    out
+}
+

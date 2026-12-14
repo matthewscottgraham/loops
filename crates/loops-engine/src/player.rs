@@ -17,7 +17,7 @@ use rustysynth::Synthesizer;
 use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
 use crate::metronome::{Click, MetronomeSettings};
-use crate::model::{CompiledSong, MasterParam, MixerModel, PlaybackModel, ResolvedMix};
+use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix};
 use crate::sequencer::{Beat, MidiSink, Sequencer};
 
 /// Frames rendered per sequencer step; bounds event timing jitter
@@ -33,6 +33,8 @@ pub enum Command {
     Play,
     Stop,
     Seek(f64),
+    /// Go to a tick at the moment `JumpWhen` says (section changes).
+    Jump(f64, JumpWhen),
     /// Loop a single clip from its start, pausing the song (the song keeps its position).
     AuditionStart(Arc<CompiledSong>, Arc<ResolvedMix>),
     /// Replace what's being auditioned without restarting it.
@@ -304,6 +306,7 @@ impl Player {
                 }
                 Command::Stop => self.seq.stop(&mut sink),
                 Command::Seek(tick) => self.seq.seek(tick, &mut sink),
+                Command::Jump(tick, when) => self.seq.jump(tick, when, &mut sink),
                 Command::AuditionStart(song, mix) => {
                     self.seq.stop(&mut sink);
                     let (old_song, old_mix) = self.audition.set_song(song, mix, &mut sink);
@@ -409,6 +412,7 @@ mod tests {
             }],
             no_clicks: true,
             master_controls: vec![],
+            sections: vec![],
         }
     }
 

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use loops_engine::model::{MixerModel, PlaybackModel};
+use loops_engine::model::{JumpWhen, MixerModel, PlaybackModel};
 use loops_engine::metronome::MetronomeSettings;
 use loops_engine::soundfont::PresetInfo;
 use engine::{render, Command, Engine, EngineStatus};
@@ -243,6 +243,14 @@ fn stop(engine: State<Engine>) {
 fn seek(engine: State<Engine>, tick: f64) {
     if tick.is_finite() {
         engine.send(Command::Seek(tick));
+    }
+}
+
+/// Go to `tick` at the next beat, bar or section end (or now): section changes.
+#[tauri::command]
+fn jump(engine: State<Engine>, tick: f64, when: JumpWhen) {
+    if tick.is_finite() {
+        engine.send(Command::Jump(tick, when));
     }
 }
 
@@ -595,6 +603,7 @@ pub fn run() {
             play,
             stop,
             seek,
+            jump,
             audition_start,
             audition_update,
             audition_stop,

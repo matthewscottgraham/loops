@@ -1,7 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockEngine } from "./mock";
-import type { EngineStatus, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
+import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 const tauriEngine = {
   status: () => invoke<EngineStatus>("engine_status"),
@@ -14,6 +14,7 @@ const tauriEngine = {
   play: () => invoke<void>("play"),
   stop: () => invoke<void>("stop"),
   seek: (tick: number) => invoke<void>("seek", { tick }),
+  jump: (tick: number, when: JumpWhen) => invoke<void>("jump", { tick, when }),
   auditionStart: (model: PlaybackModel) => invoke<void>("audition_start", { model }),
   auditionUpdate: (model: PlaybackModel) => invoke<void>("audition_update", { model }),
   auditionStop: () => invoke<void>("audition_stop"),

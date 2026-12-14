@@ -2,13 +2,15 @@
 // browser (vite dev server) for layout work. Simulates the transport only.
 
 import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
-import type { EngineStatus, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
+import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 let model: PlaybackModel | null = null;
 let playing = false;
 let tick = 0;
 let last = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
+/** A requested jump: at this tick, go to that one (as the engine does). */
+let pending: { at: number; to: number } | null = null;
 let audition: { model: PlaybackModel; tick: number; last: number; timer: ReturnType<typeof setInterval> } | null = null;
 const listeners = new Set<(e: TransportEvent) => void>();
 let metronome: MetronomeSettings = { enabled: false, volume: 0.7, countInBars: 0 };
@@ -19,6 +21,21 @@ function bpmAt(t: number) {
   return bpm;
 }
 
+/** The first section end after `t` that goes somewhere. */
+function sectionJumpAfter(t: number): { at: number; to: number } | null {
+  const s = (model?.sections ?? []).find((x) => x.end > t && x.next !== undefined);
+  return s ? { at: s.end, to: s.next! } : null;
+}
+
+/** The next beat (or bar) line after `t`. */
+function nextLine(t: number, bar: boolean): number {
+  const ppq = model?.ppq ?? 960;
+  const meters = model?.meterMap.length ? model.meterMap : [{ tick: 0, num: 4, den: 4 }];
+  const m = [...meters].reverse().find((x) => x.tick <= t) ?? meters[0];
+  const len = ((ppq * 4) / m.den) * (bar ? m.num : 1);
+  return m.tick + Math.floor((t - m.tick) / len + 1) * len;
+}
+
 function step() {
   const now = performance.now();
   const ppq = model?.ppq ?? 960;
@@ -26,7 +43,13 @@ function step() {
   tick += ((now - last) * bpmAt(tick) * ppq) / 60000;
   last = now;
   const lr = model?.loopRegion;
-  if (lr && prev < lr.endTick && tick >= lr.endTick) tick = lr.startTick + (tick - lr.endTick);
+  const inRegion = lr && prev < lr.endTick;
+  const section = inRegion ? null : sectionJumpAfter(prev);
+  const jump = pending && (!section || pending.at <= section.at) ? pending : section;
+  if (jump && jump.at <= tick && (!inRegion || jump.at < lr.endTick)) {
+    if (jump === pending) pending = null;
+    tick = jump.to + (tick - jump.at);
+  } else if (inRegion && tick >= lr.endTick) tick = lr.startTick + (tick - lr.endTick);
   else if (!lr && model && model.endTick > 0 && tick >= model.endTick) {
     playing = false;
     tick = 0;
@@ -91,11 +114,23 @@ export const mockEngine = {
   },
   stop: async () => {
     playing = false;
+    pending = null;
     clearInterval(timer);
     emit();
   },
   seek: async (t: number) => {
     tick = t;
+    pending = null;
+  },
+  jump: async (t: number, when: JumpWhen) => {
+    if (!playing || when === "now") {
+      tick = t;
+      pending = null;
+      return;
+    }
+    const section = (model?.sections ?? []).find((s) => s.start <= tick && tick < s.end);
+    const at = when === "beat" ? nextLine(tick, false) : when === "bar" ? nextLine(tick, true) : (section?.end ?? model?.endTick ?? nextLine(tick, true));
+    pending = { at, to: t };
   },
   auditionStart: async (m: PlaybackModel) => {
     stopAudition();

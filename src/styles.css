@@ -277,6 +277,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 
 /* Sections lane */
 .section-span { position: absolute; top: 3px; height: 18px; background: color-mix(in srgb, var(--accent) 7%, transparent); border-left: 2px solid var(--accent); pointer-events: none; overflow: hidden; }
+.section-end { position: absolute; right: 4px; top: 0; height: 18px; line-height: 18px; font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; pointer-events: auto; cursor: default; }
 .section-lane .section {
   pointer-events: auto;
   max-width: 100%;

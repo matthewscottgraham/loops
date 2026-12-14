@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::model::{CompiledSong, EventKind, MasterParam, ResolvedMix, MASTER_STEPS, NUM_CHANNELS};
+use crate::model::{CompiledSong, EventKind, JumpWhen, MasterParam, ResolvedMix, MASTER_STEPS, NUM_CHANNELS};
 
 /// The mixer's controllers, in the order of `ResolvedMix::channel_ccs`.
 const MIXER_CCS: [u8; 4] = [7, 10, 91, 93];
@@ -67,6 +67,9 @@ pub struct Sequencer {
     /// The next beat to report, and whether it starts a bar.
     next_beat: (f64, bool),
     count_in: CountIn,
+    /// A requested jump: at this tick, go to that one. It takes the place of
+    /// a section's own end there.
+    pending: Option<(f64, f64)>,
 }
 
 impl Default for Sequencer {
@@ -87,6 +90,7 @@ impl Sequencer {
             sent: [[None; 4]; NUM_CHANNELS],
             next_beat: (0.0, true),
             count_in: CountIn::default(),
+            pending: None,
         }
     }
 
@@ -100,6 +104,32 @@ impl Sequencer {
 
     pub fn tick(&self) -> f64 {
         self.tick
+    }
+
+    /// The requested jump still to come, as (at, to).
+    pub fn pending_jump(&self) -> Option<(f64, f64)> {
+        self.pending
+    }
+
+    /// Go to `to` at the moment `when` says. Stopped, it's a seek. A later
+    /// request replaces one still waiting.
+    pub fn jump(&mut self, to: f64, when: JumpWhen, sink: &mut impl MidiSink) {
+        let to = to.max(0.0);
+        if !self.playing || self.count_in.left > 0.0 || when == JumpWhen::Now {
+            self.pending = None;
+            return self.seek(to, sink);
+        }
+        let at = match when {
+            JumpWhen::Now => self.tick,
+            JumpWhen::Beat => self.song.beat_at_or_after(self.tick + 0.5).0,
+            JumpWhen::Bar => self.song.bar_at_or_after(self.tick + 0.5),
+            JumpWhen::SectionEnd => match self.song.section_at(self.tick) {
+                Some(s) => s.end as f64,
+                None if self.song.end_tick as f64 > self.tick => self.song.end_tick as f64,
+                None => self.song.bar_at_or_after(self.tick + 0.5),
+            },
+        };
+        self.pending = Some((at, to));
     }
 
     /// Swap in a new song and its mix. Returns the old ones so the caller can
@@ -228,10 +258,12 @@ impl Sequencer {
     pub fn stop(&mut self, sink: &mut impl MidiSink) {
         self.playing = false;
         self.count_in = CountIn::default();
+        self.pending = None;
         self.release_all(sink);
     }
 
     pub fn seek(&mut self, tick: f64, sink: &mut impl MidiSink) {
+        self.pending = None;
         self.release_all(sink);
         self.tick = tick.max(0.0);
         self.cursor = self.song.event_index_at(self.tick);
@@ -255,11 +287,32 @@ impl Sequencer {
             }
         }
 
-        // Bounded loop: each iteration either finishes or consumes a wrap.
+        // Bounded loop: each iteration either finishes or consumes a wrap or jump.
         for _ in 0..64 {
             let target = self.tick + remaining;
 
             let loop_end = self.song.loop_region.filter(|r| self.tick < r.end_tick as f64);
+
+            // The next jump: a requested one, or (with no loop region) a section's end.
+            let section = if loop_end.is_none() { self.song.section_jump_after(self.tick) } else { None };
+            let jump = match (self.pending, section) {
+                (Some(p), Some(s)) => Some(if p.0 <= s.0 { p } else { s }),
+                (p, s) => p.or(s),
+            };
+            if let Some((at, to)) = jump.filter(|&(at, _)| at <= target && loop_end.is_none_or(|r| at < r.end_tick as f64)) {
+                if self.pending.is_some_and(|p| p.0 <= at) {
+                    self.pending = None;
+                }
+                self.beats_until(at, sink);
+                self.fire_until(at, sink);
+                self.release_all(sink);
+                remaining = target - at;
+                self.tick = to;
+                self.cursor = self.song.event_index_at(self.tick);
+                self.next_beat = self.song.beat_at_or_after(self.tick);
+                self.chase(sink);
+                continue;
+            }
 
             if let Some(region) = loop_end {
                 let end = region.end_tick as f64;
@@ -429,7 +482,7 @@ mod tests {
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![] }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], sections: vec![] }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -832,4 +885,116 @@ mod tests {
         let rested = masters(&log);
         assert!(rested.contains(&"master Lowpass 1.000 jump") && rested.contains(&"master Highpass 0.000 jump"), "{rested:?}");
     }
+
+    fn sectioned(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64, sections: Vec<SectionSpan>) -> PlaybackModel {
+        PlaybackModel { sections, ..model(tracks, loop_region, end_tick) }
+    }
+
+    const fn span(start: u64, end: u64, next: Option<u64>) -> SectionSpan {
+        SectionSpan { start, end, next }
+    }
+
+    #[test]
+    fn a_looping_section_repeats_until_told_otherwise() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let m = sectioned(vec![track(0, vec![note(0, 100, 60), note(960, 100, 62)])], None, 1920, vec![span(0, 960, Some(0)), span(960, 1920, None)]);
+        load(&mut seq, &m, &mut log);
+        seq.play();
+        seq.advance(2000, SR, &mut log);
+        assert!(seq.is_playing(), "a loop never reaches the song's end");
+        assert!((seq.tick() - 80.0).abs() < 1e-9, "twice round and 80 ticks in: {}", seq.tick());
+        assert!(!log.notes().contains(&"on 0 62 100"), "the next section never plays");
+    }
+
+    #[test]
+    fn a_section_can_go_to_another() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let m = sectioned(vec![track(0, vec![note(960, 100, 62), note(1920, 100, 64)])], None, 2880, vec![span(0, 960, Some(1920)), span(960, 1920, None), span(1920, 2880, None)]);
+        load(&mut seq, &m, &mut log);
+        seq.play();
+        seq.advance(1000, SR, &mut log);
+        assert!((seq.tick() - 1960.0).abs() < 1e-9);
+        assert_eq!(log.notes(), vec!["on 0 64 100"], "the skipped section is silent");
+    }
+
+    #[test]
+    fn the_loop_region_wins_over_section_ends() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let m = sectioned(vec![], Some(LoopRegion { start_tick: 0, end_tick: 1920 }), 1920, vec![span(0, 960, Some(0)), span(960, 1920, None)]);
+        load(&mut seq, &m, &mut log);
+        seq.play();
+        seq.advance(1000, SR, &mut log);
+        assert!((seq.tick() - 1000.0).abs() < 1e-9, "played on through the section's end");
+    }
+
+    #[test]
+    fn jumps_wait_for_the_next_beat_or_bar() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &model(vec![], None, 20_000), &mut log);
+        seq.play();
+        seq.advance(100, SR, &mut log);
+        seq.jump(7680.0, JumpWhen::Beat, &mut log);
+        assert_eq!(seq.pending_jump(), Some((960.0, 7680.0)));
+        seq.jump(7680.0, JumpWhen::Bar, &mut log);
+        assert_eq!(seq.pending_jump(), Some((3840.0, 7680.0)), "a new request replaces the old");
+        seq.advance(3700, SR, &mut log);
+        assert!((seq.tick() - 3800.0).abs() < 1e-9, "nothing yet");
+        seq.advance(100, SR, &mut log);
+        assert!((seq.tick() - 7740.0).abs() < 1e-9, "jumped at the bar line: {}", seq.tick());
+        assert_eq!(seq.pending_jump(), None);
+    }
+
+    #[test]
+    fn a_jump_at_the_section_end_overrides_its_loop() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        let m = sectioned(vec![], None, 2880, vec![span(0, 960, Some(0)), span(960, 1920, None), span(1920, 2880, None)]);
+        load(&mut seq, &m, &mut log);
+        seq.play();
+        seq.advance(10, SR, &mut log);
+        seq.jump(1920.0, JumpWhen::SectionEnd, &mut log);
+        assert_eq!(seq.pending_jump(), Some((960.0, 1920.0)));
+        seq.advance(1000, SR, &mut log);
+        assert!((seq.tick() - 1970.0).abs() < 1e-9, "went to the third section, not round again: {}", seq.tick());
+    }
+
+    #[test]
+    fn jumping_now_or_while_stopped_is_a_seek() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &model(vec![], None, 20_000), &mut log);
+        seq.jump(3840.0, JumpWhen::Bar, &mut log);
+        assert_eq!(seq.tick(), 3840.0);
+        seq.play();
+        seq.advance(10, SR, &mut log);
+        seq.jump(960.0, JumpWhen::Now, &mut log);
+        assert_eq!(seq.tick(), 960.0);
+        assert_eq!(seq.pending_jump(), None);
+    }
+
+    #[test]
+    fn seeking_or_stopping_drops_a_waiting_jump() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &model(vec![], None, 20_000), &mut log);
+        seq.play();
+        seq.jump(7680.0, JumpWhen::Bar, &mut log);
+        seq.seek(100.0, &mut log);
+        assert_eq!(seq.pending_jump(), None);
+        seq.jump(7680.0, JumpWhen::Bar, &mut log);
+        seq.stop(&mut log);
+        assert_eq!(seq.pending_jump(), None);
+    }
+
+    #[test]
+    fn sections_from_the_page_are_checked() {
+        let m = sectioned(vec![], None, 4000, vec![span(960, 1920, Some(5)), span(0, 960, Some(960)), span(500, 1500, None), span(3000, 3000, None)]);
+        let (song, _) = CompiledSong::compile(&m);
+        assert_eq!(song.sections, vec![span(0, 960, Some(960)), span(960, 1920, None)], "sorted; overlapping, empty and stray targets dropped");
+    }
 }
+

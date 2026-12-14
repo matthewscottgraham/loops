@@ -80,7 +80,18 @@ export interface PlaybackModel {
   noClicks?: boolean;
   /** Master filter automation, sorted by tick. Absent or empty: both filters off. */
   masterControls?: MasterControl[];
+  /** The song's sections, sorted, and where each goes at its end (`next`: a tick to jump to). Absent: none. */
+  sections?: SectionSpan[];
 }
+
+export interface SectionSpan {
+  start: number;
+  end: number;
+  next?: number;
+}
+
+/** When a jump happens: straight away, at the next beat or bar, or when the section playing ends. */
+export type JumpWhen = "now" | "beat" | "bar" | "sectionEnd";
 
 export type EngineStatus =
   | { state: "loading" }

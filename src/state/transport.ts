@@ -5,7 +5,7 @@
 
 import { create } from "zustand";
 import { engine } from "../engine/api";
-import type { EngineStatus, PresetInfo } from "../engine/types";
+import type { EngineStatus, JumpWhen, PresetInfo } from "../engine/types";
 import { instrumentPreviewModel } from "../model/instrumentPreview";
 import { compileAudition, compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
 import type { Project } from "../model/types";
@@ -90,6 +90,16 @@ export async function seek(tick: number) {
   lastEngineAt = performance.now();
   set({ cursorTick: t, displayTick: t });
   await engine.seek(t);
+}
+
+/**
+ * Go to `tick` at the moment `when` says (the next beat or bar, or when the
+ * section playing ends); stopped, or `now`, it's a seek.
+ */
+export async function jumpTo(tick: number, when: JumpWhen) {
+  const t = Math.max(0, Math.round(tick));
+  if (!get().playing || when === "now") return seek(t);
+  await engine.jump(t, when);
 }
 
 // --- Audition (piano roll) -------------------------------------------------

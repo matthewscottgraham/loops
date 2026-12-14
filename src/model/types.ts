@@ -155,7 +155,12 @@ export interface Section {
   /** Always on a bar line. */
   tick: number;
   name: string;
+  /** What happens when it ends. Absent: the song carries on. */
+  end?: SectionEnd;
 }
+
+/** A section's end: play it again (until told otherwise), or go to another section. */
+export type SectionEnd = { kind: "loop" } | { kind: "goTo"; sectionId: Id };
 
 /** A change of key at the start of a bar (the Key lane). */
 export interface KeyChange {

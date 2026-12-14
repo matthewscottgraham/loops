@@ -62,6 +62,8 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     let RenderJob { soundfont, model, pass, cancel, progress } = job;
     let (mut song, mix) = CompiledSong::compile(model);
     check(&song, &mix)?;
+    // An export is the song as laid out: section ends that loop or jump would never finish.
+    song.sections.clear();
     song.loop_region = match pass {
         Pass::Song => None,
         Pass::Loop => Some(LoopRegion { start_tick: 0, end_tick: song.end_tick }),
@@ -256,6 +258,7 @@ mod tests {
             }],
             no_clicks: false,
             master_controls: vec![],
+            sections: vec![],
         }
     }
 

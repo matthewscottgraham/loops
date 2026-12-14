@@ -7,7 +7,7 @@ import { keyAt } from "../model/keys";
 import { SCALES } from "../model/scales";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { MASTER_PARAMS, normalizePoints, PARAM_ORDER, paramsFor } from "../model/automation";
-import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
+import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Section, type SectionEnd, type Track } from "../model/types";
 import { cleanDrumRows } from "../model/drumKit";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
 import { newId, type LoopsDocument, type Song } from "../model/types";
@@ -243,9 +243,16 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const sections = arr(p.sections)
     .filter(isObj)
     .filter((s) => typeof s.id === "string")
-    .map((s) => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, "Section").slice(0, 40) }))
+    .map((s): Section => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, "Section").slice(0, 40), ...readSectionEnd(s.end) }))
     .sort((a, b) => a.tick - b.tick)
     .filter((s, i, all) => i === 0 || s.tick !== all[i - 1].tick);
+  // An end may only go to a section that's still there; going to itself is looping.
+  const ids = new Set(sections.map((s) => s.id));
+  for (const s of sections) {
+    if (s.end?.kind !== "goTo") continue;
+    if (s.end.sectionId === s.id) s.end = { kind: "loop" };
+    else if (!ids.has(s.end.sectionId)) delete s.end;
+  }
 
   return {
     version: 1,
@@ -300,6 +307,14 @@ function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
   // Only "off" is worth keeping: on is the default.
   if (v.automationFollows === false) view.automationFollows = false;
   return Object.keys(view).length ? { view } : {};
+}
+
+/** A section's end from a file: loop, or go to a section (checked once all are read). */
+function readSectionEnd(v: unknown): { end?: SectionEnd } {
+  if (!isObj(v)) return {};
+  if (v.kind === "loop") return { end: { kind: "loop" } };
+  if (v.kind === "goTo" && typeof v.sectionId === "string" && v.sectionId.length <= 100) return { end: { kind: "goTo", sectionId: v.sectionId } };
+  return {};
 }
 
 /** What File → New makes, and the app opens with: one instrument track, ready for a loop. */

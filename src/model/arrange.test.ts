@@ -1,7 +1,8 @@
 import { produce } from "immer";
 import { describe, expect, it } from "vitest";
-import { addSection, deletePattern, deleteSection, duplicateSection, placePattern, removeSection, sectionEnd } from "./arrange";
-import { compileProject } from "./compile";
+import { addSection, deletePattern, deleteSection, duplicateSection, placePattern, removeSection, sectionEnd, setSectionEnd } from "./arrange";
+import { compileProject, compileSections, songEndTick } from "./compile";
+import { parseProject, serializeProject } from "../files/projectFile";
 import { createDemoProject } from "./demoProject";
 import { PPQ, type Project } from "./types";
 
@@ -105,3 +106,55 @@ describe("loops", () => {
     expect(p.patterns[id]).toBeUndefined();
   });
 });
+
+describe("section ends", () => {
+  it("compile to where each section goes: itself to loop, another's start, or on", () => {
+    const p = produce(song(), (d) => {
+      setSectionEnd(d, "verse", { kind: "loop" });
+      setSectionEnd(d, "intro", { kind: "goTo", sectionId: "chorus" });
+    });
+    const end = songEndTick(p);
+    expect(compileSections(p)).toEqual([
+      { start: 0, end: 2 * BAR, next: 4 * BAR },
+      { start: 2 * BAR, end: 4 * BAR, next: 2 * BAR },
+      { start: 4 * BAR, end },
+    ]);
+    expect(compileProject(p).sections).toEqual(compileSections(p));
+  });
+
+  it("going to itself is looping; to a missing section, carrying on", () => {
+    const p = produce(song(), (d) => {
+      setSectionEnd(d, "verse", { kind: "goTo", sectionId: "verse" });
+      setSectionEnd(d, "intro", { kind: "goTo", sectionId: "nowhere" });
+    });
+    expect(p.sections.find((s) => s.id === "verse")!.end).toEqual({ kind: "loop" });
+    expect(p.sections.find((s) => s.id === "intro")!.end).toBeUndefined();
+    expect(produce(p, (d) => setSectionEnd(d, "verse", null)).sections.find((s) => s.id === "verse")!.end).toBeUndefined();
+  });
+
+  it("forget a section that's removed or deleted", () => {
+    const p = produce(song(), (d) => {
+      setSectionEnd(d, "intro", { kind: "goTo", sectionId: "chorus" });
+      setSectionEnd(d, "verse", { kind: "goTo", sectionId: "chorus" });
+    });
+    expect(produce(p, (d) => removeSection(d, "chorus")).sections.every((s) => !s.end)).toBe(true);
+    expect(produce(p, (d) => deleteSection(d, "chorus")).sections.every((s) => !s.end)).toBe(true);
+  });
+
+  it("are saved, and checked when read", () => {
+    const p = produce(song(), (d) => {
+      setSectionEnd(d, "verse", { kind: "loop" });
+      setSectionEnd(d, "intro", { kind: "goTo", sectionId: "chorus" });
+    });
+    const back = parseProject(serializeProject(p));
+    expect(back.sections.map((s) => s.end)).toEqual([{ kind: "goTo", sectionId: "chorus" }, { kind: "loop" }, undefined]);
+
+    const raw = JSON.parse(serializeProject(p));
+    const secs = raw.project.songs[0].sections;
+    secs[0].end = { kind: "goTo", sectionId: "gone" };
+    secs[1].end = { kind: "goTo", sectionId: secs[1].id };
+    secs[2].end = { kind: "explode" };
+    expect(parseProject(JSON.stringify(raw)).sections.map((s) => s.end)).toEqual([undefined, { kind: "loop" }, undefined]);
+  });
+});
+

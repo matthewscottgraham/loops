@@ -271,6 +271,7 @@ mod tests {
             }],
             no_clicks: false,
             master_controls: vec![],
+            sections: vec![],
         };
         engine.set_playback_model(&model);
         engine.send(Command::Play);
