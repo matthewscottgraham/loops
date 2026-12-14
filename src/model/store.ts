@@ -7,7 +7,7 @@ import type { Project, ProjectView } from "./types";
 
 enablePatches();
 
-const MAX_HISTORY = 500;
+export const MAX_HISTORY = 500;
 /** Edits sharing a coalesce key within this window merge into one undo step. */
 const COALESCE_MS = 1500;
 

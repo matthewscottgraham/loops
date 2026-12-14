@@ -14,7 +14,9 @@ import {
   updateTrack,
   type TrackMixPatch,
 } from "../model/actions";
+import { importFromProject, type ImportOutcome } from "../model/importProject";
 import { newId, type Track } from "../model/types";
+import { editSong, useSongs } from "./songs";
 import { useProject } from "./project";
 import { selectTrack, useView } from "./view";
 
@@ -50,6 +52,22 @@ export const trackEdits = {
       id = duplicateTrack(d, t.id);
     });
     if (id) selectTrack(id);
+  },
+  /**
+   * Copy a track to another song of the project, at the end of its tracks:
+   * instrument, mix and effects, and with `withClips` its clips at the same
+   * bars, their loops (linked back here, for Update from source) and its
+   * automation. An undo step in that song's own history.
+   */
+  copyToSong(t: Track, songId: string, withClips: boolean): ImportOutcome {
+    const source = useProject.getState().project;
+    const { activeId, entries } = useSongs.getState();
+    const from = entries.find((e) => e.id === activeId)?.name ?? "another song";
+    let outcome: ImportOutcome = { tracks: 0, loops: 0, skipped: [] };
+    editSong(songId, `Copy ${t.name} from ${from}`, (d) => {
+      outcome = importFromProject(d, source, { tracks: [t.id], withClips, loops: [], target: null, at: 0, linkSongId: activeId });
+    });
+    return outcome;
   },
   /** Adds a track after the selected one, playing `program` and named `name` (both optional). */
   add(isDrum: boolean, program?: number, name?: string) {

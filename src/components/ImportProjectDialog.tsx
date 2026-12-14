@@ -9,7 +9,7 @@ import { MAX_MELODIC_TRACKS, melodicCount } from "../model/actions";
 import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
 import { fitsTrack, type SourceLoop } from "../model/importProject";
 import { useProject } from "../state/project";
-import { cancelProjectImport, finishProjectImport, useProjectImport } from "../state/projectImport";
+import { cancelProjectImport, chooseImportSong, finishProjectImport, useProjectImport } from "../state/projectImport";
 import { useTransport } from "../state/transport";
 import { lengthLabel } from "./LoopsPanel";
 
@@ -23,8 +23,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function ImportProjectDialog() {
   const state = useProjectImport();
   if (state.phase === "idle") return null;
-  // Keyed so each import starts with nothing ticked.
-  return <Choices key={state.fileName + state.tracks.length} />;
+  // Keyed so each import (and each song picked) starts with nothing ticked.
+  return <Choices key={`${state.fileName}|${state.songId}`} />;
 }
 
 function Choices() {
@@ -83,8 +83,23 @@ function Choices() {
   return (
     <div className="overlay" onKeyDown={onKeyDown} onPointerDown={(e) => e.target === e.currentTarget && cancelProjectImport()}>
       <div className="choice-dialog import-project" role="dialog" aria-modal="true" aria-labelledby="import-project-title" aria-describedby="import-project-about">
-        <h2 id="import-project-title">Import from “{state.fileName}”</h2>
-        <p id="import-project-about">Everything comes in as a copy. Loops keep their scale degrees, so they follow this song's key.</p>
+        <h2 id="import-project-title">{state.fileName === null ? "Import from Another Song" : `Import from “${state.fileName}”`}</h2>
+        <p id="import-project-about">
+          Everything comes in as a copy. Loops keep their scale degrees, so they follow this song's key.
+          {state.fileName === null && " If a loop changes in the song it came from, its copy offers to update."}
+        </p>
+        {state.doc.songs.length > 1 && (
+          <label className="import-target">
+            <span>Song</span>
+            <select value={state.songId} onChange={(e) => chooseImportSong(e.target.value)}>
+              {state.doc.songs.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
 
         <div className="import-scroll">
           <fieldset>

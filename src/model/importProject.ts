@@ -11,6 +11,7 @@
 // plays them, so an imported loop is always placed somewhere.
 
 import { canAddMelodic, nextColor, uniqueName } from "./actions";
+import { loopHash } from "./songs";
 import { barToTick, tickToBar } from "./time";
 import { newId, type Automation, type Pattern, type Project, type Track } from "./types";
 
@@ -62,6 +63,8 @@ export interface ImportPlan {
   target: string | null;
   /** Where placing loops starts (moved on past any clips already on the track). */
   at: number;
+  /** The source is this song of the same project: copied loops link back to it, for Update from source. */
+  linkSongId?: string;
 }
 
 export interface ImportOutcome {
@@ -100,6 +103,9 @@ export function importFromProject(p: Project, src: Project, plan: ImportPlan): I
     };
     if (from.chords) copy.chords = from.chords.map((c) => ({ ...c, id: newId("chord"), startTick: sc(c.startTick), lengthTicks: Math.max(1, sc(c.lengthTicks)) }));
     if (from.chordRhythm) copy.chordRhythm = { ...from.chordRhythm, hits: from.chordRhythm.hits.map((h) => ({ ...h, tick: sc(h.tick) })) };
+    // A link only means something inside one project.
+    delete copy.source;
+    if (plan.linkSongId) copy.source = { songId: plan.linkSongId, patternId: from.id, hash: loopHash(from, src.ppq) };
     p.patterns[copy.id] = copy;
     patternCopies.set(id, copy.id);
     return copy.id;

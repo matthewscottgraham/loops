@@ -12,12 +12,12 @@ import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
 import { exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
-import { emptyProject, parseProject, serializeProject } from "../files/projectFile";
+import { emptyProject, parseDocument, serializeDocument } from "../files/projectFile";
 import { addTrack } from "../model/actions";
 import { extractLoop } from "../model/clips";
-import { adoptLoopKeys } from "../model/loopKeys";
+import { singleSongDocument } from "../model/songs";
 import { tickToBar } from "../model/time";
-import type { Project } from "../model/types";
+import type { LoopsDocument, Project } from "../model/types";
 import { newId } from "../model/types";
 import { produce } from "immer";
 import { selectedClips } from "./clipEdits";
@@ -26,22 +26,31 @@ import { closeRoll, useRoll } from "./roll";
 import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
 import { beginProjectImport } from "./projectImport";
+import { currentDocument, currentSongs, loadDocument, useSongs } from "./songs";
 
 interface DocumentState {
   /** File the project was opened from or saved to (null: never saved). */
   path: string | null;
   name: string;
-  /** The project as last saved or opened; anything else is unsaved. */
-  saved: Project;
+  /** The songs as last saved or opened; anything else is unsaved. */
+  saved: LoopsDocument;
 }
 
 export const useDocument = create<DocumentState>()(() => ({
   path: null,
   name: useProject.getState().project.name,
-  saved: useProject.getState().project,
+  saved: currentDocument(),
 }));
 
-export const isDirty = () => useProject.getState().project !== useDocument.getState().saved;
+/** Matches nothing: the document is unsaved until it's written (imports, recoveries). */
+const NEVER_SAVED: LoopsDocument = { songs: [], activeSongId: "" };
+
+/** Unsaved: a song edited, added, removed, renamed or moved since the last save. Switching songs isn't an edit. */
+export function isDirty(): boolean {
+  const saved = useDocument.getState().saved.songs;
+  const now = currentSongs();
+  return now.length !== saved.length || now.some((s, i) => s.id !== saved[i].id || s.name !== saved[i].name || s.project !== saved[i].project);
+}
 
 let busy = false;
 /** One file command at a time (dialogs are modal). */
@@ -66,23 +75,25 @@ async function settleUnsaved(action: string): Promise<boolean> {
   return true;
 }
 
-/** Replace the project (clears undo history and selections, stops playback). */
-async function replaceProject(project: Project, path: string | null) {
+/** Replace every song, named `name` (clears undo history and selections, stops playback). */
+async function replaceDocument(doc: LoopsDocument, path: string | null, name: string) {
   await stopAudition();
   if (useTransport.getState().playing) await stop();
   closeRoll();
   selectClips([]);
-  useView.setState({ selectedTrackId: project.tracks[0]?.id ?? null });
-  // Loops from older files and imports take the key where they first play, so they follow key changes.
-  adoptLoopKeys(project);
-  useProject.getState().load(project);
-  useDocument.setState({ path, name: project.name, saved: project });
+  const active = doc.songs.find((s) => s.id === doc.activeSongId) ?? doc.songs[0];
+  useView.setState({ selectedTrackId: active.project.tracks[0]?.id ?? null });
+  loadDocument(doc);
+  useDocument.setState({ path, name, saved: currentDocument() });
   await seek(0);
 }
 
+/** One song as a whole new document. */
+const replaceProject = (project: Project, path: string | null) => replaceDocument(singleSongDocument(project), path, project.name);
+
 /** The iOS app saves into its own Documents folder with no system dialog (files.rs), so names are asked for in the app. */
 const namesInApp = () => fileIO.canSaveInPlace && shareInsteadOfSave;
-const encode = (project: Project) => new TextEncoder().encode(serializeProject(project));
+const encode = (doc: LoopsDocument) => new TextEncoder().encode(serializeDocument(doc));
 /** A saved file's name, without folder or extension. */
 const fileNameOf = (path: string) => path.split("/").pop()!.replace(/\.(loops|17t)$/i, "");
 
@@ -97,18 +108,15 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     if (!picked) return false;
     name = safeName(picked);
   }
-  const project = useProject.getState().project;
-  const written = await fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(project));
+  const doc = currentDocument();
+  const written = await fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(doc));
   if (!written) {
     // The browser preview downloads a copy; count that as saved.
-    if (!path && !fileIO.canSaveInPlace) useDocument.setState({ saved: project });
+    if (!path && !fileIO.canSaveInPlace) useDocument.setState({ saved: doc });
     return false;
   }
-  const fileName = fileNameOf(written);
   // The name follows the file; it isn't an undoable edit.
-  const named = project.name === fileName ? project : { ...project, name: fileName };
-  if (named !== project) useProject.setState({ project: named });
-  useDocument.setState({ path: written, name: fileName, saved: named });
+  useDocument.setState({ path: written, name: fileNameOf(written), saved: doc });
   return true;
 }
 
@@ -146,7 +154,7 @@ async function loadImported(f: OpenedFile, what: string, parse: Parser) {
     return;
   }
   await replaceProject(result.project, null);
-  useDocument.setState({ saved: emptyProject() });
+  useDocument.setState({ saved: NEVER_SAVED });
   if (result.warnings.length) await fileIO.showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
 }
 
@@ -159,8 +167,7 @@ const importSong = (kind: FileKind, what: string, parse: Parser) =>
   });
 
 async function loadProjectFile(f: OpenedFile) {
-  const project = parseProject(new TextDecoder().decode(f.bytes), f.name);
-  await replaceProject({ ...project, name: f.name }, f.path);
+  await replaceDocument(parseDocument(new TextDecoder().decode(f.bytes), f.name), f.path, f.name);
 }
 
 /** Files opened from Finder: projects open, MIDI and TuxGuitar files import. */
@@ -192,10 +199,9 @@ async function offerRecovery() {
   );
   if (recover) {
     try {
-      const project = parseProject(new TextDecoder().decode(r.bytes), r.name);
-      await replaceProject({ ...project, name: r.name }, r.path);
+      await replaceDocument(parseDocument(new TextDecoder().decode(r.bytes), r.name), r.path, r.name);
       // Still unsaved: Save writes it back to its file (or asks where).
-      useDocument.setState({ saved: emptyProject() });
+      useDocument.setState({ saved: NEVER_SAVED });
       return;
     } catch (e) {
       await fileIO.showMessage("Couldn't recover the project", e instanceof Error ? e.message : String(e), true);
@@ -212,14 +218,15 @@ async function offerRecovery() {
 function keepRecoveryCopy() {
   const DELAY_MS = 2000;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let written: Project | null = null;
+  let written: string | null = null;
   const write = () => {
     timer = undefined;
-    const project = useProject.getState().project;
-    if (!isDirty() || project === written) return;
-    written = project;
+    if (!isDirty()) return;
+    const text = serializeDocument(currentDocument());
+    if (text === written) return;
+    written = text;
     const { name, path } = useDocument.getState();
-    fileIO.writeRecovery(name, path, new TextEncoder().encode(serializeProject(project))).catch((e) => console.warn("recovery copy failed", e));
+    fileIO.writeRecovery(name, path, new TextEncoder().encode(text)).catch((e) => console.warn("recovery copy failed", e));
   };
   const changed = () => {
     if (isDirty()) {
@@ -234,6 +241,7 @@ function keepRecoveryCopy() {
     }
   };
   useProject.subscribe(changed);
+  useSongs.subscribe(changed);
   useDocument.subscribe(changed);
 }
 
@@ -267,6 +275,7 @@ function autoSave() {
     if (isDirty() && writable()) timer ??= setTimeout(write, DELAY_MS);
   };
   useProject.subscribe(changed);
+  useSongs.subscribe(changed);
   useDocument.subscribe(changed);
 }
 
@@ -285,10 +294,10 @@ export const fileCommands = {
       const project = newProjectContent(name);
       // The browser preview has nowhere to write; its Save downloads a copy.
       if (!fileIO.canSaveInPlace) return replaceProject(project, null);
-      const path = await fileIO.saveFile("project", null, `${name}.loops`, encode(project));
+      const doc = singleSongDocument(project, "Song 1");
+      const path = await fileIO.saveFile("project", null, `${name}.loops`, encode(doc));
       if (!path) return;
-      const fileName = fileNameOf(path);
-      await replaceProject(fileName === name ? project : { ...project, name: fileName }, path);
+      await replaceDocument(doc, path, fileNameOf(path));
     }),
 
   open: () =>
@@ -319,9 +328,9 @@ export const fileCommands = {
     exclusive(async () => {
       const f = await fileIO.openFile("project");
       if (!f) return;
-      let source: Project;
+      let source: LoopsDocument;
       try {
-        source = parseProject(new TextDecoder().decode(f.bytes), f.name);
+        source = parseDocument(new TextDecoder().decode(f.bytes), f.name);
       } catch (e) {
         await fileIO.showMessage("Couldn't import from that project", e instanceof Error ? e.message : String(e), true);
         return;
@@ -333,7 +342,7 @@ export const fileCommands = {
   shareProject: () =>
     exclusive(async () => {
       const { name } = useDocument.getState();
-      await exportFile("project", `${safeName(name)}.loops`, encode(useProject.getState().project));
+      await exportFile("project", `${safeName(name)}.loops`, encode(currentDocument()));
     }),
 
   exportMidi: () =>
@@ -457,6 +466,7 @@ export function initDocument() {
   };
   update();
   useProject.subscribe(update);
+  useSongs.subscribe(update);
   useDocument.subscribe(update);
   keepRecoveryCopy();
   autoSave();

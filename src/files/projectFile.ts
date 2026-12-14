@@ -8,23 +8,31 @@ import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { MASTER_PARAMS, normalizePoints, PARAM_ORDER, paramsFor } from "../model/automation";
 import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Track } from "../model/types";
 import { cleanDrumRows } from "../model/drumKit";
+import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
+import { newId, type LoopsDocument, type Song } from "../model/types";
 
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
  * 2: clips can be transposed and muted. 3: tracks can have automation lanes.
  * 4: automation segments can curve. 5: loops have a key, and their notes follow key changes.
  * 6: the master has low-pass and high-pass filter lanes.
+ * 7: a project holds several songs, and loops can link to their source in another.
  */
-export const FILE_FORMAT = 6;
+export const FILE_FORMAT = 7;
 const APP = "Loops";
 /** Projects saved before the app was renamed. */
 const OLD_APP_NAMES = ["17t Looper"];
 
 export class ProjectFileError extends Error {}
 
-export function serializeProject(project: Project): string {
-  return JSON.stringify({ app: APP, format: FILE_FORMAT, project }, null, 1);
+/** The document as file text: each song is its Project's fields with its own id and name. */
+export function serializeDocument(doc: LoopsDocument): string {
+  const songs = doc.songs.map((s) => ({ ...s.project, id: s.id, name: s.name }));
+  return JSON.stringify({ app: APP, format: FILE_FORMAT, project: { songs, activeSong: doc.activeSongId } }, null, 1);
 }
+
+/** A single song as a one-song file. */
+export const serializeProject = (project: Project): string => serializeDocument(singleSongDocument(project));
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const num = (v: unknown, fallback: number, min = -Infinity, max = Infinity) =>
@@ -35,7 +43,14 @@ const bool = (v: unknown) => v === true;
 const color = (v: unknown, fallback: string) => (typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v) ? v : fallback);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
+/** The song a file was left on (the only one, before format 7). */
 export function parseProject(text: string, fallbackName = "Untitled"): Project {
+  const doc = parseDocument(text, fallbackName);
+  return doc.songs.find((s) => s.id === doc.activeSongId)!.project;
+}
+
+/** Read and check a .loops file: all its songs. Files from before format 7 hold one. */
+export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDocument {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -49,7 +64,30 @@ export function parseProject(text: string, fallbackName = "Untitled"): Project {
   if (format > FILE_FORMAT) {
     throw new ProjectFileError("This project was saved by a newer version of Loops.");
   }
-  return migrate(data.project, fallbackName);
+  if (format < 7) {
+    const project = migrate(data.project, fallbackName);
+    return dropDeadSources(singleSongDocument(project, project.name));
+  }
+  const raw = data.project;
+  const songs: Song[] = [];
+  const ids = new Set<string>();
+  for (const s of arr(raw.songs).filter(isObj).slice(0, MAX_SONGS)) {
+    // Ids must be unique: a link to a song names it by id.
+    const id = typeof s.id === "string" && s.id.length <= 100 && !ids.has(s.id) ? s.id : newId("song");
+    ids.add(id);
+    const name = str(s.name, "").trim().slice(0, 60) || `Song ${songs.length + 1}`;
+    songs.push({ id, name, project: { ...migrate(s, fallbackName), name } });
+  }
+  if (!songs.length) throw new ProjectFileError("This project has no songs.");
+  const active = typeof raw.activeSong === "string" && ids.has(raw.activeSong) ? raw.activeSong : songs[0].id;
+  return dropDeadSources({ songs, activeSongId: active });
+}
+
+/** A loop's link to the loop it was copied from, in another song. */
+function readSource(v: unknown): Pattern["source"] {
+  if (!isObj(v)) return undefined;
+  const ok = (x: unknown) => typeof x === "string" && x.length > 0 && x.length <= 100;
+  return ok(v.songId) && ok(v.patternId) && ok(v.hash) ? { songId: v.songId as string, patternId: v.patternId as string, hash: v.hash as string } : undefined;
 }
 
 /** Most points kept per lane: far more than anyone draws, small enough to stay quick. */
@@ -156,6 +194,8 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     if (loopKey) patterns[id].key = loopKey;
     if (chords.length) patterns[id].chords = chords;
     if (chordRhythm) patterns[id].chordRhythm = chordRhythm;
+    const source = readSource(raw.source);
+    if (source) patterns[id].source = source;
   }
 
   const clips: Clip[] = arr(p.clips)

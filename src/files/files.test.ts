@@ -66,7 +66,7 @@ describe("project file", () => {
     const pat = Object.values(demo.patterns).find((x) => x.chords?.length)!;
     const old = JSON.parse(serializeProject(demo));
     // Am F C G, as files saved them before chords were degrees.
-    old.project.patterns[pat.id].chords = pat.chords!.map((c, i) => ({ id: c.id, startTick: c.startTick, lengthTicks: c.lengthTicks, inversion: c.inversion, octave: c.octave, ...[{ root: 9, typeId: "min" }, { root: 5, typeId: "maj" }, { root: 0, typeId: "maj" }, { root: 7, typeId: "maj" }][i] }));
+    old.project.songs[0].patterns[pat.id].chords = pat.chords!.map((c, i) => ({ id: c.id, startTick: c.startTick, lengthTicks: c.lengthTicks, inversion: c.inversion, octave: c.octave, ...[{ root: 9, typeId: "min" }, { root: 5, typeId: "maj" }, { root: 0, typeId: "maj" }, { root: 7, typeId: "maj" }][i] }));
     const back = parseProject(JSON.stringify(old));
     expect(back.patterns[pat.id].chords!.map((c) => [c.degree, c.shift, c.quality])).toEqual([[0, 0, null], [5, 0, null], [2, 0, null], [6, 0, null]]);
     expect(compileProject(back)).toEqual(compileProject(demo));
@@ -78,7 +78,7 @@ describe("project file", () => {
     // Absent (the rock kit) stays absent; junk is dropped.
     expect(parseProject(serializeProject(createDemoProject())).drumSounds).toBeUndefined();
     const junk = JSON.parse(serializeProject(p));
-    junk.project.drumSounds = [36, "38", 300, 36.5, 42];
+    junk.project.songs[0].drumSounds = [36, "38", 300, 36.5, 42];
     expect(parseProject(JSON.stringify(junk)).drumSounds).toEqual([36, 42]);
   });
 
@@ -95,8 +95,8 @@ describe("project file", () => {
     expect(parseProject(JSON.stringify({ app: "17t Looper", format: 1, project: { name: "Old" } })).name).toBe("Old");
     const p = createDemoProject();
     const raw = JSON.parse(serializeProject(p));
-    raw.project.clips.push({ id: "orphan", trackId: "nope", patternId: "nope" });
-    raw.project.tracks[0].volume = 7;
+    raw.project.songs[0].clips.push({ id: "orphan", trackId: "nope", patternId: "nope" });
+    raw.project.songs[0].tracks[0].volume = 7;
     const back = parseProject(JSON.stringify(raw));
     expect(back.clips.some((c) => c.id === "orphan")).toBe(false);
     expect(back.tracks[0].volume).toBe(1);
@@ -104,8 +104,8 @@ describe("project file", () => {
 
   it("ignores pattern ids that name built-in object properties", () => {
     const raw = JSON.parse(serializeProject(createDemoProject()));
-    const trackId = raw.project.tracks[0].id;
-    raw.project.clips.push({ id: "inherited", trackId, patternId: "toString" }, { id: "proto", trackId, patternId: "__proto__" });
+    const trackId = raw.project.songs[0].tracks[0].id;
+    raw.project.songs[0].clips.push({ id: "inherited", trackId, patternId: "toString" }, { id: "proto", trackId, patternId: "__proto__" });
     // JSON.parse makes "__proto__" an ordinary own key, as a crafted file would.
     const text = JSON.stringify(raw).replace('"patterns":{', '"patterns":{"__proto__":{"name":"evil","notes":[]},');
     const back = parseProject(text);
@@ -116,8 +116,8 @@ describe("project file", () => {
 
   it("keeps only #rrggbb track colours", () => {
     const raw = JSON.parse(serializeProject(createDemoProject()));
-    raw.project.tracks[0].color = "url(https://example.com/beacon)";
-    raw.project.tracks[1].color = "#ABCDEF";
+    raw.project.songs[0].tracks[0].color = "url(https://example.com/beacon)";
+    raw.project.songs[0].tracks[1].color = "#ABCDEF";
     const back = parseProject(JSON.stringify(raw));
     expect(back.tracks[0].color).toBe("#38b8a8");
     expect(back.tracks[1].color).toBe("#ABCDEF");

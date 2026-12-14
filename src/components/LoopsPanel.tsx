@@ -15,7 +15,9 @@ import { CloseIcon, LinkIcon } from "./Icons";
 import { coarsePointer } from "../compact";
 import { dropTargets, startDragOut } from "../dragOut";
 import { InlineEdit } from "./InlineEdit";
-import { Menu, Popover } from "./Popover";
+import { Menu, Popover, type MenuItem } from "./Popover";
+import { SourceBadge } from "./SourceBadge";
+import { loopSourceInfo, unlinkLoop, updateLoopFromSource, useSongs } from "../state/songs";
 
 interface LoopInfo {
   pattern: Pattern;
@@ -62,6 +64,16 @@ export function LoopsPanel() {
   const [menu, setMenu] = useState<{ info: LoopInfo; at: { x: number; y: number } } | null>(null);
   const loops = useMemo(() => loopInfos(project), [project]);
   const editingPattern = project.clips.find((c) => c.id === editing)?.patternId;
+  const songs = useSongs((s) => s.entries);
+  /** Each linked loop's source song name. */
+  const sources = useMemo(() => {
+    const out = new Map<string, string>();
+    for (const { pattern } of loops) {
+      const info = pattern.source && loopSourceInfo(pattern);
+      if (info) out.set(pattern.id, `“${info.songName}”`);
+    }
+    return out;
+  }, [loops, songs]);
 
   return (
     <aside className="loops-panel">
@@ -128,7 +140,9 @@ export function LoopsPanel() {
               <div className="loop-meta">
                 {lengthLabel(project, pattern.lengthTicks)} · {pattern.notes.length} note{pattern.notes.length === 1 ? "" : "s"}
                 {info.tracks.length > 0 && <> · {info.tracks.map((t) => t.name).join(", ")}</>}
+                {sources.get(pattern.id) && <> · from {sources.get(pattern.id)}</>}
               </div>
+              <SourceBadge pattern={pattern} />
             </div>
           );
         })}
@@ -147,6 +161,18 @@ export function LoopsPanel() {
                 title: "Give every clip its own copy of the loop",
                 onSelect: () => edit("Make unique", (d) => makeUnique(d, menu.info.clipIds.slice(1))),
               },
+              ...(sources.get(menu.info.pattern.id)
+                ? ([
+                    "separator",
+                    {
+                      label: `Update from ${sources.get(menu.info.pattern.id)}`,
+                      disabled: !loopSourceInfo(menu.info.pattern)?.changed,
+                      title: "Take the source loop's notes again. Edits made to this copy are replaced (undo brings them back).",
+                      onSelect: () => updateLoopFromSource(menu.info.pattern.id),
+                    },
+                    { label: "Unlink from source", title: "Keep this loop as it is and stop offering updates", onSelect: () => unlinkLoop(menu.info.pattern.id) },
+                  ] as (MenuItem | "separator")[])
+                : []),
               "separator",
               {
                 label: menu.info.uses > 1 ? `Delete loop (${menu.info.uses} clips)` : "Delete loop",

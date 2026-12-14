@@ -10,6 +10,7 @@ import { levelFill } from "./rangeFill";
 import { AudioStatus } from "./transport/AudioStatus";
 import { ViewSwitch } from "./transport/ViewSwitch";
 import { MetronomeControl } from "./transport/MetronomeControl";
+import { SongSwitcher } from "./transport/SongSwitcher";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -27,6 +28,7 @@ export function Transport() {
   return (
     <header className="transport">
       {shareInsteadOfSave && <FileMenuButton />}
+      <SongSwitcher />
       <div className="group">
         <button className="icon stop" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)" aria-label="Stop">
           <StopIcon size={12} />

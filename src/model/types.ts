@@ -65,6 +65,16 @@ export interface Pattern {
   /** The chord part (model/chordParts.ts); its notes are made at playback. */
   chords?: ChordPart[];
   chordRhythm?: ChordRhythm;
+  /** Imported from another song of the project: "Update from source" pulls in its changes (model/songs.ts). */
+  source?: LoopSource;
+}
+
+/** Where an imported loop came from, and what it was then. */
+export interface LoopSource {
+  songId: Id;
+  patternId: Id;
+  /** The source loop's fingerprint when copied or last updated (loopHash); a different one now means it changed. */
+  hash: string;
 }
 
 export interface Clip {
@@ -182,6 +192,22 @@ export interface Project {
   view?: ProjectView;
   /** The drum sounds every drum loop's step grid shows (MIDI notes; model/drumKit.ts). Absent: the rock kit. */
   drumSounds?: number[];
+}
+
+/** One song of a project: its own tracks, loops, clips, tempo, key and undo history. */
+export interface Song {
+  id: Id;
+  name: string;
+  project: Project;
+}
+
+/**
+ * What a .loops file holds (format 7 on): the songs, and which one was
+ * being edited. The editing code works on one song at a time, as a `Project`.
+ */
+export interface LoopsDocument {
+  songs: Song[];
+  activeSongId: Id;
 }
 
 export interface ProjectView {

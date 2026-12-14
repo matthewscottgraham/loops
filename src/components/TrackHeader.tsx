@@ -13,6 +13,9 @@ import { Menu, Popover, type MenuItem } from "./Popover";
 import { levelFill, panFill } from "./rangeFill";
 import { isAutomated } from "../model/automation";
 import { toggleAutomation } from "../state/automation";
+import { switchSong, useSongs } from "../state/songs";
+import { askChoice } from "../files/askChoice";
+import { fileIO } from "../files/io";
 
 /** What's open, where, and the button that opened it (a second press on it closes; none for a right-click). */
 type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number }; anchor: HTMLElement | null } | null;
@@ -179,9 +182,31 @@ function FxPanel({ track: initial }: { track: Track }) {
   );
 }
 
+/** Ask whether to bring the clips, copy, then offer to go and see it. */
+async function copyToSong(track: Track, songId: string, songName: string) {
+  const how = await askChoice<"clips" | "track" | null>(
+    `Copy “${track.name}” to “${songName}”`,
+    "Bring its clips too? They go at the same bars, with the loops they play (linked back to this song, so they can update) and its automation.",
+    [
+      { label: "Cancel", value: null },
+      { label: "Track Only", value: "track" },
+      { label: "With Clips", value: "clips", primary: true },
+    ],
+    null,
+  );
+  if (!how) return;
+  const outcome = trackEdits.copyToSong(track, songId, how === "clips");
+  if (!outcome.tracks) return void (await fileIO.showMessage("Couldn't copy the track", outcome.skipped.join("\n") || "Nothing was copied."));
+  const go = await askChoice(`Copied to “${songName}”`, "Undo there takes it back.", [{ label: "Stay Here", value: false }, { label: `Go to “${songName}”`, value: true, primary: true }], false);
+  if (go) await switchSong(songId);
+}
+
 function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; index: number; count: number; onClose: () => void; onRename: () => void }) {
   const project = useProject((s) => s.project);
   const canMelodic = canAddMelodic(project);
+  const songs = useSongs((s) => s.entries);
+  const activeSong = useSongs((s) => s.activeId);
+  const others = songs.filter((s) => s.id !== activeSong);
   const items: (MenuItem | "separator")[] = [
     { label: "Rename", onSelect: onRename },
     {
@@ -190,6 +215,7 @@ function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; i
       disabled: !track.isDrum && !canMelodic,
       title: !track.isDrum && !canMelodic ? INSTRUMENT_LIMIT_HINT : undefined,
     },
+    ...(others.length ? (["separator", ...others.map((song) => ({ label: `Copy to “${song.name}”…`, onSelect: () => void copyToSong(track, song.id, song.name), title: "Copy this track to another song of the project" }))] as (MenuItem | "separator")[]) : []),
     "separator",
     { label: "Move up", onSelect: () => trackEdits.move(track, -1), disabled: index === 0 },
     { label: "Move down", onSelect: () => trackEdits.move(track, 1), disabled: index === count - 1 },

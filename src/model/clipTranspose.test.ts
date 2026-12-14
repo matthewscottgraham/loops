@@ -116,7 +116,9 @@ describe("the project file with transpose and mute", () => {
   it("cleans up bad values and still opens format 1 files", () => {
     const p = project();
     const raw = JSON.parse(serializeProject(p));
+    // Format 1 held one song, as the project itself.
     raw.format = 1;
+    raw.project = raw.project.songs[0];
     raw.project.clips[0].transpose = 99.6;
     raw.project.clips[1].transpose = "up";
     raw.project.clips[1].muted = "yes";

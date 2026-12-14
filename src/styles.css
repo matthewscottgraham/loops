@@ -268,6 +268,11 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .loop-name { display: flex; align-items: center; gap: 6px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .loop-name .uses { display: inline-flex; align-items: center; gap: 2px; margin-left: auto; color: var(--muted); font-size: 11px; font-weight: 400; }
 .loop-meta { color: var(--muted); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A copied loop whose source changed (SourceBadge.tsx) */
+.source-badge { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; padding: 2px 8px; min-height: 22px; font-size: 11px; border-radius: 11px; border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-badge strong { font-weight: 700; }
+.roll-toolbar .source-badge { margin-top: 0; }
+@media (pointer: coarse) { .source-badge { min-height: 32px; } }
 .drop-preview { position: absolute; top: 5px; bottom: 5px; border: 2px dashed; border-radius: 4px; background: color-mix(in srgb, var(--overlay) 6%, transparent); pointer-events: none; z-index: 3; }
 
 /* Sections lane */
@@ -827,6 +832,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .transport { gap: 8px; padding: 5px 8px; }
   .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready { display: none; }
   .position { padding: 3px 8px; }
+  .song-switcher { max-width: 120px; padding: 4px 8px; }
+  .song-switcher .song-count { display: none; }
   .position .bars { font-size: 15px; min-width: 0; }
   .metronome-toggle { width: 34px; }
   .metronome-menu-button { width: 24px; }
@@ -899,6 +906,13 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .step-grid { grid-auto-rows: 30px; }
   .step-label, .step-corner, .step-num { height: 30px; }
 }
+
+/* Song switcher (transport/SongSwitcher.tsx) */
+.song-switcher { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; max-width: 220px; min-width: 0; flex-shrink: 1; }
+.song-switcher .song-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.song-switcher .song-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
+.song-switcher .song-chevron { color: var(--muted); font-size: 11px; flex: none; }
+.song-switcher.open { background: var(--panel-3); }
 
 /* ── Command bar (iPhone/iPad; CommandBar.tsx) ── */
 .file-menu-button { padding: 4px 12px; }

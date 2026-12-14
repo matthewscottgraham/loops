@@ -102,14 +102,14 @@ describe("master filter lanes", () => {
     p.view = { lanes: { [MASTER_ID]: ["lowpass", "highpass"] } };
     const text = serializeProject(p);
     expect(JSON.parse(text).format).toBe(FILE_FORMAT);
-    expect(FILE_FORMAT).toBe(6);
+    expect(FILE_FORMAT).toBeGreaterThanOrEqual(6);
     const back = parseProject(text);
     expect(back.master).toEqual(p.master);
     expect(back.view?.lanes?.[MASTER_ID]).toEqual(["lowpass", "highpass"]);
 
     const junk = JSON.parse(text);
-    junk.project.master.automation = { lowpass: [{ tick: -5, value: 9 }, { tick: "x", value: 0.1 }], volume: [{ tick: 0, value: 0.5 }], __proto__: [] };
-    junk.project.view.lanes[MASTER_ID] = ["lowpass", "volume", "lowpass", 3];
+    junk.project.songs[0].master.automation = { lowpass: [{ tick: -5, value: 9 }, { tick: "x", value: 0.1 }], volume: [{ tick: 0, value: 0.5 }], __proto__: [] };
+    junk.project.songs[0].view.lanes[MASTER_ID] = ["lowpass", "volume", "lowpass", 3];
     const cleaned = parseProject(JSON.stringify(junk));
     expect(cleaned.master.automation).toEqual({ lowpass: [{ tick: 0, value: 1 }] });
     expect(cleaned.view?.lanes?.[MASTER_ID]).toEqual(["lowpass"]);

@@ -17,6 +17,7 @@ import { Popover } from "../Popover";
 import { InlineEdit } from "../InlineEdit";
 import { GridSelect } from "../ToolShelf";
 import { EditorSwitch } from "../transport/ViewSwitch";
+import { SourceBadge } from "../SourceBadge";
 
 export function RollToolbar({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
@@ -80,6 +81,7 @@ export function RollToolbar({ target }: { target: RollTarget }) {
           <span className="linked-word"> in this clip</span>
         </span>
       )}
+      <SourceBadge pattern={pattern} compact={phone} />
       {clip.muted && (
         <span className="roll-group linked-note" title="This clip is muted in the song; audition still plays it">
           Muted<span className="linked-word"> in the song</span>

@@ -157,7 +157,7 @@ describe("the project file", () => {
     const id = bass(p).pattern.id;
     for (const key of [{ root: 2.5, scale: "major" }, { root: 3, scale: "__proto__" }, { root: 3, scale: "nope" }, "C", null]) {
       const data = JSON.parse(serializeProject(p));
-      data.project.patterns[id].key = key;
+      data.project.songs[0].patterns[id].key = key;
       expect(parseProject(JSON.stringify(data)).patterns[id].key).toBeUndefined();
     }
   });

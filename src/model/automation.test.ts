@@ -157,7 +157,7 @@ describe("the project file with automation", () => {
   });
   it("cleans up bad lanes", () => {
     const raw = JSON.parse(serializeProject(project()));
-    raw.project.tracks[0].automation = { pan: [{ tick: 50, value: 9 }, { tick: "x", value: 0.2 }, { tick: 10, value: 0.5 }], bogus: [{ tick: 0, value: 1 }], volume: [] };
+    raw.project.songs[0].tracks[0].automation = { pan: [{ tick: 50, value: 9 }, { tick: "x", value: 0.2 }, { tick: 10, value: 0.5 }], bogus: [{ tick: 0, value: 1 }], volume: [] };
     const back = parseProject(JSON.stringify(raw));
     expect(back.tracks[0].automation).toEqual({ pan: pts([10, 0.5], [50, 1]) });
   });
@@ -169,9 +169,9 @@ describe("which lanes are open", () => {
     p.view = { lanes: { keys: ["pan", "volume"], drums: ["volume"] } };
     expect(parseProject(serializeProject(p)).view).toEqual(p.view);
     const raw = JSON.parse(serializeProject(project()));
-    raw.project.view = { lanes: { keys: ["pan", "pan", "bogus", 3], drums: ["pan"], gone: ["volume"] } };
+    raw.project.songs[0].view = { lanes: { keys: ["pan", "pan", "bogus", 3], drums: ["pan"], gone: ["volume"] } };
     expect(parseProject(JSON.stringify(raw)).view).toEqual({ lanes: { keys: ["pan"] } });
-    raw.project.view = "nonsense";
+    raw.project.songs[0].view = "nonsense";
     expect(parseProject(JSON.stringify(raw)).view).toBeUndefined();
   });
   it("changes without an undo step, and undo leaves it alone", () => {
@@ -275,8 +275,8 @@ describe("editing many points", () => {
     p.tracks[0].automation = { pan: [{ tick: 0, value: 0.1, curve: 0.25 }, { tick: BAR, value: 0.9 }] };
     expect(parseProject(serializeProject(p)).tracks[0].automation).toEqual(p.tracks[0].automation);
     const raw = JSON.parse(serializeProject(p));
-    raw.project.tracks[0].automation.pan[0].curve = 9;
-    raw.project.tracks[0].automation.pan[1].curve = "x";
+    raw.project.songs[0].tracks[0].automation.pan[0].curve = 9;
+    raw.project.songs[0].tracks[0].automation.pan[1].curve = "x";
     expect(parseProject(JSON.stringify(raw)).tracks[0].automation!.pan).toEqual([{ tick: 0, value: 0.1, curve: 1 }, { tick: BAR, value: 0.9 }]);
   });
 });
