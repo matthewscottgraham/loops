@@ -17,7 +17,6 @@ export function PianoRoll() {
   const clipId = useRoll((s) => s.clipId);
   const height = useRoll((s) => s.height);
   const compact = useCompact();
-  const drumView = useRoll((s) => s.drumView);
   const chordView = useRoll((s) => s.chordView);
   const project = useProject((s) => s.project);
   const target = useMemo(() => rollTarget(project, clipId), [project, clipId]);
@@ -45,9 +44,10 @@ export function PianoRoll() {
       {!compact && <ResizeHandle />}
       <RollToolbar target={target} />
       <div className="roll-main">
-        {target.track.isDrum && drumView === "steps" ? (
+        {/* Drum loops are edited in the step grid: a row per drum sound. */}
+        {target.track.isDrum ? (
           <StepGrid target={target} />
-        ) : !target.track.isDrum && chordView === "chords" ? (
+        ) : chordView === "chords" ? (
           <ChordView target={target} />
         ) : (
           <RollEditor target={target} />

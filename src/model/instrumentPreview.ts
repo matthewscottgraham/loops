@@ -57,6 +57,8 @@ export function instrumentPreviewModel(isDrum: boolean, program: number, { ppq, 
     tempoMap: [{ tick: 0, bpm: PREVIEW_BPM }],
     meterMap: [{ tick: 0, num: 4, den: 4 }],
     loopRegion: null,
+    // A preview is about the sound: no metronome over it, even when it's on.
+    noClicks: true,
     // A beat past the last note, so a crash or release can ring.
     endTick: last + ppq,
     masterVolume,

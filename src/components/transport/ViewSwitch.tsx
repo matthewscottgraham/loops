@@ -1,13 +1,13 @@
 // The phone's view switch in the top bar, shown once a loop is open: Sequence
 // (the arrangement; it closes the loop, as the editor fills the screen) or
 // Loop (the open loop's editor). While Loop is showing, EditorSwitch picks the
-// editor: Notes or Chords (Steps or Notes for drums). On the desktop the
+// editor of an instrument track: Notes or Chords (drums only have Steps). On the desktop the
 // editor sits under the sequence with its own close button, and EditorSwitch
 // is in its header (RollToolbar.tsx).
 
 import { useMemo } from "react";
 import { useProject } from "../../state/project";
-import { closeRoll, rollTarget, setChordView, setDrumView, showLoop, useRoll, type RollTarget } from "../../state/roll";
+import { closeRoll, rollTarget, setChordView, showLoop, useRoll, type RollTarget } from "../../state/roll";
 import { useCompact } from "../../compact";
 import { useView } from "../../state/view";
 
@@ -25,19 +25,14 @@ function Radios({ label, choices }: { label: string; choices: Choice[] }) {
   );
 }
 
-/** Notes or Chords for instrument tracks, Steps or Notes for drums. */
+/** Notes or Chords for instrument tracks; nothing for drums, which only have the step grid. */
 export function EditorSwitch({ target }: { target: RollTarget }) {
-  const drumView = useRoll((s) => s.drumView);
   const chordView = useRoll((s) => s.chordView);
-  const editors: Choice[] = target.track.isDrum
-    ? [
-        { id: "steps", label: "Steps", title: "A row per drum sound: tap steps on and off", on: drumView === "steps", pick: () => setDrumView("steps") },
-        { id: "notes", label: "Notes", title: "The full piano roll, with lengths and free timing", on: drumView === "roll", pick: () => setDrumView("roll") },
-      ]
-    : [
-        { id: "notes", label: "Notes", title: "Edit the loop note by note", on: chordView === "notes", pick: () => setChordView("notes") },
-        { id: "chords", label: "Chords", title: "Lay out the key's chords and set their rhythm", on: chordView === "chords", pick: () => setChordView("chords") },
-      ];
+  if (target.track.isDrum) return null;
+  const editors: Choice[] = [
+    { id: "notes", label: "Notes", title: "Edit the loop note by note", on: chordView === "notes", pick: () => setChordView("notes") },
+    { id: "chords", label: "Chords", title: "Lay out the key's chords and set their rhythm", on: chordView === "chords", pick: () => setChordView("chords") },
+  ];
   return <Radios label="Loop editor" choices={editors} />;
 }
 

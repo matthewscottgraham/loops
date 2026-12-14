@@ -69,6 +69,8 @@ export interface PlaybackModel {
   endTick: number;
   masterVolume: number;
   tracks: PlaybackTrack[];
+  /** Leave the metronome out even when it's on (instrument previews). Absent: false. */
+  noClicks?: boolean;
 }
 
 export type EngineStatus =

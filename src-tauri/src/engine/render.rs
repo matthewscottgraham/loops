@@ -250,6 +250,7 @@ mod tests {
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 100 }).collect(),
                 controls: vec![],
             }],
+            no_clicks: false,
         }
     }
 

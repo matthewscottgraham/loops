@@ -118,6 +118,9 @@ pub struct PlaybackModel {
     pub end_tick: u64,
     pub master_volume: f32,
     pub tracks: Vec<TrackIn>,
+    /// Leave the metronome out even when it's on (instrument previews). Missing: false.
+    #[serde(default)]
+    pub no_clicks: bool,
 }
 
 /// Mixer-only update (`set_mixer`), index-aligned with the last model's tracks.
@@ -190,6 +193,8 @@ pub struct CompiledSong {
     pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
     pub end_tick: u64,
+    /// Whether its beats sound the metronome (when that's on).
+    pub clicks: bool,
 }
 
 /// Mixer values resolved to what the synth needs. Built off the audio thread.
@@ -346,6 +351,7 @@ impl CompiledSong {
             tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
+            clicks: true,
         }
     }
 
@@ -395,6 +401,7 @@ impl CompiledSong {
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
             tracks,
+            clicks: !model.no_clicks,
         };
         let mix = song.resolve_mix(&MixerModel {
             master_volume: model.master_volume,

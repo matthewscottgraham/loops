@@ -299,7 +299,9 @@ impl Sequencer {
             if tick >= end {
                 return;
             }
-            sink.beat(Beat { accent, count_in: false });
+            if self.song.clicks {
+                sink.beat(Beat { accent, count_in: false });
+            }
             self.next_beat = self.song.beat_at_or_after(tick + 0.5);
         }
     }
@@ -404,7 +406,7 @@ mod tests {
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -568,6 +570,17 @@ mod tests {
         let accents: Vec<u64> = got.iter().filter(|b| b.1).map(|b| b.0).collect();
         assert_eq!(accents, vec![0, 2880, 5760, 8640]);
         assert!(got.iter().all(|b| !b.2));
+    }
+
+    #[test]
+    fn a_song_without_clicks_sends_no_beats() {
+        let mut m = model(vec![], Some(LoopRegion { start_tick: 0, end_tick: 1920 }), 0);
+        m.no_clicks = true;
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        load(&mut seq, &m, &mut log);
+        seq.play();
+        assert!(beats(&mut seq, &mut log, 4000).is_empty());
     }
 
     #[test]

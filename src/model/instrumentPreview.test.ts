@@ -20,6 +20,7 @@ describe("instrument preview", () => {
     expect(drum.tracks[0].channel).toBe(DRUM_CHANNEL);
     expect(drum.tracks[0].program).toBe(8);
     expect(drum.loopRegion).toBeNull();
+    expect(drum.noClicks).toBe(true);
     const keys = instrumentPreviewModel(false, 24, opts);
     expect(keys.tracks[0].channel).toBe(PREVIEW_CHANNEL);
     expect(keys.masterVolume).toBe(0.9);

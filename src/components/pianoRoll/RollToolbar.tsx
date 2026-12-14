@@ -27,14 +27,13 @@ export function RollToolbar({ target }: { target: RollTarget }) {
     const r = e.currentTarget.getBoundingClientRect();
     setCard({ kind, at: { x: r.left, y: r.bottom + 4 }, anchor: e.currentTarget });
   };
-  const drumView = useRoll((s) => s.drumView);
   const chordView = useRoll((s) => s.chordView);
   const showOthers = useRoll((s) => s.showOtherTracks);
   const grid = useRoll((s) => s.grid);
   const highlightKey = useRoll((s) => s.highlightKey);
   const key = track.isDrum ? null : keyAt(project, clip.startTick);
-  // Other tracks are drawn in the note roll (drums: the full roll); the key shades melodic notes.
-  const othersApply = track.isDrum ? drumView === "roll" : chordView === "notes";
+  // Both only apply to the notes of an instrument track (drums have the step grid).
+  const othersApply = !track.isDrum && chordView === "notes";
   const keyApplies = !track.isDrum && chordView === "notes";
   const phone = useCompact();
 
