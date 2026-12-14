@@ -9,9 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine::model::{MixerModel, PlaybackModel};
-use engine::metronome::MetronomeSettings;
-use engine::{render, Command, Engine, EngineStatus, PresetInfo};
+use loops_engine::model::{MixerModel, PlaybackModel};
+use loops_engine::metronome::MetronomeSettings;
+use loops_engine::soundfont::PresetInfo;
+use engine::{render, Command, Engine, EngineStatus};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
 #[cfg(desktop)]

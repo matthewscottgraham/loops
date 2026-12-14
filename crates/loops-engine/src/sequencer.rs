@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::model::{CompiledSong, EventKind, ResolvedMix, NUM_CHANNELS};
+use crate::model::{CompiledSong, EventKind, ResolvedMix, NUM_CHANNELS};
 
 /// The mixer's controllers, in the order of `ResolvedMix::channel_ccs`.
 const MIXER_CCS: [u8; 4] = [7, 10, 91, 93];
@@ -63,6 +63,12 @@ pub struct Sequencer {
     /// The next beat to report, and whether it starts a bar.
     next_beat: (f64, bool),
     count_in: CountIn,
+}
+
+impl Default for Sequencer {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Sequencer {
@@ -356,7 +362,7 @@ fn forget_mixer_cc(sent: &mut [[Option<u8>; 4]; NUM_CHANNELS], channel: u8, cont
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::model::*;
+    use crate::model::*;
 
     #[derive(Default)]
     struct Log(Vec<String>);

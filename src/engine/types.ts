@@ -1,4 +1,4 @@
-// Wire types shared with the Rust engine (src-tauri/src/engine/model.rs).
+// Wire types shared with the Rust engine (crates/loops-engine/src/model.rs).
 
 export interface TempoPoint {
   tick: number;

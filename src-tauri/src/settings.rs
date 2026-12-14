@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use crate::engine::metronome::MetronomeSettings;
+use loops_engine::metronome::MetronomeSettings;
 
 /// How many projects File → Open Recent lists.
 pub const MAX_RECENT: usize = 10;

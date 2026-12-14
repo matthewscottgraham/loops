@@ -1,0 +1,15 @@
+[package]
+name = "loops-engine"
+version = "1.1.0"
+description = "Loops audio engine: sequencer, SoundFont synth and master bus, driven by the host's audio callback"
+license = "MIT"
+edition = "2024"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+rustysynth = "1.3.8"
+crossbeam-channel = "0.5.17"
+
+[dev-dependencies]
+serde_json = "1"

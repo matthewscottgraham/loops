@@ -1949,7 +1949,7 @@ name = "looper"
 version = "1.1.0"
 dependencies = [
  "cpal",
- "crossbeam-channel",
+ "loops-engine",
  "objc2",
  "objc2-avf-audio",
  "rustysynth",
@@ -1960,6 +1960,16 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
  "tokio",
+]
+
+[[package]]
+name = "loops-engine"
+version = "1.1.0"
+dependencies = [
+ "crossbeam-channel",
+ "rustysynth",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

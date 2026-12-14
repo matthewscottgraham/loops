@@ -1,5 +1,5 @@
 # Checks every push and pull request: TypeScript, the UI tests, and the Rust
-# engine (clippy with no warnings, then its tests). macOS, as the engine
+# engine and app (clippy with no warnings, then their tests). macOS, as the engine
 # builds against CoreAudio. Tests that need an audio device are #[ignore]d
 # and don't run here.
 name: CI
@@ -61,15 +61,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: src-tauri
+          workspaces: . -> target
 
+      # The workspace: the app (src-tauri) and the engine crate (crates/loops-engine).
       - name: Clippy
-        working-directory: src-tauri
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      - name: Engine tests
-        working-directory: src-tauri
-        run: cargo test --locked
+      - name: Rust tests
+        run: cargo test --workspace --locked
 
       # The app bundles every dependency's licence; a dependency change must
       # come with `npm run licenses` and the regenerated file.

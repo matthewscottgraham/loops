@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
-use super::master::MasterBus;
-use super::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix};
-use super::sequencer::Sequencer;
-use super::{SynthSink, SUB_BLOCK};
+use crate::master::MasterBus;
+use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix};
+use crate::sequencer::Sequencer;
+use crate::player::{SongSink, SUB_BLOCK};
 
 /// Files are written at CD rate, whatever the output device runs at.
 pub const RENDER_RATE: u32 = 44_100;
@@ -83,7 +83,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
         .map_err(|e| RenderError::Refused(format!("This SoundFont can't be used: {e:?}")))?;
     let mut seq = Sequencer::new();
     {
-        let mut sink = SynthSink(&mut synth);
+        let mut sink = SongSink { synth: &mut synth };
         seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
         seq.seek(0.0, &mut sink);
     }
@@ -93,7 +93,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     let mut out: Vec<f32> = Vec::with_capacity(main.saturating_add(tail_max).saturating_mul(2));
     let (mut left, mut right) = ([0f32; SUB_BLOCK], [0f32; SUB_BLOCK]);
     let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, out: &mut Vec<f32>, frames: usize| -> f32 {
-        seq.advance(frames, rate, &mut SynthSink(synth));
+        seq.advance(frames, rate, &mut SongSink { synth });
         let (l, r) = (&mut left[..frames], &mut right[..frames]);
         synth.render(l, r);
         let peak = bus.process(l, r, gain);
@@ -122,7 +122,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
 
     match pass {
         Pass::Song => {
-            seq.stop(&mut SynthSink(&mut synth));
+            seq.stop(&mut SongSink { synth: &mut synth });
             let silent_run = (SILENT_RUN_SECONDS * rate) as usize;
             let (mut tail, mut silent) = (0, 0);
             while tail < tail_max && silent < silent_run {
@@ -217,7 +217,7 @@ pub fn wav(samples: &[f32], rate: u32) -> Result<Vec<u8>, RenderError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::model::*;
+    use crate::model::*;
     use std::fs::File;
     use std::io::BufReader;
     use std::sync::OnceLock;
@@ -225,7 +225,7 @@ mod tests {
     fn soundfont() -> &'static Arc<SoundFont> {
         static SF: OnceLock<Arc<SoundFont>> = OnceLock::new();
         SF.get_or_init(|| {
-            let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/GeneralUser-GS.sf2");
+            let path = crate::bundled_soundfont_path();
             Arc::new(SoundFont::new(&mut BufReader::new(File::open(path).unwrap())).unwrap())
         })
     }
@@ -280,7 +280,7 @@ mod tests {
         assert!(frames > 2 * rate, "at least the song: {frames}");
         assert!(frames <= 2 * rate + (TAIL_MAX_SECONDS as usize) * rate + SUB_BLOCK, "tail capped: {frames}");
         assert!(peak(&out[..rate * 2]) > 0.01, "audible");
-        assert!(peak(&out) <= crate::engine::master::CEILING + 1e-6, "under the ceiling");
+        assert!(peak(&out) <= crate::master::CEILING + 1e-6, "under the ceiling");
         assert!(peak(&out[..SUB_BLOCK]) > 0.0, "starts on the first note, not after the bus delay");
     }
 
@@ -288,7 +288,7 @@ mod tests {
     fn loop_is_exactly_one_pass() {
         let out = run(&model(), Pass::Loop, false).unwrap();
         assert_eq!(out.len(), 2 * RENDER_RATE as usize * 2);
-        assert!(peak(&out) <= crate::engine::master::CEILING + 1e-6, "under the ceiling");
+        assert!(peak(&out) <= crate::master::CEILING + 1e-6, "under the ceiling");
     }
 
     #[test]
@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn plays_at_the_app_level_under_the_ceiling() {
-        use crate::engine::master::CEILING;
+        use crate::master::CEILING;
         // Quiet: not turned up to the ceiling any more, just the make-up gain.
         let mut quiet = model();
         quiet.master_volume = 0.1;

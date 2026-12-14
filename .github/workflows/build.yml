@@ -43,7 +43,7 @@ jobs:
             runner: macos-latest
             rust-targets: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
-            bundle-dir: src-tauri/target/aarch64-apple-darwin/release/bundle
+            bundle-dir: target/aarch64-apple-darwin/release/bundle
             files: dmg/*.dmg
             update-files: macos/*.app.tar.gz macos/*.app.tar.gz.sig
           # The config lists the macOS bundles; Windows gets its own.
@@ -51,7 +51,7 @@ jobs:
             runner: windows-latest
             rust-targets: x86_64-pc-windows-msvc
             args: --bundles nsis,msi
-            bundle-dir: src-tauri/target/release/bundle
+            bundle-dir: target/release/bundle
             files: nsis/*.exe msi/*.msi
             update-files: nsis/*-setup.exe.sig
     name: ${{ matrix.name }}
@@ -87,7 +87,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: src-tauri
+          workspaces: . -> target
           key: release
 
       # Never ship a build whose bundled licences miss a dependency.
