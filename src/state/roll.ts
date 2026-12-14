@@ -20,7 +20,8 @@ import {
 import type { ArpPattern, ChordNote } from "../model/chords";
 import { transposeInScale } from "../model/groove";
 import { keyAt } from "../model/keys";
-import { patternInKey, rehomePattern } from "../model/loopKeys";
+import { keyFromLoop, patternInKey, rehomePattern } from "../model/loopKeys";
+import { keyName, type Key } from "../model/scales";
 import { addChordPart, chordPartNotes, chordPartToNotes, copyChordParts, deleteChordParts, duplicateChordParts, loopKeyAt, pasteChordParts, updateChordPart, type ChordClipboard } from "../model/chordParts";
 import { newId, type ChordPart, type Clip, type Pattern, type Project, type Track } from "../model/types";
 import { useProject } from "./project";
@@ -261,6 +262,16 @@ export function editLoop(label: string, fn: (d: Project, patternId: string) => v
     opts,
   );
   return true;
+}
+
+/**
+ * Find Key's choice: make `key` the song's key where the open clip plays,
+ * labelling the loop's notes as in it (they sound the same). One undo step.
+ */
+export function applyFoundKey(key: Key): boolean {
+  const t = rollTarget();
+  if (!t || t.track.isDrum) return false;
+  return editLoop(`Set key to ${keyName(key)}`, (d, pid) => keyFromLoop(d, pid, t.clip.startTick, key));
 }
 
 /** Where the audition, or the song playhead inside this clip, is in pattern ticks. */

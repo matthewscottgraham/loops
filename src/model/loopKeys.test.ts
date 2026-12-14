@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { parseProject, serializeProject } from "../files/projectFile";
 import { clipNotes, compileProject } from "./compile";
 import { createDemoProject } from "./demoProject";
-import { adoptLoopKeys, moveToKey, notesInKey, patternInKey, rehomePattern, setSongKey } from "./loopKeys";
+import { adoptLoopKeys, keyFromLoop, moveToKey, notesInKey, patternInKey, rehomePattern, setSongKey } from "./loopKeys";
+import { keyAt } from "./keys";
 import { PPQ, type Pattern, type Project } from "./types";
 
 const BAR = PPQ * 4;
@@ -162,3 +163,29 @@ describe("the project file", () => {
     }
   });
 });
+
+describe("using a found key", () => {
+  it("makes it the song's key where the loop plays, and the loop sounds the same", () => {
+    const p = createDemoProject();
+    const { clip, pattern } = bass(p);
+    const before = clipNotes(clip, pattern, p).map((n) => n.pitch);
+    const done = produce(p, (d) => keyFromLoop(d, pattern.id, clip.startTick, D_MAJOR));
+    expect(keyAt(done, clip.startTick)).toEqual(D_MAJOR);
+    expect(done.patterns[pattern.id].key).toEqual(D_MAJOR);
+    expect(clipNotes(clip, done.patterns[pattern.id], done).map((n) => n.pitch)).toEqual(before);
+  });
+
+  it("labels a loop with no key, and gives a song with no key one", () => {
+    const p = produce(createDemoProject(), (d) => {
+      d.key = null;
+      d.keyChanges = [];
+      for (const pat of Object.values(d.patterns)) delete pat.key;
+    });
+    const { clip, pattern } = bass(p);
+    const before = clipNotes(clip, pattern, p).map((n) => n.pitch);
+    const done = produce(p, (d) => keyFromLoop(d, pattern.id, clip.startTick, C_MINOR));
+    expect(keyAt(done, clip.startTick)).toEqual(C_MINOR);
+    expect(clipNotes(clip, done.patterns[pattern.id], done).map((n) => n.pitch)).toEqual(before);
+  });
+});
+

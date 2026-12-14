@@ -621,6 +621,10 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .roll-card-row input { width: 56px; height: 28px; text-align: center; font-variant-numeric: tabular-nums; }
 .roll-card-row button.small { width: 28px; height: 28px; padding: 0; }
 .roll-card-note { margin: 0; max-width: 220px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.key-guesses { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.key-guesses li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
+.key-guesses li.best .key-guess-name { font-weight: 700; font-size: 14px; }
+.key-guess-current { color: var(--muted); font-size: 11px; }
 .linked-note { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
 .roll-body { position: relative; flex: 1; display: grid; min-height: 0; overflow: hidden; }
 .roll-keys { min-height: 0; }
@@ -895,6 +899,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .roll-card-row button.small { width: 36px; height: 36px; }
   .roll-card-row input { height: 36px; font-size: 16px; } /* iOS doesn't zoom in on focus */
   .roll-card-field select { height: 36px; }
+  .key-guesses li { min-height: 40px; }
+  .key-guesses button.small { min-height: 36px; padding: 0 14px; }
   .roll-toolbar select, .row-header.zoom select { height: 30px; }
   .shelf-button { width: 34px; height: 34px; }
   .tool-shelf { width: 42px; }

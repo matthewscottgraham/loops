@@ -4,6 +4,7 @@
 // (add, rename, duplicate, delete) aren't undo steps: they mark the project
 // edited, and deleting asks first.
 
+import { DEFAULT_KEY } from "../model/scales";
 import { produce, produceWithPatches } from "immer";
 import { create } from "zustand";
 import { addTrack } from "../model/actions";
@@ -97,7 +98,7 @@ export async function addSong(): Promise<string | null> {
     d.ppq = like.ppq;
     d.tempoMap = [{ tick: 0, bpm: like.tempoMap[0]?.bpm ?? 120 }];
     d.meterMap = [{ ...like.meterMap[0], bar: 0 }];
-    d.key = like.key ? { ...like.key } : null;
+    d.key = { ...(like.key ?? DEFAULT_KEY) };
     addTrack(d, { isDrum: false });
   });
   return insertAfterActive(entries, { id: newId("song"), name: nextSongName(entries), project, past: [], future: [] });

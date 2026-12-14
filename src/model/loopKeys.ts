@@ -10,7 +10,7 @@
 // changes.
 
 import { heptatonicKey } from "./chords";
-import { keyAt, setKeyAt } from "./keys";
+import { keyAt, keyStartAt, setKeyAt } from "./keys";
 import { SCALES, type Key } from "./scales";
 import type { Note, Pattern, Project } from "./types";
 
@@ -88,3 +88,19 @@ export function setSongKey(p: Project, tick: number, key: Key | null) {
   setKeyAt(p, tick, key);
   adoptLoopKeys(p);
 }
+
+/**
+ * Find Key's answer, used: the loop's notes, as they sound where it plays at
+ * `tick`, are in `key`. Label them so, and make `key` the song's key from
+ * where the key at `tick` starts. The loop sounds the same there; other loops
+ * in that stretch follow the new key, as with any key change.
+ */
+export function keyFromLoop(p: Project, patternId: string, tick: number, key: Key) {
+  const pat = p.patterns[patternId];
+  if (!pat) return;
+  const here = keyAt(p, tick);
+  if (here) rehomePattern(p, patternId, here);
+  pat.key = { root: key.root, scale: key.scale };
+  setSongKey(p, keyStartAt(p, tick), key);
+}
+

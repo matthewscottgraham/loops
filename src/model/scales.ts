@@ -22,6 +22,9 @@ export interface Key {
   scale: string;
 }
 
+/** A new song's key, so the scale rows, snap and chords work from the first note. */
+export const DEFAULT_KEY: Key = { root: 0, scale: "major" };
+
 /** MIDI 60 is C4. */
 export const pitchName = (pitch: number) => `${NOTE_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
 

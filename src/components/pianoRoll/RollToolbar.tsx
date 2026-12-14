@@ -3,15 +3,17 @@
 // On the desktop it also picks the editor (Notes, Chords, Steps) and closes
 // it; on a phone those are in the top bar's view switch. Play loops this loop.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { gridLabel } from "../../model/notes";
 import { formatTranspose } from "../../model/clips";
 import { clipEdits } from "../../state/clipEdits";
 import { useCompact } from "../../compact";
-import { keyAt } from "../../model/keys";
-import { keyName } from "../../model/scales";
-import { noteEdits, showSequence, toggleHighlightKey, toggleOtherTracks, useRoll, type RollTarget } from "../../state/roll";
+import { keyAt, keyStartAt } from "../../model/keys";
+import { findKey } from "../../model/keyFinder";
+import { keyName, type Key } from "../../model/scales";
+import type { Note, Project } from "../../model/types";
+import { noteEdits, showSequence, toggleHighlightKey, toggleOtherTracks, applyFoundKey, useRoll, type RollTarget } from "../../state/roll";
 import { CaretIcon, CloseIcon, LinkIcon } from "../Icons";
 import { Popover } from "../Popover";
 import { InlineEdit } from "../InlineEdit";
@@ -22,8 +24,8 @@ import { SourceBadge } from "../SourceBadge";
 export function RollToolbar({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
   const [renaming, setRenaming] = useState(false);
-  const [card, setCard] = useState<{ kind: "view" | "length"; at: { x: number; y: number }; anchor: HTMLElement } | null>(null);
-  const toggleCard = (kind: "view" | "length", e: React.MouseEvent<HTMLElement>) => {
+  const [card, setCard] = useState<{ kind: CardKind; at: { x: number; y: number }; anchor: HTMLElement } | null>(null);
+  const toggleCard = (kind: CardKind, e: React.MouseEvent<HTMLElement>) => {
     if (card?.kind === kind) return setCard(null);
     const r = e.currentTarget.getBoundingClientRect();
     setCard({ kind, at: { x: r.left, y: r.bottom + 4 }, anchor: e.currentTarget });
@@ -100,6 +102,18 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         </button>
       )}
 
+      {keyApplies && (
+        <button
+          className={`roll-menu-button ${card?.kind === "key" ? "open" : ""}`}
+          aria-haspopup="dialog"
+          aria-expanded={card?.kind === "key"}
+          title="Suggest the key these notes are in"
+          onClick={(e) => toggleCard("key", e)}
+        >
+          {phone ? "Key" : "Find Key"} <CaretIcon />
+        </button>
+      )}
+
       <button
         className={`roll-menu-button roll-length ${card?.kind === "length" ? "open" : ""}`}
         aria-haspopup="dialog"
@@ -152,11 +166,68 @@ export function RollToolbar({ target }: { target: RollTarget }) {
               )}
               {keyApplies && !key && <p className="roll-card-note">The song has no key here yet: set one in the Key lane.</p>}
             </div>
+          ) : card.kind === "key" ? (
+            <FindKeyCard
+              notes={pattern.notes}
+              barTicks={barT}
+              songKey={key}
+              fromBar={keyBar(project, clip.startTick)}
+              onUse={(k) => {
+                applyFoundKey(k);
+                setCard(null);
+              }}
+            />
           ) : (
             <LengthCard bars={bars} label={barsLabel} onSet={setBars} />
           )}
         </Popover>
       )}
+    </div>
+  );
+}
+
+type CardKind = "view" | "length" | "key";
+
+/** The bar (1-based) where the key in effect at `tick` starts: where Use sets the new one. */
+const keyBar = (p: Project, tick: number) => tickToPosition(p.ppq, p.meterMap, keyStartAt(p, tick)).bar + 1;
+
+const sameKey = (a: Key | null, b: Key) => !!a && a.root === b.root && a.scale === b.scale;
+
+/** Find Key: the likeliest keys for the loop's notes, each of which can become the song's key here. */
+function FindKeyCard({ notes, barTicks, songKey, fromBar, onUse }: { notes: Note[]; barTicks: number; songKey: Key | null; fromBar: number; onUse: (key: Key) => void }) {
+  const result = useMemo(() => findKey(notes, barTicks), [notes, barTicks]);
+  if (!result) {
+    return (
+      <div className="roll-card key-card" role="dialog" aria-label="Find key">
+        <div className="roll-card-title">Find key</div>
+        <p className="roll-card-note">Add a few more notes (at least three different ones), then look again.</p>
+      </div>
+    );
+  }
+  const [best, ...others] = result.guesses;
+  return (
+    <div className="roll-card key-card" role="dialog" aria-label="Find key">
+      <div className="roll-card-title">{result.clear ? "These notes sound like" : "A close call: most likely"}</div>
+      <ul className="key-guesses">
+        {[best, ...others].map((g, i) => {
+          const current = sameKey(songKey, g.key);
+          return (
+            <li key={`${g.key.root}-${g.key.scale}`} className={i === 0 ? "best" : undefined}>
+              <span className="key-guess-name">{keyName(g.key)}</span>
+              {current ? (
+                <span className="key-guess-current">Song's key here</span>
+              ) : (
+                <button className={i === 0 ? "small primary" : "small"} onClick={() => onUse(g.key)} title={`Make ${keyName(g.key)} the song's key from bar ${fromBar}`}>
+                  Use
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="roll-card-note">
+        Use makes it the song's key from bar {fromBar}. This loop keeps its notes; other loops there follow the new key.
+      </p>
     </div>
   );
 }

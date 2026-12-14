@@ -74,4 +74,15 @@ describe("the project's songs", () => {
     await songs.deleteSong(a);
     expect(names()).toEqual(["A"]);
   });
+
+  it("start new songs in this song's key, or C major when it has none", async () => {
+    const { emptyProject, newProject } = await import("../files/projectFile");
+    expect(newProject().key).toEqual({ root: 0, scale: "major" });
+    songs.loadDocument(singleSongDocument(createDemoProject(), "A"));
+    await songs.addSong();
+    expect(useProject.getState().project.key).toEqual({ root: 9, scale: "minor" });
+    songs.loadDocument(singleSongDocument(emptyProject("No key"), "B"));
+    await songs.addSong();
+    expect(useProject.getState().project.key).toEqual({ root: 0, scale: "major" });
+  });
 });

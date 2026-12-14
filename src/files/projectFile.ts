@@ -1,6 +1,7 @@
 // The .loops project file (.17t before the app was renamed): the Project as JSON in a small envelope, checked
 // on load so a damaged or foreign file gives a clear message.
 
+import { DEFAULT_KEY } from "../model/scales";
 import { CHORD_TYPES, toDegreeChord } from "../model/chords";
 import { keyAt } from "../model/keys";
 import { SCALES } from "../model/scales";
@@ -304,6 +305,7 @@ function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
 /** What File → New makes, and the app opens with: one instrument track, ready for a loop. */
 export function newProject(name = "Untitled"): Project {
   const p = emptyProject(name);
+  p.key = { ...DEFAULT_KEY };
   addTrack(p, { isDrum: false });
   return p;
 }
