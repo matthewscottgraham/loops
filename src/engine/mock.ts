@@ -61,7 +61,7 @@ function step() {
 function emit() {
   const active = playing || audition !== null;
   listeners.forEach((l) =>
-    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0 }),
+    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: pending ? [pending.at, pending.to] : null }),
   );
 }
 
@@ -122,7 +122,7 @@ export const mockEngine = {
     tick = t;
     pending = null;
   },
-  setParameter: async (_index: number, _value: number) => {},
+  setParameter: async (_index: number, _value: number, _seconds?: number) => {},
   jump: async (t: number, when: JumpWhen) => {
     if (!playing || when === "now") {
       tick = t;

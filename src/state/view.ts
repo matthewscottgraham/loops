@@ -15,6 +15,8 @@ interface ViewState {
   acknowledgementsOpen: boolean;
   /** The Loops panel beside the timeline. */
   loopsPanel: boolean;
+  /** The Play mode panel beside the timeline (one side panel at a time). */
+  playPanel: boolean;
   /** Which editor keyboard commands (delete, copy, select all…) act on. */
   focus: "timeline" | "roll" | "automation";
   /** The top bar's view switch: the arrangement alone, or with the open loop's editor. */
@@ -29,6 +31,7 @@ export const useView = create<ViewState>()(() => ({
   shortcutsOpen: false,
   acknowledgementsOpen: false,
   loopsPanel: false,
+  playPanel: false,
   focus: "timeline",
   // A finger scrolls by default; a mouse has the wheel for that.
   page: "sequence",
@@ -48,7 +51,8 @@ export function zoomBy(factor: number) {
   }));
 }
 
-export const toggleLoopsPanel = () => useView.setState((s) => ({ loopsPanel: !s.loopsPanel }));
+export const toggleLoopsPanel = () => useView.setState((s) => ({ loopsPanel: !s.loopsPanel, playPanel: false }));
+export const togglePlayPanel = () => useView.setState((s) => ({ playPanel: !s.playPanel, loopsPanel: false }));
 
 export const selectTrack = (id: string | null) => useView.setState({ selectedTrackId: id });
 export const setSnap = (snap: SnapMode) => useView.setState({ snap });

@@ -31,6 +31,8 @@ interface TransportState {
   auditionClipId: string | null;
   /** Count-in beats still to play before the song starts (0 when not counting in). */
   countIn: number;
+  /** A requested jump waiting to happen: [at tick, to tick], or null. */
+  pendingJump: [number, number] | null;
 }
 
 export const useTransport = create<TransportState>()(() => ({
@@ -42,6 +44,7 @@ export const useTransport = create<TransportState>()(() => ({
   presets: [],
   auditionClipId: null,
   countIn: 0,
+  pendingJump: null,
 }));
 
 const set = useTransport.setState;
@@ -80,7 +83,7 @@ export async function stop() {
   const wasPlaying = get().playing;
   const cursorTick = wasPlaying ? get().cursorTick : 0;
   holdForCountIn = false;
-  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0 });
+  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0, pendingJump: null });
   await engine.stop();
   await engine.seek(cursorTick);
 }
@@ -259,6 +262,9 @@ export function initTransport() {
     lastEngineTick = e.tick;
     lastEngineAt = performance.now();
     if (e.countIn !== get().countIn) set({ countIn: e.countIn });
+    const pj = e.pendingJump ?? null;
+    const was = get().pendingJump;
+    if ((pj === null) !== (was === null) || (pj && was && (pj[0] !== was[0] || pj[1] !== was[1]))) set({ pendingJump: pj });
     // The first report after the count-in lets the playhead go. (A report from
     // just before Play reaches the engine also has no count-in: skip those.)
     if (holdForCountIn && e.playing && e.countIn === 0 && performance.now() - lastLocalCommandAt > STALE_MS) holdForCountIn = false;

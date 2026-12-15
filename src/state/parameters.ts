@@ -41,12 +41,12 @@ export function removeParameter(id: string) {
   useParameterValues.setState(rest, true);
 }
 
-/** Move a parameter's slider: the engine glides there. */
-export function setParameterValue(id: string, value: number) {
+/** Move a parameter's slider: the engine glides there (over `seconds`, or the short default). */
+export function setParameterValue(id: string, value: number, seconds?: number) {
   const v = Math.min(1, Math.max(0, value));
   useParameterValues.setState({ [id]: v });
   const index = parameters().findIndex((x) => x.id === id);
-  if (index >= 0) void engine.setParameter(index, v);
+  if (index >= 0) void engine.setParameter(index, v, seconds);
 }
 
 /** Put every slider back where its parameter starts. */

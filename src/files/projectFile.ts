@@ -12,6 +12,7 @@ import { cleanDrumRows } from "../model/drumKit";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
 import { newId, type LoopsDocument, type Song } from "../model/types";
 import { liveMappings, readMappings, readParameters } from "../model/parameters";
+import { liveSignals, readSignals } from "../model/signals";
 import { addTrack } from "../model/actions";
 
 /**
@@ -39,7 +40,12 @@ export function serializeDocument(doc: LoopsDocument): string {
     const { paramMappings: _all, ...rest } = s.project;
     return { ...rest, ...(paramMappings.length ? { paramMappings } : {}), id: s.id, name: s.name };
   });
-  return JSON.stringify({ app: APP, format: FILE_FORMAT, project: { songs, activeSong: doc.activeSongId, ...(parameters.length ? { parameters } : {}) } }, null, 1);
+  const signals = liveSignals(doc);
+  return JSON.stringify(
+    { app: APP, format: FILE_FORMAT, project: { songs, activeSong: doc.activeSongId, ...(parameters.length ? { parameters } : {}), ...(signals.length ? { signals } : {}) } },
+    null,
+    1,
+  );
 }
 
 /** A single song as a one-song file. */
@@ -97,7 +103,8 @@ export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDoc
     if (kept.length) s.project.paramMappings = kept;
     else delete s.project.paramMappings;
   }
-  return dropDeadSources({ songs, activeSongId: active, ...(parameters.length ? { parameters } : {}) });
+  const signals = liveSignals({ songs, parameters, signals: readSignals(raw.signals) });
+  return dropDeadSources({ songs, activeSongId: active, ...(parameters.length ? { parameters } : {}), ...(signals.length ? { signals } : {}) });
 }
 
 /** A loop's link to the loop it was copied from, in another song. */

@@ -12,6 +12,7 @@ import { InstrumentCard } from "./InstrumentCard";
 import { headerWidth, useCompact } from "../compact";
 import { TrackLanes } from "./Clips";
 import { LoopsPanel } from "./LoopsPanel";
+import { PlayPanel } from "./PlayPanel";
 import { ZoomControls } from "./ZoomControls";
 import { ArrangeShelf } from "./timeline/ArrangeShelf";
 import { Grid } from "./timeline/Grid";
@@ -56,6 +57,7 @@ export function Timeline() {
   };
 
   const loopsPanel = useView((s) => s.loopsPanel);
+  const playPanel = useView((s) => s.playPanel);
   const follows = useProject((s) => s.project.view?.automationFollows !== false);
   const [addingTrack, setAddingTrack] = useState(false);
 
@@ -127,6 +129,7 @@ export function Timeline() {
     </div>
     {addingTrack && <InstrumentCard onClose={() => setAddingTrack(false)} />}
     {loopsPanel && <LoopsPanel />}
+    {playPanel && <PlayPanel />}
     {/* The shelf docks on the right, as in the loop editor (PianoRoll.tsx). */}
     <ArrangeShelf />
     </div>

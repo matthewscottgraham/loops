@@ -217,7 +217,26 @@ export interface LoopsDocument {
   activeSongId: Id;
   /** Named 0–1 values a game sets, shared by every song. Absent: none. */
   parameters?: Parameter[];
+  /** Named triggers a game fires, each running its actions. Absent: none. */
+  signals?: Signal[];
 }
+
+/** A named trigger (Combat starts, Player died…) a game fires; it runs its actions in order. */
+export interface Signal {
+  id: Id;
+  name: string;
+  actions: SignalAction[];
+}
+
+/** When a jump happens: straight away, at the next beat or bar, or when the section playing ends. */
+export type JumpTiming = "now" | "beat" | "bar" | "sectionEnd";
+
+export type SignalAction =
+  /** Jump to a section of a song (only while that song is playing). */
+  | { kind: "goToSection"; songId: Id; sectionId: Id; when: JumpTiming }
+  /** Glide a parameter to a value over some seconds (absent: the short default). */
+  | { kind: "setParameter"; parameterId: Id; value: number; seconds?: number }
+  | { kind: "stop" };
 
 /** A named control (Intensity, Danger…) a game sets from 0 to 1. */
 export interface Parameter {

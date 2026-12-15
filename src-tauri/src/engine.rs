@@ -81,9 +81,9 @@ impl Engine {
         self.controller.send(cmd);
     }
 
-    /// Glide a parameter to a value (0–1); bad indices and values are ignored.
-    pub fn set_parameter(&self, index: usize, value: f32) {
-        self.controller.set_parameter(index, value);
+    /// Glide a parameter to a value (0–1), over `seconds` if given; bad indices and values are ignored.
+    pub fn set_parameter(&self, index: usize, value: f32, seconds: Option<f32>) {
+        self.controller.set_parameter(index, value, seconds);
     }
 
     /// Compile and swap in a whole new song (notes, tempo, loop, mix).

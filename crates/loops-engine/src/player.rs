@@ -26,6 +26,8 @@ pub const SUB_BLOCK: usize = 64;
 /// How long a parameter takes to glide all the way from 0 to 1, so a jump
 /// in value never clicks or zippers.
 pub const PARAMETER_GLIDE_SECONDS: f64 = 0.25;
+/// The longest glide a host can ask for.
+pub const MAX_GLIDE_SECONDS: f32 = 60.0;
 
 /// Old songs/mixes/synths waiting to be freed off the audio thread.
 const GARBAGE_CAPACITY: usize = 256;
@@ -50,8 +52,9 @@ pub enum Command {
     SetSynth(Box<Synthesizer>),
     /// Metronome on/off, click volume and count-in, applied at once.
     SetMetronome(MetronomeSettings),
-    /// Glide a parameter (by index) to a value, 0–1.
-    SetParameter(usize, f32),
+    /// Glide a parameter (by index) to a value, 0–1, over some seconds
+    /// (none: the short default glide).
+    SetParameter(usize, f32, Option<f32>),
 }
 
 /// Old values handed back by the audio thread so they're freed elsewhere.
@@ -72,6 +75,9 @@ pub struct Shared {
     peak_bits: AtomicU32,
     /// Count-in beats still to play (0 when not counting in).
     count_in: AtomicU32,
+    /// A requested jump waiting to happen: at this tick, to that one (NaN: none).
+    pending_at_bits: AtomicU64,
+    pending_to_bits: AtomicU64,
 }
 
 impl Shared {
@@ -83,7 +89,16 @@ impl Shared {
             audition_tick_bits: AtomicU64::new(0f64.to_bits()),
             peak_bits: AtomicU32::new(0),
             count_in: AtomicU32::new(0),
+            pending_at_bits: AtomicU64::new(f64::NAN.to_bits()),
+            pending_to_bits: AtomicU64::new(f64::NAN.to_bits()),
         }
+    }
+
+    /// The requested jump waiting to happen, if any: (at tick, to tick).
+    pub fn pending_jump(&self) -> Option<(f64, f64)> {
+        let at = f64::from_bits(self.pending_at_bits.load(Ordering::Relaxed));
+        let to = f64::from_bits(self.pending_to_bits.load(Ordering::Relaxed));
+        (!at.is_nan() && !to.is_nan()).then_some((at, to))
     }
 
     pub fn tick(&self) -> f64 {
@@ -178,10 +193,12 @@ impl Controller {
         self.send(Command::SetMetronome(metronome.sanitized()));
     }
 
-    /// Glide parameter `index` to `value` (0–1). Out-of-range indices are ignored.
-    pub fn set_parameter(&self, index: usize, value: f32) {
+    /// Glide parameter `index` to `value` (0–1), over `seconds` (none or 0:
+    /// the short default glide). Out-of-range indices are ignored.
+    pub fn set_parameter(&self, index: usize, value: f32, seconds: Option<f32>) {
         if index < MAX_PARAMETERS && value.is_finite() {
-            self.send(Command::SetParameter(index, value.clamp(0.0, 1.0)));
+            let seconds = seconds.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(MAX_GLIDE_SECONDS));
+            self.send(Command::SetParameter(index, value.clamp(0.0, 1.0), seconds));
         }
     }
 
@@ -279,6 +296,8 @@ pub struct Player {
     /// Each parameter's value now, and where it's gliding to.
     param_now: [f32; MAX_PARAMETERS],
     param_target: [f32; MAX_PARAMETERS],
+    /// How far each glides per second.
+    param_rate: [f32; MAX_PARAMETERS],
     /// How many parameters have had a value: a new one starts at its value
     /// rather than gliding from 0.
     params_known: usize,
@@ -307,6 +326,7 @@ impl Player {
             click_right: vec![0.0; SUB_BLOCK],
             param_now: [0.0; MAX_PARAMETERS],
             param_target: [0.0; MAX_PARAMETERS],
+            param_rate: [DEFAULT_RATE; MAX_PARAMETERS],
             params_known: 0,
         }
     }
@@ -319,6 +339,10 @@ impl Player {
                     // The song carries the values the host last set: glide to
                     // them, but start a parameter not seen before at its value.
                     for (i, &v) in song.parameter_values.iter().enumerate() {
+                        // A long glide a signal started carries on to its target.
+                        if self.param_target[i] != v {
+                            self.param_rate[i] = DEFAULT_RATE;
+                        }
                         self.param_target[i] = v;
                         if i >= self.params_known {
                             self.param_now[i] = v;
@@ -380,8 +404,9 @@ impl Player {
                 Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
                 Command::NoteOff { channel, key } => sink.note_off(channel, key),
                 Command::SetMetronome(m) => self.metronome = m,
-                Command::SetParameter(i, v) => {
+                Command::SetParameter(i, v, seconds) => {
                     self.param_target[i] = v;
+                    self.param_rate[i] = seconds.map_or(DEFAULT_RATE, |s| ((v - self.param_now[i]).abs() / s).max(f32::MIN_POSITIVE));
                     if i >= self.params_known {
                         self.param_now[i] = v;
                         self.params_known = i + 1;
@@ -403,10 +428,11 @@ impl Player {
     /// Move each parameter toward its target by `frames` worth of glide.
     /// Returns whether any moved.
     fn glide_parameters(&mut self, frames: usize) -> bool {
-        let step = (frames as f64 / self.sample_rate / PARAMETER_GLIDE_SECONDS) as f32;
+        let seconds = (frames as f64 / self.sample_rate) as f32;
         let mut moved = false;
-        for (now, &target) in self.param_now.iter_mut().zip(&self.param_target).take(self.params_known) {
+        for ((now, &target), &rate) in self.param_now.iter_mut().zip(&self.param_target).zip(&self.param_rate).take(self.params_known) {
             if *now != target {
+                let step = rate * seconds;
                 *now = if (target - *now).abs() <= step { target } else { *now + step.copysign(target - *now) };
                 moved = true;
             }
@@ -450,8 +476,14 @@ impl Player {
         self.shared.tick_bits.store(self.seq.tick().to_bits(), Ordering::Relaxed);
         self.shared.auditioning.store(self.audition.is_playing(), Ordering::Relaxed);
         self.shared.audition_tick_bits.store(self.audition.tick().to_bits(), Ordering::Relaxed);
+        let (at, to) = self.seq.pending_jump().unwrap_or((f64::NAN, f64::NAN));
+        self.shared.pending_at_bits.store(at.to_bits(), Ordering::Relaxed);
+        self.shared.pending_to_bits.store(to.to_bits(), Ordering::Relaxed);
     }
 }
+
+/// The default glide's speed: 0 to 1 in `PARAMETER_GLIDE_SECONDS`.
+const DEFAULT_RATE: f32 = (1.0 / PARAMETER_GLIDE_SECONDS) as f32;
 
 #[cfg(test)]
 mod tests {
@@ -531,19 +563,60 @@ mod tests {
         controller.set_playback_model(&m);
         player.render(SUB_BLOCK, |_, _, _| {});
         assert_eq!(player.param_now[0], 1.0, "a new parameter starts at its value");
-        controller.set_parameter(0, 0.0);
+        controller.set_parameter(0, 0.0, None);
         let half = (rate as f64 * PARAMETER_GLIDE_SECONDS / 2.0) as usize;
         player.render(half, |_, _, _| {});
         assert!((player.param_now[0] - 0.5).abs() < 0.01, "{}", player.param_now[0]);
         assert!((player.seq.master() - 0.8 * player.param_now[0]).abs() < 1e-6);
         player.render(half + SUB_BLOCK, |_, _, _| {});
         assert_eq!(player.param_now[0], 0.0);
-        controller.set_parameter(0, 1.0);
-        controller.set_parameter(MAX_PARAMETERS, 1.0);
+        controller.set_parameter(0, 1.0, None);
+        controller.set_parameter(MAX_PARAMETERS, 1.0, None);
         m.parameter_values = vec![1.0];
         controller.set_playback_model(&m);
         player.render(SUB_BLOCK, |_, _, _| {});
         assert!(player.param_now[0] > 0.0 && player.param_now[0] < 0.1, "glides on after a new song: {}", player.param_now[0]);
+    }
+
+    /// A glide with its own time takes that long, whatever the distance.
+    #[test]
+    fn a_parameter_glides_over_the_time_asked() {
+        let rate = 44_100;
+        let (controller, endpoint) = link();
+        let mut player = Player::new(endpoint, synth(rate), rate, MetronomeSettings::default());
+        let mut m = model();
+        m.parameter_values = vec![0.0];
+        controller.set_playback_model(&m);
+        player.render(SUB_BLOCK, |_, _, _| {});
+        controller.set_parameter(0, 0.5, Some(2.0));
+        player.render(rate as usize, |_, _, _| {});
+        assert!((player.param_now[0] - 0.25).abs() < 0.01, "halfway after a second: {}", player.param_now[0]);
+        player.render(rate as usize + SUB_BLOCK, |_, _, _| {});
+        assert_eq!(player.param_now[0], 0.5);
+        // A new song sent with the same value doesn't cut a glide short.
+        controller.set_parameter(0, 1.0, Some(2.0));
+        player.render(rate as usize / 2, |_, _, _| {});
+        m.parameter_values = vec![1.0];
+        controller.set_playback_model(&m);
+        player.render(rate as usize / 2, |_, _, _| {});
+        assert!((player.param_now[0] - 0.75).abs() < 0.01, "{}", player.param_now[0]);
+    }
+
+    /// A requested jump is published until it happens.
+    #[test]
+    fn a_waiting_jump_is_published() {
+        let rate = 44_100;
+        let (controller, endpoint) = link();
+        let mut player = Player::new(endpoint, synth(rate), rate, MetronomeSettings::default());
+        controller.set_playback_model(&model());
+        controller.send(Command::Play);
+        player.render(SUB_BLOCK, |_, _, _| {});
+        assert_eq!(controller.shared().pending_jump(), None);
+        controller.send(Command::Jump(0.0, JumpWhen::Bar));
+        player.render(SUB_BLOCK, |_, _, _| {});
+        assert_eq!(controller.shared().pending_jump(), Some((3840.0, 0.0)));
+        player.render(rate as usize * 2, |_, _, _| {});
+        assert_eq!(controller.shared().pending_jump(), None);
     }
 }
 

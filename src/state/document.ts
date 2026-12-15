@@ -46,8 +46,10 @@ const NEVER_SAVED: LoopsDocument = { songs: [], activeSongId: "" };
 
 /** Unsaved: a song edited, added, removed, renamed or moved, or a parameter changed, since the last save. Switching songs isn't an edit. */
 export function isDirty(): boolean {
-  const { songs: saved, parameters } = useDocument.getState().saved;
-  if ((parameters ?? []) !== useSongs.getState().parameters && (parameters?.length || useSongs.getState().parameters.length)) return true;
+  const { songs: saved, parameters, signals } = useDocument.getState().saved;
+  const live = useSongs.getState();
+  const changed = <T,>(a: T[] | undefined, b: T[]) => (a ?? []) !== b && ((a?.length ?? 0) > 0 || b.length > 0);
+  if (changed(parameters, live.parameters) || changed(signals, live.signals)) return true;
   const now = currentSongs();
   return now.length !== saved.length || now.some((s, i) => s.id !== saved[i].id || s.name !== saved[i].name || s.project !== saved[i].project);
 }

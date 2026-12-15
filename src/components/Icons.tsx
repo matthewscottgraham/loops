@@ -129,6 +129,11 @@ export const ListIcon = (p: P) => (
     <rect x="2.5" y="10" width="11" height="3" rx="0.8" />
   </Icon>
 );
+export const SignalIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M9 2 4 9h3.5L7 14l5-7H8.5z" strokeLinejoin="round" />
+  </Icon>
+);
 export const MenuIcon = (p: P) => (
   <Icon {...p}>
     <path d="M2.5 4h11M2.5 8h11M2.5 12h11" strokeWidth={1.5} strokeLinecap="round" />

@@ -32,6 +32,8 @@ struct TransportEvent {
     peak: f32,
     /// Count-in beats still to play (0 when not counting in).
     count_in: u32,
+    /// A requested jump waiting to happen: [at tick, to tick].
+    pending_jump: Option<[f64; 2]>,
 }
 
 #[tauri::command]
@@ -256,8 +258,8 @@ fn jump(engine: State<Engine>, tick: f64, when: JumpWhen) {
 
 /// Glide parameter `index` to `value` (0–1).
 #[tauri::command]
-fn set_parameter(engine: State<Engine>, index: usize, value: f32) {
-    engine.set_parameter(index, value);
+fn set_parameter(engine: State<Engine>, index: usize, value: f32, seconds: Option<f32>) {
+    engine.set_parameter(index, value, seconds);
 }
 
 /// Rebuild the menu bar (after the recent-projects list changes).
@@ -592,6 +594,7 @@ pub fn run() {
                                 audition_tick: shared.audition_tick(),
                                 peak: shared.take_peak(),
                                 count_in: shared.count_in(),
+                                pending_jump: shared.pending_jump().map(|(at, to)| [at, to]),
                             },
                         );
                     }

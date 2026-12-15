@@ -1,14 +1,18 @@
-import { toggleLoopsPanel, useView } from "../../state/view";
-import { ListIcon } from "../Icons";
+import { toggleLoopsPanel, togglePlayPanel, useView } from "../../state/view";
+import { ListIcon, SignalIcon } from "../Icons";
 import { ShelfButton } from "../ToolShelf";
 
-/** The arrangement's shelf, down its right edge like the piano roll's: the Loops panel. Dragging needs no tool (useLaneGestures.ts). */
+/** The arrangement's shelf, down its right edge like the piano roll's: the Loops and Play mode panels. Dragging needs no tool (useLaneGestures.ts). */
 export function ArrangeShelf() {
   const loopsPanel = useView((s) => s.loopsPanel);
+  const playPanel = useView((s) => s.playPanel);
   return (
     <div className="tool-shelf arrange-shelf" role="toolbar" aria-label="Arrangement tools" aria-orientation="vertical">
       <ShelfButton label="Loops" hint="Every loop in the song; drag one onto a track to place it" active={loopsPanel} onClick={toggleLoopsPanel}>
         <ListIcon size={15} />
+      </ShelfButton>
+      <ShelfButton label="Play mode" hint="Fire signals and move parameters, as a game would" active={playPanel} onClick={togglePlayPanel}>
+        <SignalIcon size={15} />
       </ShelfButton>
     </div>
   );

@@ -118,6 +118,8 @@ export interface TransportEvent {
   peak: number;
   /** Count-in beats still to play, counting the one sounding now (0 when not counting in). */
   countIn: number;
+  /** A requested jump waiting to happen: [at tick, to tick]. Absent or null: none. */
+  pendingJump?: [number, number] | null;
 }
 
 /** Remembered between launches; changed live. */
