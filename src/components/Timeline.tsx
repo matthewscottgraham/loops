@@ -67,6 +67,9 @@ export function Timeline() {
     <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
       <div className="timeline-content" style={{ width: headerW + width }}>
         <Grid bars={bars} k={k} ppq={ppq} />
+        <div className="header-gutter">
+          <div style={{ width: headerW }} />
+        </div>
 
         <div className="row ruler-row">
           <div className="row-header zoom">

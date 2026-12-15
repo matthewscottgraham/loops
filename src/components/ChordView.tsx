@@ -336,6 +336,9 @@ export function ChordView({ target }: { target: RollTarget }) {
             <div className="cv-insert" style={{ left: insertTick * k }} />
             {playTick !== null && <div className="cv-playhead" style={{ left: playTick * k }} />}
           </div>
+          <div className="header-gutter">
+            <div style={{ width: LABEL_W }} />
+          </div>
 
           <div className="cv-row cv-ruler">
             <div className="cv-label" />

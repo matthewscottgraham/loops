@@ -81,14 +81,9 @@ function NowPlaying() {
       <dd>{song}</dd>
       <dt>Section</dt>
       <dd>{section?.name ?? "—"}</dd>
-      {playing && pending && (
-        <>
-          <dt>Next</dt>
-          <dd>
-            {next} at bar {bar(pending[0])}
-          </dd>
-        </>
-      )}
+      {/* Always there, so the signals below don't move when a jump is waiting. */}
+      <dt>Next</dt>
+      <dd>{playing && pending ? `${next} at bar ${bar(pending[0])}` : "—"}</dd>
     </dl>
   );
 }

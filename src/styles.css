@@ -370,6 +370,10 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .bar-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
 .beat-line { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line-soft); }
 
+/* Below the last row: keeps the grid and playhead out of the header column when scrolled sideways. */
+.header-gutter { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.header-gutter > div { position: sticky; left: 0; height: 100%; background: var(--bg); }
+
 /* Ruler */
 .ruler-row { position: sticky; top: 0; z-index: 4; background: var(--panel); border-bottom-color: var(--line); }
 .ruler-row .row-header { z-index: 5; }

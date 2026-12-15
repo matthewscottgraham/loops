@@ -39,6 +39,16 @@ const { useMetronome } = await import("./metronome");
 const event = (tick: number, countIn: number): TransportEvent =>
   ({ tick, countIn, playing: true, peak: 0, auditioning: false, auditionTick: 0 }) as TransportEvent;
 
+describe("Stop", () => {
+  it("stops a loop playing on its own, leaving the cursor", async () => {
+    useTransport.setState({ playing: false, auditionClipId: "c1", cursorTick: 960 });
+    await stop();
+    expect(useTransport.getState()).toMatchObject({ auditionClipId: null, cursorTick: 960 });
+    await stop();
+    expect(useTransport.getState().cursorTick).toBe(0);
+  });
+});
+
 describe("the playhead during a count-in", () => {
   beforeEach(async () => {
     initTransport();

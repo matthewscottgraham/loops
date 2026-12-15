@@ -77,8 +77,12 @@ export async function play() {
   startAnimation();
 }
 
-/** Stop, returning to the cursor. Stopping while stopped returns to the start. */
+/**
+ * Stop, returning to the cursor. Stopping while stopped returns to the start.
+ * With a loop playing on its own, that's what stops; the cursor stays put.
+ */
 export async function stop() {
+  if (get().auditionClipId) return stopAudition();
   lastLocalCommandAt = performance.now();
   const wasPlaying = get().playing;
   const cursorTick = wasPlaying ? get().cursorTick : 0;
