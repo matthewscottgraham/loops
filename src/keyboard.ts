@@ -11,7 +11,7 @@ import { selectPoints, toggleAutomation } from "./state/automation";
 import { useProject } from "./state/project";
 import { chordViewActive, closeCard, gridTicksNow, loopShown, showLoop, showSequence, noteEdits, openRoll, selectedNotes, selectNotes, useRoll } from "./state/roll";
 import { seek, stop, useTransport } from "./state/transport";
-import { togglePlayback } from "./state/playback";
+import { toggleLoopPlayback, togglePlayback } from "./state/playback";
 import { selectClips, useView } from "./state/view";
 
 // ⌘-shortcuts match the typed letter (as macOS does), so they follow the keyboard layout.
@@ -109,7 +109,8 @@ function onKey(e: KeyboardEvent) {
   switch (e.code) {
     case "Space":
       e.preventDefault();
-      togglePlayback();
+      if (e.shiftKey) void toggleLoopPlayback();
+      else void togglePlayback();
       break;
     case "KeyL":
       useProject.getState().edit("Toggle loop", toggleLoop);

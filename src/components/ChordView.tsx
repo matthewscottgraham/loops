@@ -20,14 +20,14 @@ import { keyName, pitchName, type Key } from "../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import type { ChordPart } from "../model/types";
 import { useProject } from "../state/project";
-import { chordEdits, partFields, playheadInPattern, selectChords, setChord, setRollZoom, useRoll, type RollTarget } from "../state/roll";
+import { chordEdits, partFields, playheadInPattern, selectChords, setChord, fitRollZoom, useRoll, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
 import { coarsePointer } from "../compact";
 import { dropTargets } from "../dragOut";
-import { claimPress, DOUBLE_TAP_MS, holdTouchScroll, HOLD_MS, registerPinch } from "../touch";
+import { claimPress, DOUBLE_TAP_MS, holdTouchScroll, HOLD_MS } from "../touch";
 import { Menu, Popover } from "./Popover";
 import { ZoomControls } from "./ZoomControls";
-import { zoomRollX } from "../state/roll";
+import { useTimeZoom } from "./pianoRoll/useTimeZoom";
 
 const LABEL_W = 64;
 const DRAG_PX = 5;
@@ -93,20 +93,17 @@ export function ChordView({ target }: { target: RollTarget }) {
     return () => ro.disconnect();
   }, []);
   const fit = () => {
-    setRollZoom((width - LABEL_W - 24) / Math.max(L / ppq, 1));
+    fitRollZoom(width - LABEL_W, L, ppq);
     if (scrollRef.current) scrollRef.current.scrollLeft = 0;
   };
   const fitted = useRef<string | null>(null);
   useLayoutEffect(() => {
-    if (!width || fitted.current === clip.id) return;
-    fitted.current = clip.id;
-    setRollZoom((width - LABEL_W - 24) / Math.max(L / ppq, 1));
+    const key = `${clip.id}:${L}`;
+    if (!width || fitted.current === key) return;
+    fitted.current = key;
+    fitRollZoom(width - LABEL_W, L, ppq);
   }, [width, clip.id, L, ppq]);
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    return registerPinch(el, (factor) => zoomRollX(factor));
-  }, []);
+  const zoom = useTimeZoom(scrollRef, { labelW: LABEL_W, px: pxPerQuarter });
 
   // ── Geometry ──
   const tickAt = (clientX: number) => {
@@ -401,7 +398,7 @@ export function ChordView({ target }: { target: RollTarget }) {
         </div>
       </div>
 
-      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoomRollX(1 / 1.25)} onZoomIn={() => zoomRollX(1.25)} onFit={fit} />
+      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoom(1 / 1.25)} onZoomIn={() => zoom(1.25)} onFit={fit} />
       {tapMenu && (
         <Popover at={tapMenu.at} onClose={() => setTapMenu(null)}>
           <Menu

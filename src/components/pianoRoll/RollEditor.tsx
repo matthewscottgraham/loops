@@ -12,7 +12,7 @@ import { Menu, Popover } from "../Popover";
 import type { Key } from "../../model/scales";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
 import { CaretIcon } from "../Icons";
-import { editLoop, noteEdits, playheadInPattern, selectNotes, setRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
+import { editLoop, noteEdits, playheadInPattern, selectNotes, fitRollZoom, toggleVelocity, useRoll, zoomRollX, zoomRollY, type RollTarget } from "../../state/roll";
 import { useTransport } from "../../state/transport";
 import { useCompact } from "../../compact";
 import { dropTargets } from "../../dragOut";
@@ -132,18 +132,18 @@ export function RollEditor({ target }: { target: RollTarget }) {
     return () => ro.disconnect();
   }, []);
 
-  // Fit the loop and centre the notes when a clip opens.
-  const fittedFor = useRef<string | null>(null);
+  // Fit the loop when a clip opens or the loop's length changes, and centre the notes when a clip opens.
+  const fittedFor = useRef<{ clipId: string; length: number } | null>(null);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || size.w === 0 || fittedFor.current === clip.id) return;
-    fittedFor.current = clip.id;
-    const quarters = pattern.lengthTicks / project.ppq;
-    const px = Math.min(240, Math.max(24, ((size.w - 24) / Math.max(quarters, 1)) * 1));
-    useRoll.setState({ pxPerQuarter: px });
+    const last = fittedFor.current;
+    if (!el || size.w === 0 || (last?.clipId === clip.id && last.length === pattern.lengthTicks)) return;
+    fittedFor.current = { clipId: clip.id, length: pattern.lengthTicks };
+    fitRollZoom(size.w, pattern.lengthTicks, project.ppq);
+    el.scrollLeft = 0;
+    if (last?.clipId === clip.id) return;
     const pitches = pattern.notes.map((n) => n.pitch);
     const centre = pitches.length ? (Math.min(...pitches) + Math.max(...pitches)) / 2 : isDrum ? 42 : 60;
-    el.scrollLeft = 0;
     el.scrollTop = Math.max(0, (127 - centre) * roll.rowHeight - size.h / 2);
   }, [clip.id, size.w, size.h, pattern, project.ppq, isDrum, roll.rowHeight]);
 
@@ -309,7 +309,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
         onZoomOut={() => zoomRollX(1 / 1.25)}
         onZoomIn={() => zoomRollX(1.25)}
         onFit={() => {
-          setRollZoom((size.w - 24) / Math.max(pattern.lengthTicks / project.ppq, 1));
+          fitRollZoom(size.w, pattern.lengthTicks, project.ppq);
           if (scrollRef.current) scrollRef.current.scrollLeft = 0;
         }}
       />

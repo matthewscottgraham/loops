@@ -114,7 +114,7 @@ export function LoopsPanel() {
                 e.preventDefault();
                 setMenu({ info, at: { x: e.clientX, y: e.clientY } });
               }}
-              title={coarsePointer ? "Drag sideways onto a track to place it (linked). Tap to select its clips; double-tap to edit." : "Drag onto a track to place it (linked). Click to select its clips; double-click to edit."}
+              title={coarsePointer ? "Drag sideways onto a track to place it (linked). Tap to select its clips; double-tap to edit, or its name to rename." : "Drag onto a track to place it (linked). Click to select its clips; double-click to edit, or its name to rename."}
             >
               {renaming === pattern.id ? (
                 <InlineEdit
@@ -128,7 +128,13 @@ export function LoopsPanel() {
                   }}
                 />
               ) : (
-                <div className="loop-name">
+                <div
+                  className="loop-name"
+                  onDoubleClick={(e) => {
+                    e.stopPropagation(); // the rest of the item opens the editor
+                    setRenaming(pattern.id);
+                  }}
+                >
                   {pattern.name}
                   {info.uses > 1 && (
                     <span className="uses" title={`Played by ${info.uses} linked clips`}>

@@ -1,7 +1,8 @@
 // The piano roll's toolbar: loop name, linked clips, grid and loop length.
 // What's drawn (other tracks, the key), and the grid with the loop length, each open a small card.
 // On the desktop it also picks the editor (Notes, Chords, Steps) and closes
-// it; on a phone those are in the top bar's view switch. Play loops this loop.
+// it; on a phone those are in the top bar's view switch. Its Play plays just
+// this loop (the top bar's plays the song).
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { barTicksFor, beatTicks, tickToPosition } from "../../model/time";
@@ -14,7 +15,9 @@ import { findKey } from "../../model/keyFinder";
 import { keyName, type Key } from "../../model/scales";
 import type { Note, Project } from "../../model/types";
 import { noteEdits, showSequence, toggleHighlightKey, toggleOtherTracks, applyFoundKey, useRoll, type RollTarget } from "../../state/roll";
-import { CaretIcon, CloseIcon, LinkIcon } from "../Icons";
+import { toggleLoopPlayback } from "../../state/playback";
+import { useTransport } from "../../state/transport";
+import { CaretIcon, CloseIcon, LinkIcon, PlayIcon, StopIcon } from "../Icons";
 import { Popover } from "../Popover";
 import { InlineEdit } from "../InlineEdit";
 import { GridSelect } from "../ToolShelf";
@@ -39,6 +42,8 @@ export function RollToolbar({ target }: { target: RollTarget }) {
   const othersApply = !track.isDrum && chordView === "notes";
   const keyApplies = !track.isDrum && chordView === "notes";
   const phone = useCompact();
+  const ready = useTransport((s) => s.status.state === "ready");
+  const looping = useTransport((s) => s.auditionClipId === clip.id);
 
   const linked = project.clips.filter((c) => c.patternId === pattern.id).length;
   const meter = tickToPosition(project.ppq, project.meterMap, clip.startTick).meter;
@@ -55,6 +60,16 @@ export function RollToolbar({ target }: { target: RollTarget }) {
   return (
     <div className="roll-toolbar">
       <div className="roll-toolbar-main">
+      <button
+        className={`small roll-play ${looping ? "on" : ""}`}
+        onClick={() => void toggleLoopPlayback()}
+        disabled={!ready}
+        title={looping ? "Stop (⇧Space)" : "Play this loop (⇧Space)"}
+        aria-label="Play this loop"
+        aria-pressed={looping}
+      >
+        {looping ? <StopIcon size={10} /> : <PlayIcon size={12} />}
+      </button>
       <span className="roll-title">
       <span className="roll-swatch" style={{ background: track.color }} />
       <span className="roll-track">{track.name}</span>

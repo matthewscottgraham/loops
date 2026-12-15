@@ -7,7 +7,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
   {
     title: "Playback",
     rows: [
-      ["Space", "Play / stop (with the loop editor open, just the loop)"],
+      ["Space · ⇧Space", "Play / stop the song · the loop in the editor"],
       ["↩ or Home", "Back to the start"],
       ["L", "Loop region on / off"],
       ["K", "Metronome on / off (count-in: the menu beside it)"],
@@ -47,6 +47,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["↑ ↓ · ⇧↑ ⇧↓", "Transpose by a semitone · an octave"],
       ["⌥↑ ⌥↓", "Move by a step of the key's scale"],
       ["← →  · ⇧← ⇧→", "Nudge by a grid step · four"],
+      ["⇧ while dragging", "Move notes in time only"],
       ["⌘ while dragging", "Ignore the grid"],
       ["Q · ⇧Q", "Snap starts · starts and lengths to the grid"],
       ["⌘-scroll · ⌥-scroll", "Zoom time · row height"],

@@ -48,7 +48,7 @@ export function ViewSwitch() {
 
   const pages: Choice[] = [
     { id: "sequence", label: "Sequence", title: "Close the loop and go back to the whole song", on: !loop, pick: closeRoll },
-    { id: "loop", label: "Loop", title: `Edit ${target.pattern.name}; Play loops it (E)`, on: loop, pick: showLoop },
+    { id: "loop", label: "Loop", title: `Edit ${target.pattern.name} (E)`, on: loop, pick: showLoop },
   ];
 
   return (

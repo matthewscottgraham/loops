@@ -30,8 +30,13 @@ import { selectClips, setFocus, useView } from "./view";
 
 export const MIN_ROLL_PX_PER_QUARTER = 12;
 export const MAX_ROLL_PX_PER_QUARTER = 600;
+/** Left clear after the loop's end when fitting it. */
+const FIT_MARGIN_PX = 24;
 export const MIN_ROW = 6;
 export const MAX_ROW = 28;
+/** Tall enough for the sounds' names. */
+const MIN_DRUM_ROW = 16;
+const MAX_DRUM_ROW = 48;
 
 interface RollState {
   /** Clip open in the editor (its pattern is what gets edited). */
@@ -39,6 +44,8 @@ interface RollState {
   grid: RollGrid;
   pxPerQuarter: number;
   rowHeight: number;
+  /** The drum steps' row height. */
+  drumRowHeight: number;
   selectedNoteIds: string[];
   /**
    * What a press on empty space does: pan scrolls the roll (as in the
@@ -93,6 +100,7 @@ export const useRoll = create<RollState>()(() => ({
   grid: "1/16",
   pxPerQuarter: 96,
   rowHeight: coarsePointer ? 18 : 12, // taller rows for fingers
+  drumRowHeight: coarsePointer ? 30 : 22,
   selectedNoteIds: [],
   noteLength: 240,
   velocity: 100,
@@ -205,8 +213,14 @@ export function zoomRollX(factor: number) {
 export function setRollZoom(pxPerQuarter: number) {
   set({ pxPerQuarter: Math.min(MAX_ROLL_PX_PER_QUARTER, Math.max(MIN_ROLL_PX_PER_QUARTER, pxPerQuarter)) });
 }
+/** Fit a loop of `lengthTicks` to `width` pixels. */
+export const fitRollZoom = (width: number, lengthTicks: number, ppq: number) => setRollZoom((width - FIT_MARGIN_PX) / Math.max(lengthTicks / ppq, 1));
 export function zoomRollY(delta: number) {
   set((s) => ({ rowHeight: Math.min(MAX_ROW, Math.max(MIN_ROW, s.rowHeight + delta)) }));
+}
+
+export function zoomDrumRows(delta: number) {
+  set((s) => ({ drumRowHeight: Math.min(MAX_DRUM_ROW, Math.max(MIN_DRUM_ROW, s.drumRowHeight + delta)) }));
 }
 
 export interface RollTarget {

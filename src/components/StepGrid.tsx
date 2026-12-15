@@ -1,12 +1,11 @@
 // Drum step grid: one row per drum sound, one column per grid step. Click
 // (or drag across) steps to turn them on and off; a long press, right-click
 // or ⇧-click on a lit step changes how hard it's hit (as the Chords view's
-// rhythm hits do). A finger scrolls and pinches to zoom; the zoom buttons
-// match the other editors. It edits the same notes as the piano roll.
+// rhythm hits do). Zoom works as in the other editors (useTimeZoom.ts). It edits the same notes as the piano roll.
 
 import { coarsePointer } from "../compact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { registerPinch } from "../touch";
+import { useTimeZoom } from "./pianoRoll/useTimeZoom";
 import { ZoomControls } from "./ZoomControls";
 import { engine } from "../engine/api";
 import { assignChannels } from "../model/compile";
@@ -18,11 +17,13 @@ import { addNote, deleteNotes, rollGridTicks, setVelocities } from "../model/not
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import { newId, type Note } from "../model/types";
 import { useProject } from "../state/project";
-import { playheadInPattern, setRollZoom, useRoll, zoomRollX, type RollTarget } from "../state/roll";
+import { fitRollZoom, playheadInPattern, useRoll, zoomDrumRows, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
 
 const LABEL_W = 124;
-const MIN_STEP_W = 20;
+const HEADER_H = 22;
+/** Never narrower than a finger, or than a step that can still be seen and hit. */
+const MIN_STEP_W = coarsePointer ? 20 : 12;
 
 /** Velocities a long press (or ⇧-click) steps through: normal → accent → soft → normal. */
 function nextVelocity(v: number): number {
@@ -41,22 +42,20 @@ export function StepGrid({ target }: { target: RollTarget }) {
   const pxPerQuarter = useRoll((s) => s.pxPerQuarter);
   const ppq = project.ppq;
   const step = rollGridTicks(ppq, grid);
-  // Steps take the editors' shared zoom, never narrower than a finger (or than fills the width).
+  const rowH = useRoll((s) => s.drumRowHeight);
+  // Steps take the editors' shared zoom.
   const stepW = Math.max(MIN_STEP_W, (step * pxPerQuarter) / ppq);
   const gridRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const el = gridRef.current;
-    if (!el) return;
-    return registerPinch(el, (factor) => zoomRollX(factor));
-  }, []);
+  const perQuarter = ppq / step;
+  const zoom = useTimeZoom(gridRef, { labelW: LABEL_W, px: stepW * perQuarter, minPx: MIN_STEP_W * perQuarter, onZoomRows: zoomDrumRows });
   const fit = () => {
     const el = gridRef.current;
     if (!el) return;
-    setRollZoom((el.clientWidth - LABEL_W - 8) / Math.max(pattern.lengthTicks / ppq, 1));
+    fitRollZoom(el.clientWidth - LABEL_W, pattern.lengthTicks, ppq);
     el.scrollLeft = 0;
   };
-  // Each loop opens fitted to the width, as in the other views.
-  useLayoutEffect(fit, [clip.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Each loop opens fitted to the width, and again when its length changes, as in the other views.
+  useLayoutEffect(fit, [clip.id, pattern.lengthTicks]); // eslint-disable-line react-hooks/exhaustive-deps
   const steps = Math.max(1, Math.ceil(pattern.lengthTicks / step));
   const meter = tickToPosition(ppq, project.meterMap, clip.startTick).meter;
   const barT = barTicksFor(ppq, meter);
@@ -171,7 +170,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
 
   return (
     <div className="step-grid-wrap">
-      <div ref={gridRef} className="step-grid" onPointerMove={onGridMove} style={{ gridTemplateColumns: `${LABEL_W}px repeat(${steps}, minmax(${stepW}px, 1fr))` }}>
+      <div ref={gridRef} className="step-grid" onPointerMove={onGridMove} style={{ gridTemplateColumns: `${LABEL_W}px repeat(${steps}, ${stepW}px)`, gridTemplateRows: HEADER_H, gridAutoRows: rowH }}>
         <div className="step-corner" />
         {Array.from({ length: steps }, (_, i) => {
           const t = i * step;
@@ -213,7 +212,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
           </Row>
         ))}
       </div>
-      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoomRollX(1 / 1.25)} onZoomIn={() => zoomRollX(1.25)} onFit={fit} />
+      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoom(1 / 1.25)} onZoomIn={() => zoom(1.25)} onFit={fit} />
       <div className="step-footer">
         <button
           className={`roll-menu-button ${soundsCard ? "open" : ""}`}

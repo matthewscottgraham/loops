@@ -2,7 +2,7 @@ import { setMasterVolume, toggleLoop } from "../model/actions";
 import { formatPosition, formatSeconds, tickToPosition, tickToSeconds } from "../model/time";
 import { useProject } from "../state/project";
 import { stop, useTransport } from "../state/transport";
-import { togglePlayback, usePlaying } from "../state/playback";
+import { toggleSong } from "../state/playback";
 import { shareInsteadOfSave } from "../files/io";
 import { LoopIcon, PlayIcon, RedoIcon, StopIcon, UndoIcon } from "./Icons";
 import { FileMenuButton } from "./CommandBar";
@@ -21,7 +21,7 @@ export function Transport() {
   const undo = useProject((s) => s.undo);
   const redo = useProject((s) => s.redo);
   const status = useTransport((s) => s.status);
-  const playing = usePlaying();
+  const playing = useTransport((s) => s.playing);
   const ready = status.state === "ready";
 
   const looping = project.loopRegion?.enabled ?? false;
@@ -34,7 +34,7 @@ export function Transport() {
         <button className="icon stop" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)" aria-label="Stop">
           <StopIcon size={12} />
         </button>
-        <button className={`icon play ${playing ? "on" : ""}`} onClick={togglePlayback} disabled={!ready} title="Play / Stop (Space). While the loop editor is open, plays just the loop" aria-label="Play" aria-pressed={playing}>
+        <button className={`icon play ${playing ? "on" : ""}`} onClick={() => void toggleSong()} disabled={!ready} title="Play the song (Space)" aria-label="Play" aria-pressed={playing}>
           <PlayIcon size={15} />
         </button>
         <button className={`loop-toggle ${looping ? "on" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)" aria-label="Loop" aria-pressed={looping}>

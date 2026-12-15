@@ -6,7 +6,8 @@
 // empty space a mouse drag draws a selection box (the wheel scrolls), a finger
 // drag scrolls, a finger held still for a moment then drags a box, and a tap
 // opens a menu there (Add note, Paste). A double-click or double-tap adds a
-// note, and dragging on stretches it.
+// note, and dragging on stretches it. Shift-click adds a note to the selection
+// (or takes it out), and Shift while dragging notes keeps their pitch.
 
 import { useRef, type RefObject } from "react";
 import { deleteNotes, floorToGrid, moveNotes, resizeNotes, setVelocities, addNote, snapToGrid } from "../../model/notes";
@@ -127,16 +128,19 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
     const n = hit.note;
     // A double-click on a note deletes it, once released without moving: a
     // quick tap-then-drag (select, then move it) stays a move.
-    const deleteOnRelease = isDouble;
+    const deleteOnRelease = isDouble && !e.shiftKey;
     const deleteHit = () => {
       edit("Delete note", (d) => deleteNotes(d, pid, [n.id]));
       selectNotes(useRoll.getState().selectedNoteIds.filter((id) => id !== n.id));
     };
 
+    // ⇧-click adds the note to the selection now, or takes it out on release:
+    // a drag moves the selection instead.
+    let deselectOnRelease = false;
     if (e.shiftKey && hit.zone === "body") {
       const sel = useRoll.getState().selectedNoteIds;
-      selectNotes(sel.includes(n.id) ? sel.filter((id) => id !== n.id) : [...sel, n.id]);
-      return;
+      if (sel.includes(n.id)) deselectOnRelease = true;
+      else selectNotes([...sel, n.id]);
     }
     let ids = useRoll.getState().selectedNoteIds.filter((id) => pattern.notes.some((m) => m.id === id));
     // A finger on a note that isn't selected scrolls, as with clips; a tap
@@ -167,8 +171,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         const dx = (p.x - x) / geo.ppt;
         if (hit.zone === "body") {
           const start = Math.max(0, snap(n.startTick + dx, free));
-          const rawPitch = pitchAtY(p.y);
-          const pitch = rawPitch;
+          const pitch = ev.shiftKey ? n.pitch : pitchAtY(p.y);
           setDrag({ kind: "move", ids, dTick: start - n.startTick, dPitch: pitch - n.pitch, copy: ev.altKey });
           previewOn(pitch, n.velocity);
         } else {
@@ -180,6 +183,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         const d = dragRef.current;
         setDrag(null);
         if (!moved && deleteOnRelease && ev.type === "pointerup") return deleteHit();
+        if (!moved && deselectOnRelease && ev.type === "pointerup") return selectNotes(ids.filter((id) => id !== n.id));
         if (!moved || !d) return;
         if (d.kind === "move") {
           if (d.copy) noteEdits.copyTo(d.ids, d.dTick, d.dPitch);
