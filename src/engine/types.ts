@@ -96,7 +96,7 @@ export interface SectionSpan {
 
 export interface EngineMapping {
   parameter: number;
-  target: { kind: "trackVolume"; track: number } | { kind: "masterVolume" };
+  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" };
   curve: { x: number; y: number }[];
 }
 

@@ -179,13 +179,41 @@ pub const MAX_PARAMETERS: usize = 64;
 pub const MAX_MAPPINGS: usize = 1024;
 pub const MAX_CURVE_POINTS: usize = 32;
 
-/// What a parameter moves. Volume targets scale the level the mixer sets
-/// (1 = as mixed, 0 = silent), so they work on top of volume automation.
+/// What a parameter moves. Volume and send targets scale the level the
+/// mixer or a lane sets (1 = as set, 0 = none); filter targets set the
+/// filter's position (0–1, as in a filter lane), and the more closed of the
+/// two wins.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ParamTarget {
     TrackVolume { track: u16 },
+    TrackReverb { track: u16 },
+    TrackChorus { track: u16 },
     MasterVolume,
+    MasterLowpass,
+    MasterHighpass,
+}
+
+impl ParamTarget {
+    /// The track it belongs to, if any.
+    pub fn track(self) -> Option<u16> {
+        match self {
+            ParamTarget::TrackVolume { track } | ParamTarget::TrackReverb { track } | ParamTarget::TrackChorus { track } => Some(track),
+            _ => None,
+        }
+    }
+
+    /// Sort order: by track (the master's last), then kind.
+    fn key(self) -> (u32, u8) {
+        match self {
+            ParamTarget::TrackVolume { track } => (track as u32, 0),
+            ParamTarget::TrackReverb { track } => (track as u32, 1),
+            ParamTarget::TrackChorus { track } => (track as u32, 2),
+            ParamTarget::MasterVolume => (u32::MAX, 0),
+            ParamTarget::MasterLowpass => (u32::MAX, 1),
+            ParamTarget::MasterHighpass => (u32::MAX, 2),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
@@ -366,7 +394,7 @@ pub struct CompiledSong {
     pub sections: Vec<SectionSpan>,
     /// Each parameter's value when the song was sent (0–1), at most `MAX_PARAMETERS`.
     pub parameter_values: Vec<f32>,
-    /// Track volume mappings sorted by track, then the master volume ones.
+    /// Sorted by track (the master's last), then target kind.
     pub mappings: Vec<Mapping>,
     /// Whether its beats sound the metronome (when that's on).
     pub clicks: bool,
@@ -381,8 +409,10 @@ pub struct ResolvedMix {
     /// Per track: velocity multiplier, used to balance tracks that share a
     /// channel (several drum tracks on channel 10).
     pub velocity_scale: Vec<f32>,
-    /// Per track: its fader (0–1), for scaling by parameters.
+    /// Per track: its fader and sends (0–1), for scaling by parameters.
     pub track_volume: Vec<f32>,
+    pub track_reverb: Vec<f32>,
+    pub track_chorus: Vec<f32>,
     /// Per channel CC7 / CC10 values; `None` for unused channels.
     pub channel_volume: [Option<u8>; NUM_CHANNELS],
     pub channel_pan: [Option<u8>; NUM_CHANNELS],
@@ -429,6 +459,8 @@ impl ResolvedMix {
             audible: Vec::new(),
             velocity_scale: Vec::new(),
             track_volume: Vec::new(),
+            track_reverb: Vec::new(),
+            track_chorus: Vec::new(),
             channel_volume: [None; NUM_CHANNELS],
             channel_pan: [None; NUM_CHANNELS],
             channel_reverb: [None; NUM_CHANNELS],
@@ -479,7 +511,9 @@ impl ResolvedMix {
         }
 
         let track_volume = tracks.iter().map(|(_, m)| m.volume.clamp(0.0, 1.0)).collect();
-        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, track_volume, channel_volume, channel_pan, channel_reverb, channel_chorus }
+        let track_reverb = tracks.iter().map(|(_, m)| m.reverb.clamp(0.0, 1.0)).collect();
+        let track_chorus = tracks.iter().map(|(_, m)| m.chorus.clamp(0.0, 1.0)).collect();
+        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, track_volume, track_reverb, track_chorus, channel_volume, channel_pan, channel_reverb, channel_chorus }
     }
 
     pub fn scaled_velocity(&self, track: u16, velocity: u8) -> u8 {
@@ -627,20 +661,36 @@ impl CompiledSong {
         (song, mix)
     }
 
-    /// The product of the curves driving `track`'s volume at these parameter values.
+    /// Each curve driving `target`, at these parameter values.
+    fn curves<'a>(&'a self, target: ParamTarget, values: &'a [f32; MAX_PARAMETERS]) -> impl Iterator<Item = f32> + 'a {
+        let key = target.key();
+        let from = self.mappings.partition_point(|m| m.target.key() < key);
+        self.mappings[from..].iter().take_while(move |m| m.target.key() == key).map(move |m| m.at(values[m.parameter]))
+    }
+
+    /// The product of the curves driving `track`'s volume (1 with none).
     pub fn track_gain(&self, track: u16, values: &[f32; MAX_PARAMETERS]) -> f32 {
-        let key = |m: &Mapping| match m.target {
-            ParamTarget::TrackVolume { track } => track as u32,
-            ParamTarget::MasterVolume => u32::MAX,
-        };
-        let from = self.mappings.partition_point(|m| key(m) < track as u32);
-        self.mappings[from..].iter().take_while(|m| key(m) == track as u32).map(|m| m.at(values[m.parameter])).product()
+        self.curves(ParamTarget::TrackVolume { track }, values).product()
+    }
+
+    /// The products of the curves driving `track`'s reverb and chorus sends.
+    pub fn send_gains(&self, track: u16, values: &[f32; MAX_PARAMETERS]) -> (f32, f32) {
+        (self.curves(ParamTarget::TrackReverb { track }, values).product(), self.curves(ParamTarget::TrackChorus { track }, values).product())
     }
 
     /// The product of the curves driving master volume.
     pub fn master_gain(&self, values: &[f32; MAX_PARAMETERS]) -> f32 {
-        let from = self.mappings.partition_point(|m| m.target != ParamTarget::MasterVolume);
-        self.mappings[from..].iter().map(|m| m.at(values[m.parameter])).product()
+        self.curves(ParamTarget::MasterVolume, values).product()
+    }
+
+    /// Where the parameters put a master filter: the most closed of its
+    /// curves (lowest low-pass, highest high-pass), or none if nothing drives it.
+    pub fn filter_position(&self, param: MasterParam, values: &[f32; MAX_PARAMETERS]) -> Option<f32> {
+        match param {
+            MasterParam::Lowpass => self.curves(ParamTarget::MasterLowpass, values).reduce(f32::min),
+            MasterParam::Highpass => self.curves(ParamTarget::MasterHighpass, values).reduce(f32::max),
+            MasterParam::Unknown => None,
+        }
     }
 
     /// Resolve a mixer update against this song's track/channel layout.
@@ -764,10 +814,7 @@ fn compile_mappings(mappings: &[MappingIn], tracks: usize) -> Vec<Mapping> {
     let mut out: Vec<Mapping> = mappings
         .iter()
         .filter(|m| m.parameter < MAX_PARAMETERS)
-        .filter(|m| match m.target {
-            ParamTarget::TrackVolume { track } => (track as usize) < tracks,
-            ParamTarget::MasterVolume => true,
-        })
+        .filter(|m| m.target.track().is_none_or(|t| (t as usize) < tracks))
         .filter_map(|m| {
             let mut curve: Vec<(f32, f32)> = m.curve.iter().take(MAX_CURVE_POINTS).map(|p| (unit(p.x), unit(p.y))).collect();
             curve.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -778,10 +825,7 @@ fn compile_mappings(mappings: &[MappingIn], tracks: usize) -> Vec<Mapping> {
         })
         .take(MAX_MAPPINGS)
         .collect();
-    out.sort_by_key(|m| match m.target {
-        ParamTarget::TrackVolume { track } => track as u32,
-        ParamTarget::MasterVolume => u32::MAX,
-    });
+    out.sort_by_key(|m| m.target.key());
     out
 }
 

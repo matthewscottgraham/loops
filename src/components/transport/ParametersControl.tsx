@@ -1,12 +1,12 @@
 // Parameters in the transport: named 0–1 controls a game sets (Intensity,
 // Danger…). The panel lists them as sliders to try them out, and under each
-// what it moves in this song: a track's volume or the master volume, from
-// one level at 0 to another at 1. The list belongs to the project
+// what it moves in this song: a track's volume, reverb or chorus, or the
+// master volume or filters, from one level at 0 to another at 1. The list belongs to the project
 // (state/parameters.ts); what they move belongs to the song, with undo
 // (model/parameters.ts).
 
 import { useRef, useState } from "react";
-import { addMapping, removeMapping, setMappingEnds } from "../../model/parameters";
+import { KIND_LABEL, MASTER_KINDS, TRACK_KINDS, addMapping, formatTargetLevel, isTrackTarget, removeMapping, setMappingEnds } from "../../model/parameters";
 import type { ParamMapping, ParamTarget, Parameter, Project } from "../../model/types";
 import { addParameter, removeParameter, renameParameter, setParameterDefault, setParameterValue, useParameterValues } from "../../state/parameters";
 import { useProject } from "../../state/project";
@@ -17,9 +17,11 @@ import { levelFill } from "../rangeFill";
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 function targetName(p: Project, t: ParamTarget): string {
-  if (t.kind === "masterVolume") return "Master volume";
-  return `${p.tracks.find((x) => x.id === t.trackId)?.name ?? "Track"} volume`;
+  const owner = isTrackTarget(t) ? (p.tracks.find((x) => x.id === t.trackId)?.name ?? "Track") : "Master";
+  return `${owner} ${KIND_LABEL[t.kind].toLowerCase()}`;
 }
+
+const targetKey = (t: ParamTarget) => (isTrackTarget(t) ? `${t.kind}:${t.trackId}` : t.kind);
 
 export function ParametersControl() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -32,7 +34,7 @@ export function ParametersControl() {
         className={`parameters-button ${at ? "open" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={!!at}
-        title="Parameters: named controls a game sets, and what they move in this song"
+        title="Parameters"
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: r.left, y: r.bottom + 6 });
@@ -52,7 +54,7 @@ export function ParametersControl() {
 function ParametersPanel({ parameters }: { parameters: Parameter[] }) {
   return (
     <div className="parameters-panel" role="dialog" aria-label="Parameters">
-      <p className="parameters-hint">Named controls a game sets from 0 to 1. Each can move track volumes in this song; drag a slider to hear it.</p>
+      <p className="parameters-hint">Values a game sets from 0 to 1.</p>
       {parameters.map((x) => (
         <ParameterRow key={x.id} parameter={x} />
       ))}
@@ -69,11 +71,17 @@ function ParameterRow({ parameter }: { parameter: Parameter }) {
   const value = useParameterValues((s) => s[parameter.id] ?? parameter.default);
   const [name, setName] = useState(parameter.name);
   const mappings = (project.paramMappings ?? []).filter((m) => m.parameterId === parameter.id);
-  const taken = new Set(mappings.map((m) => (m.target.kind === "trackVolume" ? m.target.trackId : "master")));
-  const choices: { key: string; label: string; target: ParamTarget }[] = [
-    ...project.tracks.filter((t) => !taken.has(t.id)).map((t) => ({ key: t.id, label: `${t.name} volume`, target: { kind: "trackVolume", trackId: t.id } as ParamTarget })),
-    ...(taken.has("master") ? [] : [{ key: "master", label: "Master volume", target: { kind: "masterVolume" } as ParamTarget }]),
-  ];
+  const taken = new Set(mappings.map((m) => targetKey(m.target)));
+  const groups: { label: string; choices: { key: string; label: string; target: ParamTarget }[] }[] = [
+    ...project.tracks.map((t) => ({
+      label: t.name,
+      choices: TRACK_KINDS.map((kind) => ({ kind, trackId: t.id }) as ParamTarget),
+    })),
+    { label: "Master", choices: MASTER_KINDS.map((kind) => ({ kind }) as ParamTarget) },
+  ]
+    .map((g) => ({ label: g.label, choices: g.choices.filter((t) => !taken.has(targetKey(t))).map((t) => ({ key: targetKey(t), label: KIND_LABEL[t.kind], target: t })) }))
+    .filter((g) => g.choices.length);
+  const choices = groups.flatMap((g) => g.choices);
 
   return (
     <section className="parameter" aria-label={parameter.name}>
@@ -87,7 +95,7 @@ function ParameterRow({ parameter }: { parameter: Parameter }) {
           onBlur={() => (name.trim() ? renameParameter(parameter.id, name) : setName(parameter.name))}
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
-        <button className="ghost parameter-remove" title={`Remove “${parameter.name}” from the project (what it moves goes back to as mixed)`} aria-label={`Remove ${parameter.name}`} onClick={() => removeParameter(parameter.id)}>
+        <button className="ghost parameter-remove" aria-label={`Remove ${parameter.name}`} onClick={() => removeParameter(parameter.id)}>
           Remove
         </button>
       </div>
@@ -108,7 +116,6 @@ function ParameterRow({ parameter }: { parameter: Parameter }) {
       <button
         className="ghost parameter-default"
         disabled={value === parameter.default}
-        title="Save this value as where the parameter starts"
         onClick={() => setParameterDefault(parameter.id, value)}
       >
         {value === parameter.default ? `Starts at ${percent(parameter.default)}` : `Start at ${percent(value)}`}
@@ -125,14 +132,18 @@ function ParameterRow({ parameter }: { parameter: Parameter }) {
           value=""
           onChange={(e) => {
             const c = choices.find((x) => x.key === e.target.value);
-            if (c) edit(`${parameter.name} moves ${c.label.toLowerCase()}`, (d) => void addMapping(d, parameter.id, c.target));
+            if (c) edit(`${parameter.name} moves ${targetName(project, c.target).toLowerCase()}`, (d) => void addMapping(d, parameter.id, c.target));
           }}
         >
-          <option value="">+ Move a volume…</option>
-          {choices.map((c) => (
-            <option key={c.key} value={c.key}>
-              {c.label}
-            </option>
+          <option value="">+ Move…</option>
+          {groups.map((g) => (
+            <optgroup key={g.label} label={g.label}>
+              {g.choices.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </optgroup>
           ))}
         </select>
       )}
@@ -148,15 +159,15 @@ function MappingRow({ mapping, label, parameterName }: { mapping: ParamMapping; 
   const end = (which: "0" | "1", v: number, onChange: (v: number) => void) => (
     <label className="mapping-end">
       <span>At {which}</span>
-      <input type="range" min={0} max={1} step={0.01} value={v} aria-label={`${label} when ${parameterName} is at ${which}`} aria-valuetext={percent(v)} style={levelFill(v)} onChange={(e) => onChange(Number(e.target.value))} />
-      <span className="parameter-value">{percent(v)}</span>
+      <input type="range" min={0} max={1} step={0.01} value={v} aria-label={`${label} when ${parameterName} is at ${which}`} aria-valuetext={formatTargetLevel(mapping.target.kind, v)} style={levelFill(v)} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="parameter-value">{formatTargetLevel(mapping.target.kind, v)}</span>
     </label>
   );
   return (
     <li className="mapping">
       <div className="mapping-head">
         <span className="mapping-target">{label}</span>
-        <button className="ghost" aria-label={`Stop ${parameterName} moving ${label}`} title="Stop moving this" onClick={() => edit(`${parameterName} no longer moves ${label.toLowerCase()}`, (d) => removeMapping(d, mapping.id))}>
+        <button className="ghost" aria-label={`Stop ${parameterName} moving ${label}`} onClick={() => edit(`${parameterName} no longer moves ${label.toLowerCase()}`, (d) => removeMapping(d, mapping.id))}>
           ×
         </button>
       </div>

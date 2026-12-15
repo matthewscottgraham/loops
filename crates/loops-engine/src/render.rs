@@ -95,6 +95,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
         seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
         seq.set_parameters(&values, &mut sink);
         seq.seek(0.0, &mut sink);
+        crate::player::apply_filter_parameters(&seq, &values, &mut targets);
     }
     seq.play();
     let gain = seq.master();

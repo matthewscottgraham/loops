@@ -27,6 +27,10 @@ const REST_EPSILON: f32 = 1e-3;
 pub struct FilterTargets {
     pub lowpass: f32,
     pub highpass: f32,
+    /// Where the song's parameters put them (at rest when nothing drives
+    /// them). The more closed of lane and parameter wins.
+    pub param_lowpass: f32,
+    pub param_highpass: f32,
     /// Jump to the target at the next block (cleared once applied).
     pub jump_lowpass: bool,
     pub jump_highpass: bool,
@@ -35,7 +39,14 @@ pub struct FilterTargets {
 impl Default for FilterTargets {
     /// Both at rest.
     fn default() -> Self {
-        FilterTargets { lowpass: MasterParam::Lowpass.rest(), highpass: MasterParam::Highpass.rest(), jump_lowpass: false, jump_highpass: false }
+        FilterTargets {
+            lowpass: MasterParam::Lowpass.rest(),
+            highpass: MasterParam::Highpass.rest(),
+            param_lowpass: MasterParam::Lowpass.rest(),
+            param_highpass: MasterParam::Highpass.rest(),
+            jump_lowpass: false,
+            jump_highpass: false,
+        }
     }
 }
 
@@ -58,6 +69,12 @@ impl FilterTargets {
             }
             MasterParam::Unknown => {}
         }
+    }
+
+    /// Where the parameters put each filter (none: at rest). They glide there.
+    pub fn set_from_parameters(&mut self, lowpass: Option<f32>, highpass: Option<f32>) {
+        self.param_lowpass = lowpass.filter(|v| v.is_finite()).map_or(MasterParam::Lowpass.rest(), |v| v.clamp(0.0, 1.0));
+        self.param_highpass = highpass.filter(|v| v.is_finite()).map_or(MasterParam::Highpass.rest(), |v| v.clamp(0.0, 1.0));
     }
 }
 
@@ -192,8 +209,8 @@ impl MasterFilters {
     /// clear their jump flags. Call with short blocks (the engine uses 64
     /// frames): cutoffs move once per block.
     pub fn process(&mut self, left: &mut [f32], right: &mut [f32], targets: &mut FilterTargets) {
-        self.lowpass.process(targets.lowpass, targets.jump_lowpass, left, right, self.sample_rate);
-        self.highpass.process(targets.highpass, targets.jump_highpass, left, right, self.sample_rate);
+        self.lowpass.process(targets.lowpass.min(targets.param_lowpass), targets.jump_lowpass, left, right, self.sample_rate);
+        self.highpass.process(targets.highpass.max(targets.param_highpass), targets.jump_highpass, left, right, self.sample_rate);
         targets.jump_lowpass = false;
         targets.jump_highpass = false;
     }
@@ -269,12 +286,22 @@ mod tests {
     }
 
     #[test]
+    fn the_more_closed_of_lane_and_parameter_wins() {
+        let mut targets = FilterTargets { lowpass: 0.9, highpass: 0.1, ..FilterTargets::default() };
+        targets.set_from_parameters(Some(0.433), Some(f32::NAN));
+        assert!(rms_through(targets, 6_400.0) < FULL * 0.01, "the parameter closes the low-pass");
+        assert_eq!(targets.param_highpass, MasterParam::Highpass.rest());
+        targets.set_from_parameters(None, None);
+        assert!(rms_through(targets, 6_400.0) > FULL * 0.5, "back to the lane");
+    }
+
+    #[test]
     fn targets_ignore_nonsense() {
         let mut t = FilterTargets::default();
         t.set(MasterParam::Lowpass, f32::NAN, true);
         t.set(MasterParam::Highpass, 7.0, false);
         t.set(MasterParam::Unknown, 0.2, true);
-        assert_eq!(t, FilterTargets { lowpass: 1.0, highpass: 1.0, jump_lowpass: false, jump_highpass: false });
+        assert_eq!(t, FilterTargets { lowpass: 1.0, highpass: 1.0, jump_lowpass: false, jump_highpass: false, ..FilterTargets::default() });
     }
 
     /// Sweeping to the extremes and back stays finite and comes back to rest.

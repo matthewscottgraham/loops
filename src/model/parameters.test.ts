@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseDocument, serializeDocument } from "../files/projectFile";
 import { singleSongDocument } from "./songs";
 import { createDemoProject } from "./demoProject";
-import { addMapping, compileParameters, curveAt, nextParameterName, removeMapping, setMappingEnds } from "./parameters";
+import { addMapping, compileParameters, curveAt, formatTargetLevel, nextParameterName, readMappings, removeMapping, setMappingEnds } from "./parameters";
 import type { Parameter } from "./types";
 
 const params: Parameter[] = [
@@ -85,5 +85,34 @@ describe("parameters", () => {
   it("are named Intensity first, then by number", () => {
     expect(nextParameterName([])).toBe("Intensity");
     expect(nextParameterName(params.slice(0, 1))).toBe("Parameter 2");
+  });
+
+  it("move sends and filters too, each starting from a sensible curve", () => {
+    const p = produce(createDemoProject(), (d) => {
+      addMapping(d, "p1", { kind: "trackReverb", trackId: d.tracks[1].id }, "r");
+      addMapping(d, "p1", { kind: "trackChorus", trackId: d.tracks[1].id }, "c");
+      addMapping(d, "p1", { kind: "masterLowpass" }, "lp");
+      addMapping(d, "p1", { kind: "masterHighpass" }, "hp");
+    });
+    const curves = Object.fromEntries(p.paramMappings!.map((m) => [m.id, m.curve.map((c) => c.y)]));
+    expect(curves).toEqual({ r: [0, 1], c: [0, 1], lp: [1, 0.4], hp: [0, 0.5] });
+    expect(compileParameters(p, params, {}).mappings.map((m) => m.target)).toEqual([
+      { kind: "trackReverb", track: 1 },
+      { kind: "trackChorus", track: 1 },
+      { kind: "masterLowpass" },
+      { kind: "masterHighpass" },
+    ]);
+    expect(formatTargetLevel("masterLowpass", 1)).toBe("Off");
+    expect(formatTargetLevel("masterLowpass", 0.4)).toBe("317 Hz");
+    expect(formatTargetLevel("trackReverb", 0.5)).toBe("50%");
+    const read = readMappings(
+      [
+        { id: "a", parameterId: "p1", target: { kind: "trackChorus", trackId: "t" }, curve: [{ x: 0, y: 1 }] },
+        { id: "b", parameterId: "p1", target: { kind: "masterHighpass", trackId: "t" }, curve: [{ x: 0, y: 1 }] },
+        { id: "c", parameterId: "p1", target: { kind: "trackChorus" }, curve: [{ x: 0, y: 1 }] },
+      ],
+      new Set(["t"]),
+    );
+    expect(read!.map((m) => m.target)).toEqual([{ kind: "trackChorus", trackId: "t" }, { kind: "masterHighpass" }]);
   });
 });

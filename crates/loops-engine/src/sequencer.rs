@@ -71,6 +71,10 @@ pub struct Sequencer {
     peak: [f32; NUM_CHANNELS],
     /// Master volume × the parameters driving it.
     master_gain: f32,
+    /// Per channel: the reverb and chorus sends with parameters applied, and
+    /// the parameters' gain on them (for a lane driving the send).
+    sends: [[f32; 2]; NUM_CHANNELS],
+    send_gain: [[f32; 2]; NUM_CHANNELS],
     /// The next beat to report, and whether it starts a bar.
     next_beat: (f64, bool),
     count_in: CountIn,
@@ -98,6 +102,8 @@ impl Sequencer {
             params: [0.0; MAX_PARAMETERS],
             peak: [0.0; NUM_CHANNELS],
             master_gain: 1.0,
+            sends: [[0.0; 2]; NUM_CHANNELS],
+            send_gain: [[1.0; 2]; NUM_CHANNELS],
             next_beat: (0.0, true),
             count_in: CountIn::default(),
             pending: None,
@@ -116,28 +122,57 @@ impl Sequencer {
         self.send_mix(sink);
     }
 
+    /// The song playing.
+    pub fn song(&self) -> &CompiledSong {
+        &self.song
+    }
+
     /// A track's fader × its parameter gain.
     fn track_level(&self, track: u16) -> f32 {
         let fader = self.mix.track_volume.get(track as usize).copied().unwrap_or(0.0);
         if self.song.mappings.is_empty() { fader } else { fader * self.song.track_gain(track, &self.params).clamp(0.0, 1.0) }
     }
 
-    /// Work out each channel's level and send the mixer's CCs that changed.
+    /// Work out each channel's level and sends, and send the mixer's CCs that
+    /// changed (and a send lane's value, rescaled).
     fn send_mix(&mut self, sink: &mut impl MidiSink) {
-        self.master_gain = if self.song.mappings.is_empty() { 1.0 } else { self.song.master_gain(&self.params).clamp(0.0, 1.0) };
+        let mapped = !self.song.mappings.is_empty();
+        self.master_gain = if mapped { self.song.master_gain(&self.params).clamp(0.0, 1.0) } else { 1.0 };
         self.peak = [0.0; NUM_CHANNELS];
+        self.sends = [[0.0; 2]; NUM_CHANNELS];
+        self.send_gain = [[if mapped { 0.0 } else { 1.0 }; 2]; NUM_CHANNELS];
         for (i, &(ch, _)) in self.song.tracks.iter().enumerate() {
+            let ch = ch as usize % NUM_CHANNELS;
             let level = self.track_level(i as u16);
-            let p = &mut self.peak[ch as usize % NUM_CHANNELS];
-            *p = p.max(level);
+            self.peak[ch] = self.peak[ch].max(level);
+            // Tracks sharing a channel share its sends: the largest wins.
+            let (gr, gc) = if mapped { self.song.send_gains(i as u16, &self.params) } else { (1.0, 1.0) };
+            let (gr, gc) = (gr.clamp(0.0, 1.0), gc.clamp(0.0, 1.0));
+            let reverb = self.mix.track_reverb.get(i).copied().unwrap_or(0.0) * gr;
+            let chorus = self.mix.track_chorus.get(i).copied().unwrap_or(0.0) * gc;
+            self.sends[ch] = [self.sends[ch][0].max(reverb), self.sends[ch][1].max(chorus)];
+            if mapped {
+                self.send_gain[ch] = [self.send_gain[ch][0].max(gr), self.send_gain[ch][1].max(gc)];
+            }
         }
+        let to7 = |v: f32| (v.clamp(0.0, 1.0) * 127.0).round() as u8;
         for ch in 0..NUM_CHANNELS {
             for (slot, (cc, value)) in self.mix.channel_ccs(ch).into_iter().enumerate() {
-                // An automation lane drives this one: leave it to the lane.
-                if self.song.is_automated(ch, cc) {
-                    continue;
-                }
-                let value = if cc == 7 { value.map(|_| (self.peak[ch] * 127.0).round() as u8) } else { value };
+                let value = if self.song.is_automated(ch, cc) {
+                    // A lane drives this one: only a send lane, rescaled, is resent here.
+                    if !matches!(cc, 91 | 93) || value.is_none() {
+                        continue;
+                    }
+                    let lane = self.song.lanes.iter().find(|l| l.channel as usize == ch && l.controller == cc);
+                    lane.map(|l| self.lane_value(ch as u8, cc, l.value_at(self.tick)))
+                } else {
+                    match cc {
+                        7 => value.map(|_| to7(self.peak[ch])),
+                        91 => value.map(|_| to7(self.sends[ch][0])),
+                        93 => value.map(|_| to7(self.sends[ch][1])),
+                        _ => value,
+                    }
+                };
                 if let Some(v) = value
                     && self.sent[ch][slot] != Some(v)
                 {
@@ -145,6 +180,29 @@ impl Sequencer {
                     self.sent[ch][slot] = Some(v);
                 }
             }
+        }
+    }
+
+    /// A lane's value as sent: a send lane is scaled by the parameters driving the send.
+    fn lane_value(&self, channel: u8, controller: u8, value: u8) -> u8 {
+        let gain = match controller {
+            91 => self.send_gain[channel as usize % NUM_CHANNELS][0],
+            93 => self.send_gain[channel as usize % NUM_CHANNELS][1],
+            _ => return value,
+        };
+        (value as f32 * gain).round().clamp(0.0, 127.0) as u8
+    }
+
+    /// Send a lane's value; the mixer resends its own if the lane goes away.
+    fn send_lane(&mut self, channel: u8, controller: u8, value: u8, sink: &mut impl MidiSink) {
+        let v = self.lane_value(channel, controller, value);
+        sink.control_change(channel, controller, v);
+        forget_mixer_cc(&mut self.sent, channel, controller);
+        // A send lane's value is remembered, so a parameter change resends it only when it differs.
+        if matches!(controller, 91 | 93)
+            && let Some(slot) = MIXER_CCS.iter().position(|&c| c == controller)
+        {
+            self.sent[channel as usize % NUM_CHANNELS][slot] = Some(v);
         }
     }
 
@@ -248,9 +306,9 @@ impl Sequencer {
     /// Set every automation lane to its value at the current tick (after a
     /// jump, events in between never fired).
     fn chase(&mut self, sink: &mut impl MidiSink) {
-        for lane in &self.song.lanes {
-            sink.control_change(lane.channel, lane.controller, lane.value_at(self.tick));
-            forget_mixer_cc(&mut self.sent, lane.channel, lane.controller);
+        let song = self.song.clone();
+        for lane in &song.lanes {
+            self.send_lane(lane.channel, lane.controller, lane.value_at(self.tick), sink);
         }
         for lane in &self.song.master_lanes {
             sink.master(lane.param, lane.value_at(self.tick), true);
@@ -425,8 +483,7 @@ impl Sequencer {
     }
 
     fn fire_until(&mut self, end: f64, sink: &mut impl MidiSink) {
-        let song = &self.song;
-        while let Some(ev) = song.events.get(self.cursor) {
+        while let Some(&ev) = self.song.events.get(self.cursor) {
             if ev.tick as f64 >= end {
                 break;
             }
@@ -446,10 +503,7 @@ impl Sequencer {
                         self.active.swap_remove(i);
                     }
                 }
-                EventKind::Control { value } => {
-                    sink.control_change(ev.channel, ev.key, value);
-                    forget_mixer_cc(&mut self.sent, ev.channel, ev.key);
-                }
+                EventKind::Control { value } => self.send_lane(ev.channel, ev.key, value, sink),
                 EventKind::Master { value } => sink.master(MasterParam::from_index(ev.key), f32::from(value) / MASTER_STEPS, false),
             }
             self.cursor += 1;
@@ -1109,11 +1163,64 @@ mod tests {
         let json = r#"{"ppq":960,"tempoMap":[{"tick":0,"bpm":120}],"loopRegion":null,"endTick":960,"masterVolume":1,"tracks":[],
             "parameterValues":[0.5],
             "mappings":[{"parameter":0,"target":{"kind":"trackVolume","track":3},"curve":[{"x":0,"y":0},{"x":1,"y":1}]},
-                        {"parameter":0,"target":{"kind":"masterVolume"},"curve":[{"x":0,"y":1}]}]}"#;
+                        {"parameter":0,"target":{"kind":"masterVolume"},"curve":[{"x":0,"y":1}]},
+                        {"parameter":0,"target":{"kind":"trackReverb","track":1},"curve":[{"x":0,"y":1}]},
+                        {"parameter":0,"target":{"kind":"trackChorus","track":2},"curve":[{"x":0,"y":1}]},
+                        {"parameter":0,"target":{"kind":"masterLowpass"},"curve":[{"x":0,"y":1}]},
+                        {"parameter":0,"target":{"kind":"masterHighpass"},"curve":[{"x":0,"y":1}]}]}"#;
         let m: PlaybackModel = serde_json::from_str(json).unwrap();
         assert_eq!(m.parameter_values, vec![0.5]);
         assert_eq!(m.mappings[0].target, ParamTarget::TrackVolume { track: 3 });
         assert_eq!(m.mappings[1].target, ParamTarget::MasterVolume);
+        assert_eq!(
+            m.mappings[2..].iter().map(|x| x.target).collect::<Vec<_>>(),
+            vec![ParamTarget::TrackReverb { track: 1 }, ParamTarget::TrackChorus { track: 2 }, ParamTarget::MasterLowpass, ParamTarget::MasterHighpass]
+        );
+    }
+
+    #[test]
+    fn parameters_scale_sends_from_the_mixer_and_lanes() {
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        // Track 0: reverb from the mixer. Track 1: chorus from a lane (100, then 60 at tick 100).
+        let mut t0 = track(0, vec![]);
+        t0.mix.reverb = 1.0;
+        let mut t1 = track(1, vec![]);
+        t1.controls = vec![ctrl(0, 93, 100), ctrl(100, 93, 60)];
+        let mut m = model(vec![t0, t1], None, 960);
+        m.mappings = vec![
+            MappingIn { parameter: 0, target: ParamTarget::TrackReverb { track: 0 }, curve: curve(&[(0.0, 0.0), (1.0, 1.0)]) },
+            MappingIn { parameter: 0, target: ParamTarget::TrackChorus { track: 1 }, curve: curve(&[(0.0, 1.0), (1.0, 0.5)]) },
+        ];
+        load(&mut seq, &m, &mut log);
+        log.0.clear();
+        seq.set_parameters(&params(&[1.0]), &mut log);
+        assert!(log.0.contains(&"cc 0 91 127".to_string()), "{:?}", log.0);
+        assert!(log.0.contains(&"cc 1 93 50".to_string()), "the lane's 100, halved: {:?}", log.0);
+        seq.play();
+        log.0.clear();
+        seq.advance(200, 1920.0, &mut log);
+        assert!(log.0.contains(&"cc 1 93 30".to_string()), "the lane's next point, halved: {:?}", log.0);
+        log.0.clear();
+        seq.set_parameters(&params(&[0.0]), &mut log);
+        assert!(log.0.contains(&"cc 0 91 0".to_string()), "{:?}", log.0);
+        assert!(log.0.contains(&"cc 1 93 60".to_string()), "the lane as written: {:?}", log.0);
+    }
+
+    #[test]
+    fn filter_parameters_take_the_most_closed_curve() {
+        let mut m = model(vec![], None, 960);
+        m.mappings = vec![
+            MappingIn { parameter: 0, target: ParamTarget::MasterLowpass, curve: curve(&[(0.0, 1.0), (1.0, 0.2)]) },
+            MappingIn { parameter: 1, target: ParamTarget::MasterLowpass, curve: curve(&[(0.0, 0.6)]) },
+            MappingIn { parameter: 1, target: ParamTarget::MasterHighpass, curve: curve(&[(0.0, 0.1), (1.0, 0.5)]) },
+        ];
+        let (song, _) = CompiledSong::compile(&m);
+        assert_eq!(song.filter_position(MasterParam::Lowpass, &params(&[0.0, 0.0])), Some(0.6));
+        assert!((song.filter_position(MasterParam::Lowpass, &params(&[1.0, 0.0])).unwrap() - 0.2).abs() < 1e-6);
+        assert_eq!(song.filter_position(MasterParam::Highpass, &params(&[0.0, 1.0])), Some(0.5));
+        let (plain, _) = CompiledSong::compile(&model(vec![], None, 960));
+        assert_eq!(plain.filter_position(MasterParam::Lowpass, &params(&[1.0])), None);
     }
 }
 

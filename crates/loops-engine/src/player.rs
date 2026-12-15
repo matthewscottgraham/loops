@@ -192,6 +192,12 @@ impl Controller {
     }
 }
 
+/// Where the song's parameters put the master filters.
+pub(crate) fn apply_filter_parameters(seq: &Sequencer, values: &[f32; MAX_PARAMETERS], targets: &mut FilterTargets) {
+    let song = seq.song();
+    targets.set_from_parameters(song.filter_position(MasterParam::Lowpass, values), song.filter_position(MasterParam::Highpass, values));
+}
+
 /// What the player plays into: the song's sink, plus the click on the beats
 /// the sequencers report (all beats when the metronome is on, the count-in's
 /// either way).
@@ -321,6 +327,7 @@ impl Player {
                     self.params_known = self.params_known.max(song.parameter_values.len());
                     let (old_song, old_mix) = self.seq.set_song(song, mix, &mut sink);
                     self.seq.set_parameters(&self.param_now, &mut sink);
+                    apply_filter_parameters(&self.seq, &self.param_now, &mut self.targets);
                     let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
                     let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
                 }
@@ -379,10 +386,18 @@ impl Player {
                         self.param_now[i] = v;
                         self.params_known = i + 1;
                         self.seq.set_parameters(&self.param_now, &mut sink);
+                        apply_filter_parameters(&self.seq, &self.param_now, &mut self.targets);
                     }
                 }
             }
         }
+    }
+
+    /// Hand the parameters' values now to the sequencer and the filters.
+    fn apply_parameters(&mut self) {
+        let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
+        self.seq.set_parameters(&self.param_now, &mut sink);
+        apply_filter_parameters(&self.seq, &self.param_now, &mut self.targets);
     }
 
     /// Move each parameter toward its target by `frames` worth of glide.
@@ -408,8 +423,7 @@ impl Player {
         while done < frames {
             let n = (frames - done).min(SUB_BLOCK);
             if self.glide_parameters(n) {
-                let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
-                self.seq.set_parameters(&self.param_now, &mut sink);
+                self.apply_parameters();
             }
             let gain = self.seq.master();
             let mut sink = LiveSink { song: SongSink { synth: &mut self.synth, filters: &mut self.targets }, click: &mut self.click, metronome: self.metronome };

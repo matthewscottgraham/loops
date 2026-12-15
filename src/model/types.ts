@@ -227,8 +227,13 @@ export interface Parameter {
   default: number;
 }
 
-/** What a parameter can move: a track's volume or the master volume (1 = as mixed). */
-export type ParamTarget = { kind: "trackVolume"; trackId: Id } | { kind: "masterVolume" };
+/** What a parameter can move. Volume and sends: a share of the level as set (1 = as set). Filters: the filter's position, as in a filter lane. */
+export type ParamTarget =
+  | { kind: "trackVolume" | "trackReverb" | "trackChorus"; trackId: Id }
+  | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" };
+
+export type TrackParamKind = "trackVolume" | "trackReverb" | "trackChorus";
+export type MasterParamKind = "masterVolume" | "masterLowpass" | "masterHighpass";
 
 /** A parameter moving a target along a curve from its value (x) to the target's (y), both 0–1. */
 export interface ParamMapping {

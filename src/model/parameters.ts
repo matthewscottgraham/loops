@@ -4,14 +4,42 @@
 // here are the song edits and what's sent to the engine.
 
 import type { EngineMapping } from "../engine/types";
-import { newId, type ParamMapping, type ParamTarget, type Parameter, type Project } from "./types";
+import { formatCutoff } from "./automation";
+import { newId, type MasterParamKind, type ParamMapping, type ParamTarget, type Parameter, type Project, type TrackParamKind } from "./types";
 
 export const MAX_PARAMETERS = 64;
 export const MAX_MAPPINGS = 1024;
 export const MAX_CURVE_POINTS = 32;
 
 const unit = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
-const sameTarget = (a: ParamTarget, b: ParamTarget) => a.kind === b.kind && (a.kind !== "trackVolume" || b.kind !== "trackVolume" || a.trackId === b.trackId);
+export const TRACK_KINDS: TrackParamKind[] = ["trackVolume", "trackReverb", "trackChorus"];
+export const MASTER_KINDS: MasterParamKind[] = ["masterVolume", "masterLowpass", "masterHighpass"];
+export const isTrackTarget = (t: ParamTarget): t is Extract<ParamTarget, { trackId: string }> => "trackId" in t;
+const sameTarget = (a: ParamTarget, b: ParamTarget) => a.kind === b.kind && (!isTrackTarget(a) || !isTrackTarget(b) || a.trackId === b.trackId);
+
+/** What a target is called, without its track ("Volume", "Low-pass"). */
+export const KIND_LABEL: Record<ParamTarget["kind"], string> = {
+  trackVolume: "Volume",
+  trackReverb: "Reverb",
+  trackChorus: "Chorus",
+  masterVolume: "Volume",
+  masterLowpass: "Low-pass",
+  masterHighpass: "High-pass",
+};
+
+/** A level on a target's curve as shown: a share for volume and sends, a cutoff for filters. */
+export function formatTargetLevel(kind: ParamTarget["kind"], v: number): string {
+  if (kind === "masterLowpass") return formatCutoff(v, 1);
+  if (kind === "masterHighpass") return formatCutoff(v, 0);
+  return `${Math.round(v * 100)}%`;
+}
+
+/** A new mapping's levels at 0 and 1: volume and sends rise from none to as set; filters close from off. */
+function startCurve(kind: ParamTarget["kind"]) {
+  if (kind === "masterLowpass") return lineCurve(1, 0.4);
+  if (kind === "masterHighpass") return lineCurve(0, 0.5);
+  return lineCurve(0, 1);
+}
 
 /** A curve from `from` at 0 to `to` at 1. */
 export const lineCurve = (from: number, to: number) => [
@@ -30,13 +58,13 @@ export function curveAt(curve: { x: number; y: number }[], x: number): number {
   return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x);
 }
 
-/** Have `parameterId` move `target`, rising from silent to as mixed. One mapping per parameter and target. */
+/** Have `parameterId` move `target`. One mapping per parameter and target. */
 export function addMapping(p: Project, parameterId: string, target: ParamTarget, id = newId("map")): string | null {
   const all = (p.paramMappings ??= []);
   const existing = all.find((m) => m.parameterId === parameterId && sameTarget(m.target, target));
   if (existing) return existing.id;
   if (all.length >= MAX_MAPPINGS) return null;
-  all.push({ id, parameterId, target, curve: lineCurve(0, 1) });
+  all.push({ id, parameterId, target, curve: startCurve(target.kind) });
   return id;
 }
 
@@ -56,7 +84,7 @@ export function removeMapping(p: Project, id: string) {
 export function liveMappings(p: Project, parameters: Parameter[]): ParamMapping[] {
   const params = new Set(parameters.map((x) => x.id));
   const tracks = new Set(p.tracks.map((t) => t.id));
-  return (p.paramMappings ?? []).filter((m) => params.has(m.parameterId) && (m.target.kind !== "trackVolume" || tracks.has(m.target.trackId)));
+  return (p.paramMappings ?? []).filter((m) => params.has(m.parameterId) && (!isTrackTarget(m.target) || tracks.has(m.target.trackId)));
 }
 
 /** What the engine needs: each parameter's value now (by index), and the mappings by index. */
@@ -67,8 +95,8 @@ export function compileParameters(p: Project, parameters: Parameter[], values: R
   for (const m of liveMappings(p, parameters)) {
     const parameter = index.get(m.parameterId);
     if (parameter === undefined) continue;
-    if (m.target.kind === "masterVolume") mappings.push({ parameter, target: { kind: "masterVolume" }, curve: m.curve });
-    else mappings.push({ parameter, target: { kind: "trackVolume", track: tracks.get(m.target.trackId)! }, curve: m.curve });
+    const t = m.target;
+    mappings.push({ parameter, target: isTrackTarget(t) ? { kind: t.kind, track: tracks.get(t.trackId)! } : { kind: t.kind }, curve: m.curve });
   }
   return { parameterValues: parameters.slice(0, MAX_PARAMETERS).map((x) => unit(values[x.id] ?? x.default)), mappings };
 }
@@ -104,7 +132,12 @@ export function readMappings(v: unknown, trackIds: Set<string>): ParamMapping[] 
   for (const x of (Array.isArray(v) ? v : []).filter(isObj)) {
     if (out.length >= MAX_MAPPINGS || !goodId(x.id) || !goodId(x.parameterId) || !isObj(x.target)) continue;
     const t = x.target;
-    const target: ParamTarget | null = t.kind === "masterVolume" ? { kind: "masterVolume" } : t.kind === "trackVolume" && goodId(t.trackId) && trackIds.has(t.trackId) ? { kind: "trackVolume", trackId: t.trackId } : null;
+    const kind = t.kind as ParamTarget["kind"];
+    const target: ParamTarget | null = (MASTER_KINDS as string[]).includes(kind)
+      ? { kind: kind as MasterParamKind }
+      : (TRACK_KINDS as string[]).includes(kind) && goodId(t.trackId) && trackIds.has(t.trackId)
+        ? { kind: kind as TrackParamKind, trackId: t.trackId }
+        : null;
     if (!target) continue;
     const curve = (Array.isArray(x.curve) ? x.curve : [])
       .filter(isObj)
