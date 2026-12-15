@@ -13,6 +13,7 @@ import { assignChannels } from "../model/compile";
 import { drumName, drumRows } from "../model/drumKit";
 import { DrumSoundsCard } from "./DrumSoundsCard";
 import { Popover } from "./Popover";
+import { cellsBetween } from "../model/stepLine";
 import { addNote, deleteNotes, rollGridTicks, setVelocities } from "../model/notes";
 import { barTicksFor, beatTicks, tickToPosition } from "../model/time";
 import { newId, type Note } from "../model/types";
@@ -152,7 +153,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
     start();
   };
 
-  // Follow the pointer, filling in any steps a quick drag skipped along a row.
+  // Follow the pointer, filling in any steps a quick drag skipped.
   const onGridMove = (e: React.PointerEvent) => {
     const p = paint.current;
     if (!p) return;
@@ -160,12 +161,11 @@ export function StepGrid({ target }: { target: RollTarget }) {
     if (!el) return;
     const pitch = Number(el.dataset.pitch);
     const i = Number(el.dataset.step);
-    if (pitch === p.last.pitch) {
-      const [a, b] = p.last.i <= i ? [p.last.i, i] : [i, p.last.i];
-      for (let j = a; j <= b; j++) apply(pitch, j);
-    } else {
-      apply(pitch, i);
-    }
+    const from = { row: rows.indexOf(p.last.pitch), step: p.last.i };
+    const to = { row: rows.indexOf(pitch), step: i };
+    // Erasing a sound's last step can remove its row mid-drag: then there's no line to follow.
+    if (from.row < 0 || to.row < 0) apply(pitch, i);
+    else for (const c of cellsBetween(from, to)) apply(rows[c.row], c.step);
     p.last = { pitch, i };
   };
 

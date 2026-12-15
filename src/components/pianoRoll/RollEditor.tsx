@@ -26,6 +26,9 @@ import { RULER_H, VEL_BAR_H, VEL_BAR_H_COMPACT, VEL_H, VEL_H_COMPACT, type Drag,
 import { useNotePreview } from "./useNotePreview";
 import { useRollGestures } from "./useRollGestures";
 
+/** One wheel line, for mice that report lines rather than pixels. */
+const WHEEL_LINE_PX = 16;
+
 export function RollEditor({ target }: { target: RollTarget }) {
   const roll = useRoll();
   const compact = useCompact();
@@ -33,6 +36,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
   const velH = velOpen ? (compact ? VEL_H_COMPACT : VEL_H) : compact ? VEL_BAR_H_COMPACT : VEL_BAR_H;
   const playing = useTransport((s) => s.playing);
   const auditionClipId = useTransport((s) => s.auditionClipId);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLCanvasElement>(null);
   const keysRef = useRef<HTMLCanvasElement>(null);
@@ -198,15 +202,23 @@ export function RollEditor({ target }: { target: RollTarget }) {
     return () => cancelAnimationFrame(id);
   }, [playing, auditionClipId, draw]);
 
-  // ⌘-scroll zooms time, ⌥-scroll zooms pitch rows.
+  // ⌘-scroll zooms time, ⌥-scroll zooms pitch rows. The keys, ruler and
+  // velocity lane sit outside the scroll area, so they pass the wheel on to it.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    const body = bodyRef.current;
+    if (!el || !body) return;
     const onWheel = (e: WheelEvent) => {
-      if (!e.metaKey && !e.ctrlKey && !e.altKey) return;
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (el.contains(e.target as Node)) return; // it scrolls by itself
+        e.preventDefault();
+        const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? WHEEL_LINE_PX : 1;
+        el.scrollBy({ left: e.deltaX * unit, top: e.deltaY * unit, behavior: "instant" });
+        return;
+      }
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      const px = e.clientX - r.left;
+      const px = Math.max(0, e.clientX - r.left);
       const py = e.clientY - r.top;
       const g = live.current.geo;
       const delta = e.deltaY || e.deltaX;
@@ -218,7 +230,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
         zoomRollX(Math.exp(-delta * 0.01));
       }
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
+    body.addEventListener("wheel", onWheel, { passive: false });
     // Pinch zooms time, about the pinch centre.
     const unpinch = registerPinch(el, (factor, clientX, clientY) => {
       const r = el.getBoundingClientRect();
@@ -227,7 +239,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
       zoomRollX(factor);
     });
     return () => {
-      el.removeEventListener("wheel", onWheel);
+      body.removeEventListener("wheel", onWheel);
       unpinch();
     };
   }, []);
@@ -283,7 +295,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
 
   const px = (n: number) => `${n}px`;
   return (
-    <div className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px minmax(0, 1fr) ${velH}px` }}>
+    <div ref={bodyRef} className="roll-body" style={{ gridTemplateColumns: `${geo.keysW}px 1fr`, gridTemplateRows: `${RULER_H}px minmax(0, 1fr) ${velH}px` }}>
       <div className="roll-corner" />
       <canvas ref={rulerRef} className="roll-ruler" style={{ width: px(size.w), height: px(RULER_H) }} onPointerDown={onRulerPointerDown} onPointerMove={onRulerHover} />
       <canvas ref={keysRef} className="roll-keys" style={{ width: px(geo.keysW), height: px(size.h) }} onPointerDown={onKeysPointerDown} />

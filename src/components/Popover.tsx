@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { swallowClosingPress } from "../closingPress";
 
 interface Props {
   /** Screen point (e.g. from a click or an element's rect) to open at. */
@@ -11,7 +12,7 @@ interface Props {
   anchor?: HTMLElement | null;
 }
 
-/** Floating panel that closes on outside click or Escape and stays on screen. */
+/** Floating panel that closes on an outside press (which then does nothing else, closingPress.ts) or Escape, and stays on screen. */
 export function Popover({ at, onClose, children, className = "", anchor }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState(at);
@@ -30,7 +31,9 @@ export function Popover({ at, onClose, children, className = "", anchor }: Props
     const onDown = (e: PointerEvent) => {
       const target = e.target as Node;
       if (anchor?.contains(target)) return;
-      if (ref.current && !ref.current.contains(target)) onClose();
+      if (!ref.current || ref.current.contains(target)) return;
+      swallowClosingPress(e);
+      onClose();
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
