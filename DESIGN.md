@@ -109,6 +109,7 @@ Clip    { id, trackId, patternId, startTick: number,
 - **Timeline:** drag to move clips, edge-drag to resize/repeat, Alt-drag to place a linked copy, split at playhead, "extract loop" from a selection. The tempo and meter lanes edit change points.
 - **Piano roll:** opens the selected clip's pattern. Linked clips show a link badge. Audition mode cycles the pattern from its start at the current tempo, independent of the song position.
 - **Keyboard:** Space play/stop, Cmd-Z / Shift-Cmd-Z undo/redo, Cmd-C/V/D, Delete, Q quantize, L toggle loop region.
+- **Writing:** text in the app is short. Labels, hints, tooltips and dialogs say what's needed and don't explain what a user would reasonably understand (what a slider or a Delete button does, what undo is). A hint earns its place only when the behaviour isn't obvious.
 
 ## 5. File formats
 
