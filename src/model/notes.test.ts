@@ -13,9 +13,9 @@ import {
   quantizeNotes,
   resizeNotes,
   rollGridTicks,
-  setPatternLength,
   setVelocities,
 } from "./notes";
+import { setPatternLength } from "./clips";
 import { inScale, pitchName } from "./scales";
 import { PPQ, type Project } from "./types";
 
@@ -99,15 +99,14 @@ describe("note editing", () => {
 });
 
 describe("loop length", () => {
-  it("grows clips that played one pass, up to the next clip", () => {
+  it("grows its clips, pushing later ones along", () => {
     const base = edit(project(), (d) => {
-      d.clips.push({ ...d.clips[0], id: "c2", startTick: BAR * 2, lengthTicks: BAR * 2 });
+      d.clips.push({ ...d.clips[0], id: "c2", startTick: BAR * 2, });
       d.clips.push({ ...d.clips[0], id: "c3", startTick: BAR * 5 });
     });
     const p = edit(base, (d) => setPatternLength(d, "pat", BAR * 4));
     expect(p.patterns.pat.lengthTicks).toBe(BAR * 4);
-    // c1 grows until c2; c2 was two passes, so it is left alone; c3 grows fully.
-    expect(p.clips.map((c) => c.lengthTicks)).toEqual([BAR * 2, BAR * 2, BAR * 4]);
+    expect(p.clips.map((c) => [c.startTick / BAR, c.lengthTicks / BAR])).toEqual([[0, 4], [4, 4], [8, 4]]);
   });
 });
 

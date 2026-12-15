@@ -19,7 +19,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["Drag in bar numbers", "Move the playhead"],
       ["Double-click lane", "New loop (opens it in the editor)"],
       ["Drag · ⌥ drag", "Move clips · linked copy"],
-      ["Drag right edge", "Repeat the loop"],
+      ["Drag right edge", "Change the loop's length"],
       ["⌘T", "Split at the playhead"],
       ["⌘D", "Duplicate (linked)"],
       ["⌘U", "Make unique"],

@@ -1,32 +1,35 @@
 // Pure helpers for the track lanes: the clip drag preview, and snapping.
 
+import { produce } from "immer";
 import { mergeSpans, type Span } from "../../model/automation";
-import { automationFollows, clampMove } from "../../model/clips";
+import { automationFollows, clampMove, resizeClip } from "../../model/clips";
 import { gridTicks, snapTick, type SnapMode } from "../../model/time";
 import type { Clip, Project } from "../../model/types";
 
 /** A clip gesture in progress, drawn as a preview and applied on release. */
 export type Drag =
   | { kind: "move"; ids: string[]; dTick: number; dTrack: number; copy: boolean }
-  | { kind: "resize"; id: string; edge: "start" | "end"; tick: number };
+  | { kind: "resize"; id: string; tick: number; min: number };
 
 export interface DisplayClip extends Clip {
   ghost?: boolean;
   dragging?: boolean;
 }
 
-/** Clips as they should be drawn, including the live drag preview. */
-export function previewClips(p: Project, drag: Drag | null): DisplayClip[] {
+export interface Preview {
+  clips: DisplayClip[];
+  patterns: Project["patterns"];
+}
+
+/** The lanes as they should be drawn, including the live drag preview (a resize changes linked clips and the loop too). */
+export function previewLanes(p: Project, drag: Drag | null): Preview {
+  if (drag?.kind !== "resize") return { clips: previewClips(p, drag), patterns: p.patterns };
+  const after = produce(p, (d) => resizeClip(d, drag.id, drag.tick, drag.min));
+  return { clips: after.clips.map((c) => (c.id === drag.id ? { ...c, dragging: true } : c)), patterns: after.patterns };
+}
+
+function previewClips(p: Project, drag: Exclude<Drag, { kind: "resize" }> | null): DisplayClip[] {
   if (!drag) return p.clips;
-  if (drag.kind === "resize") {
-    return p.clips.map((c) => {
-      if (c.id !== drag.id) return c;
-      const end = c.startTick + c.lengthTicks;
-      if (drag.edge === "end") return { ...c, lengthTicks: Math.max(1, drag.tick - c.startTick), dragging: true };
-      const start = Math.min(drag.tick, end - 1);
-      return { ...c, startTick: start, lengthTicks: end - start, offsetTicks: c.offsetTicks + (start - c.startTick), dragging: true };
-    });
-  }
   const d = clampMove(p, drag.ids, drag.dTick, drag.dTrack);
   const shifted = (c: Clip): Clip => {
     const i = p.tracks.findIndex((t) => t.id === c.trackId) + d.deltaTrack;

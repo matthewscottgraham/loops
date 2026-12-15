@@ -6,6 +6,7 @@
 import { clearSpan, laySpan, liftSpan, mergeSpans, type LiftedSpan } from "./automation";
 import { clipNotes } from "./compile";
 import { keyAt } from "./keys";
+import { MIN_NOTE_TICKS } from "./notes";
 import { MAX_TRANSPOSE, newId, type AutoParam, type Clip, type Pattern, type Project } from "./types";
 
 const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
@@ -212,23 +213,90 @@ export function duplicateClips(p: Project, ids: string[], newIds?: string[]): st
 }
 
 /**
- * Move one edge of a clip. Dragging the right edge past the pattern length
- * repeats the loop; dragging the left edge trims (or reveals) the start.
+ * Clips grown at their ends on `trackIds`: push the ones after along, only as
+ * far as they must go, so none overlap. Their automation goes with them if it follows.
  */
-export function resizeClip(p: Project, id: string, edge: "start" | "end", tick: number, minLength: number) {
-  const c = p.clips.find((c) => c.id === id);
-  if (!c) return;
-  const end = clipEnd(c);
-  if (edge === "end") {
-    c.lengthTicks = Math.max(minLength, Math.round(tick) - c.startTick);
-  } else {
-    const start = Math.max(0, Math.min(Math.round(tick), end - minLength));
-    c.offsetTicks += start - c.startTick;
-    c.lengthTicks = end - start;
-    c.startTick = start;
-    normaliseOffset(p, c);
+function pushAlong(p: Project, trackIds: Set<string>) {
+  const moves: { from: Clip; to: Clip }[] = [];
+  for (const trackId of trackIds) {
+    let free = 0;
+    for (const c of p.clips.filter((x) => x.trackId === trackId).sort((x, y) => x.startTick - y.startTick)) {
+      if (c.startTick < free) {
+        const from = { ...c };
+        c.startTick = free;
+        moves.push({ from, to: c });
+      }
+      free = clipEnd(c);
+    }
   }
-  resolveOverlaps(p, [id]);
+  if (!automationFollows(p)) return;
+  // Lift everything before laying anything down, as clips can land where others were.
+  const carried = moves.flatMap(({ from, to }) => liftUnder(p, [from]).map((l) => ({ ...l, at: to.startTick })));
+  const track = (id: string) => p.tracks.find((t) => t.id === id)!;
+  for (const l of carried) clearSpan(track(l.trackId), { start: l.start, end: l.start + l.lifted.length }, Object.keys(l.lifted.lanes) as AutoParam[]);
+  for (const l of carried) laySpan(track(l.trackId), l.lifted, l.at);
+}
+
+/**
+ * Change a loop's length: notes past a shorter end are hidden, not deleted.
+ * Clips that play to the loop's end follow it, pushing later clips along as
+ * they grow; a clip that starts past the new end has nothing left to play and goes.
+ */
+export function setPatternLength(p: Project, patternId: string, lengthTicks: number) {
+  const pat = p.patterns[patternId];
+  if (!pat) return;
+  const old = pat.lengthTicks;
+  const len = Math.max(MIN_NOTE_TICKS, Math.round(lengthTicks));
+  if (len === old) return;
+  pat.lengthTicks = len;
+  const linked = p.clips.filter((c) => c.patternId === patternId);
+  for (const c of linked) {
+    const shownTo = c.offsetTicks + c.lengthTicks;
+    if (shownTo >= old || shownTo > len) c.lengthTicks = len - c.offsetTicks;
+  }
+  pushAlong(p, new Set(linked.map((c) => c.trackId)));
+  const gone = linked.filter((c) => c.lengthTicks <= 0).map((c) => c.id);
+  if (gone.length) deleteClips(p, gone);
+}
+
+/** More passes than any real song: a limit for damaged files. */
+const MAX_PASSES = 4096;
+
+/**
+ * Clips from older projects could be longer than their loop and repeat it.
+ * Each pass becomes a linked clip of its own, so no clip outlasts its loop.
+ */
+export function splitRepeats(clips: Clip[], patterns: Project["patterns"]): Clip[] {
+  return clips.flatMap((c) => {
+    const L = patterns[c.patternId].lengthTicks;
+    const offset = mod(c.offsetTicks, L);
+    const out: Clip[] = [{ ...c, offsetTicks: offset, lengthTicks: Math.min(c.lengthTicks, L - offset) }];
+    for (let at = clipEnd(out[0]); out.length < MAX_PASSES && clipEnd(c) - at >= MIN_NOTE_TICKS; at += L) {
+      out.push({ ...c, id: newId("clip"), startTick: at, offsetTicks: 0, lengthTicks: Math.min(L, clipEnd(c) - at) });
+    }
+    return out;
+  });
+}
+
+/**
+ * Move a clip's end to `tick`. That's the loop's end too: moving it changes
+ * the loop's length, for every linked clip. A clip that stops short of the
+ * loop's end shows more or less of it first. Later clips are pushed along.
+ */
+export function resizeClip(p: Project, id: string, tick: number, minLength: number) {
+  const c = p.clips.find((c) => c.id === id);
+  const pat = c && p.patterns[c.patternId];
+  if (!c || !pat) return;
+  const length = Math.max(minLength, Math.round(tick) - c.startTick);
+  if (length === c.lengthTicks) return;
+  const loopEnd = c.offsetTicks + length;
+  if (c.offsetTicks + c.lengthTicks >= pat.lengthTicks || loopEnd > pat.lengthTicks) {
+    c.lengthTicks = pat.lengthTicks - c.offsetTicks; // at the loop's end, so it follows
+    setPatternLength(p, pat.id, loopEnd);
+  } else {
+    c.lengthTicks = length;
+    pushAlong(p, new Set([c.trackId]));
+  }
 }
 
 /** Split clips that span `tick` into two linked halves. Returns the new right-hand ids. */

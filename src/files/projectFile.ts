@@ -9,6 +9,7 @@ import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { MASTER_PARAMS, normalizePoints, PARAM_ORDER, paramsFor } from "../model/automation";
 import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Section, type SectionEnd, type Track } from "../model/types";
 import { cleanDrumRows } from "../model/drumKit";
+import { splitRepeats } from "../model/clips";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
 import { newId, type LoopsDocument, type Song } from "../model/types";
 import { liveMappings, readMappings, readParameters } from "../model/parameters";
@@ -222,7 +223,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     if (source) patterns[id].source = source;
   }
 
-  const clips: Clip[] = arr(p.clips)
+  const readClips: Clip[] = arr(p.clips)
     .filter(isObj)
     .filter((c) => typeof c.id === "string" && trackIds.has(c.trackId as string) && typeof c.patternId === "string" && Object.prototype.hasOwnProperty.call(patterns, c.patternId))
     .map((c) => {
@@ -239,6 +240,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
       if (bool(c.muted)) clip.muted = true;
       return clip;
     });
+  const clips = splitRepeats(readClips, patterns);
 
   const tempoMap = arr(p.tempoMap)
     .filter(isObj)

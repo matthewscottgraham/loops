@@ -153,7 +153,7 @@ describe("the project file with automation", () => {
     const text = serializeProject(p);
     expect(JSON.parse(text).format).toBe(FILE_FORMAT);
     expect(FILE_FORMAT).toBeGreaterThanOrEqual(4);
-    expect(parseProject(text)).toEqual(p);
+    expect(parseProject(text).tracks).toEqual(p.tracks);
   });
   it("cleans up bad lanes", () => {
     const raw = JSON.parse(serializeProject(project()));

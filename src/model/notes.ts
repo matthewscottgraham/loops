@@ -172,25 +172,6 @@ export function quantizeNotes(p: Project, patternId: string, ids: string[], grid
   resolveNoteOverlaps(pat, ids);
 }
 
-/**
- * Change a loop's length. Clips that played exactly one pass of it follow,
- * growing only as far as the next clip on their track.
- */
-export function setPatternLength(p: Project, patternId: string, lengthTicks: number) {
-  const pat = pattern(p, patternId);
-  const old = pat.lengthTicks;
-  const len = Math.max(MIN_NOTE_TICKS, Math.round(lengthTicks));
-  if (len === old) return;
-  pat.lengthTicks = len;
-  for (const c of p.clips) {
-    if (c.patternId !== patternId || c.lengthTicks !== old || c.offsetTicks !== 0) continue;
-    const next = p.clips
-      .filter((o) => o.trackId === c.trackId && o.startTick >= c.startTick + old && o.id !== c.id)
-      .reduce((m, o) => Math.min(m, o.startTick), Infinity);
-    c.lengthTicks = Math.min(len, next - c.startTick);
-  }
-}
-
 export interface NoteClipboard {
   /** Start relative to the earliest copied note. */
   notes: Omit<Note, "id">[];

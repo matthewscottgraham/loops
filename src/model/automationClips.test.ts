@@ -102,12 +102,11 @@ describe("automation follows clips", () => {
     expect(valueAt(lane(p, "drums", "volume"), 6 * BAR - 1)).toBe(1);
   });
 
-  it("stays put for delete, trim, resize and split", () => {
+  it("stays put for delete, resize and split", () => {
     const p = project();
     const before = structuredClone(p.tracks[0].automation);
     deleteClips(p, ["c"]);
-    resizeClip(p, "a", "start", BAR + PPQ, PPQ);
-    resizeClip(p, "b", "end", 2 * BAR + PPQ * 2, PPQ);
+    resizeClip(p, "b", 2 * BAR + PPQ * 2, PPQ);
     splitClips(p, ["a"], BAR + 2 * PPQ);
     expect(p.tracks[0].automation).toEqual(before);
   });

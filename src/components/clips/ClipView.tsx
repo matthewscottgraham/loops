@@ -1,5 +1,4 @@
-// One clip in a track lane: its name, a sketch of its notes, repeat lines,
-// and the trim/resize edges.
+// One clip in a track lane: its name, a sketch of its notes, and the edge that sets its length.
 
 import { memo, useMemo } from "react";
 import { loopKeyAt, patternNotes } from "../../model/chordParts";
@@ -43,9 +42,6 @@ export const ClipView = memo(
       return [Math.min(...ps) - 5, Math.max(...ps) + 5];
     }, [pattern, keys, clip.startTick, drum]);
     const span = Math.max(hi - lo + 1, 12);
-    const repeats: number[] = [];
-    const L = pattern.lengthTicks;
-    for (let t = clip.startTick - (clip.offsetTicks % L) + L; t < clip.startTick + clip.lengthTicks; t += L) repeats.push(t - clip.startTick);
     const cls = ["clip", dim && "dim", clip.muted && "muted", selected && "selected", ghost && "ghost", dragging && "dragging", editing && "editing"].filter(Boolean).join(" ");
 
     return (
@@ -66,9 +62,6 @@ export const ClipView = memo(
           {clip.muted && <span className="clip-badge">Muted</span>}
         </div>
         <svg className="notes" viewBox={`0 0 ${Math.max(1, clip.lengthTicks)} 100`} preserveAspectRatio="none">
-          {repeats.map((x) => (
-            <line key={x} x1={x} x2={x} y1={0} y2={100} className="repeat-line" vectorEffect="non-scaling-stroke" />
-          ))}
           {notes.map((n, i) => (
             <rect
               key={i}
@@ -82,10 +75,7 @@ export const ClipView = memo(
           ))}
         </svg>
         {!ghost && (
-          <>
-            <div className="edge edge-start" title="Drag to trim the start" />
-            <div className="edge edge-end" title="Drag to resize; past the loop's end it repeats" />
-          </>
+          <div className="edge" title="Drag to change the loop's length" />
         )}
       </div>
     );

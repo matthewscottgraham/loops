@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createDemoProject } from "../../model/demoProject";
 import { emptyProject } from "../../files/projectFile";
-import { previewClips, snapAtOrBefore } from "./previewClips";
+import { previewLanes, snapAtOrBefore, type Drag } from "./previewClips";
+import type { Project } from "../../model/types";
+
+const previewClips = (p: Project, drag: Drag | null) => previewLanes(p, drag).clips;
 
 describe("track lane helpers", () => {
   it("snaps to the grid line at or before the pointer", () => {
@@ -28,10 +31,13 @@ describe("track lane helpers", () => {
     expect(shown.find((x) => x.id === `ghost:${c.id}`)).toMatchObject({ ghost: true, startTick: c.startTick + 3840 });
   });
 
-  it("previews trimming the start: the loop keeps its place in time", () => {
+  it("previews a longer loop on every linked clip, pushed along", () => {
     const p = createDemoProject();
-    const c = p.clips[0];
-    const shown = previewClips(p, { kind: "resize", id: c.id, edge: "start", tick: c.startTick + 960 })[0];
-    expect(shown).toMatchObject({ startTick: c.startTick + 960, lengthTicks: c.lengthTicks - 960, offsetTicks: c.offsetTicks + 960 });
+    const bass = p.clips.filter((c) => p.patterns[c.patternId].name === "Bass line");
+    const last = bass[1];
+    const shown = previewLanes(p, { kind: "resize", id: last.id, tick: last.startTick + 6 * 3840, min: 3840 });
+    expect(shown.patterns[last.patternId].lengthTicks).toBe(6 * 3840);
+    expect(shown.clips.filter((c) => c.patternId === last.patternId).map((c) => [c.startTick / 3840, c.lengthTicks / 3840])).toEqual([[0, 6], [6, 6]]);
+    expect(p.patterns[last.patternId].lengthTicks).toBe(4 * 3840);
   });
 });

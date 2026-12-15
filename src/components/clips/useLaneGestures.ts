@@ -1,5 +1,5 @@
 // Pointer gestures in the track lanes: select, move (Alt = linked copy),
-// resize (right edge repeats the loop, left edge trims) and marquee.
+// resize (the right edge sets the loop's length) and marquee.
 //
 // There are no tool modes; the pointer decides. A mouse drag on empty lane
 // draws a selection box (the wheel scrolls). A finger scrolls the song (the
@@ -83,8 +83,7 @@ export function useLaneGestures({ k, containerRef, renaming, onEmptyTap }: LaneG
       selectClips(ids);
     }
 
-    const target = e.target as HTMLElement;
-    const edge = target.classList.contains("edge-start") ? "start" : target.classList.contains("edge-end") ? "end" : null;
+    const resizing = (e.target as HTMLElement).classList.contains("edge");
     const startX = e.clientX;
     const startY = e.clientY;
     let moved = false;
@@ -99,9 +98,12 @@ export function useLaneGestures({ k, containerRef, renaming, onEmptyTap }: LaneG
       if (!moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
       moved = true;
       const mode = useView.getState().snap;
-      if (edge) {
-        const from = edge === "end" ? clip.startTick + clip.lengthTicks : clip.startTick;
-        updateDrag({ kind: "resize", id, edge, tick: snapTick(p.ppq, p.meterMap, from + dx / k, mode) });
+      if (resizing) {
+        const from = clip.startTick + clip.lengthTicks;
+        const tick = snapTick(p.ppq, p.meterMap, from + dx / k, mode);
+        const d = dragRef.current;
+        if (d?.kind === "resize" && d.tick === tick) return; // the preview is worked out from the whole song
+        updateDrag({ kind: "resize", id, tick, min: mode === "off" ? p.ppq / 4 : gridTicks(p.ppq, p.meterMap, tick, mode) });
       } else {
         const start = snapTick(p.ppq, p.meterMap, clip.startTick + dx / k, mode);
         // Clips stay on their own track: a loop belongs to its instrument.
@@ -116,9 +118,7 @@ export function useLaneGestures({ k, containerRef, renaming, onEmptyTap }: LaneG
       if (!moved || !d || ev.type === "pointercancel") return;
       const edit = useProject.getState().edit;
       if (d.kind === "resize") {
-        const mode = useView.getState().snap;
-        const min = mode === "off" ? p.ppq / 4 : gridTicks(p.ppq, p.meterMap, d.tick, mode);
-        edit(d.edge === "end" ? "Resize clip" : "Trim clip", (draft) => resizeClip(draft, d.id, d.edge, d.tick, min));
+        edit("Change loop length", (draft) => resizeClip(draft, d.id, d.tick, d.min));
       } else if (d.copy) {
         const created = d.ids.map(() => newId("clip"));
         edit("Copy clips", (draft) => void copyClips(draft, d.ids, d.dTick, d.dTrack, created));

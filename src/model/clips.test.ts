@@ -12,6 +12,7 @@ import {
   resizeClip,
   resolveOverlaps,
   splitClips,
+  splitRepeats,
 } from "./clips";
 import { clipNotes, compileProject } from "./compile";
 import { createDemoProject } from "./demoProject";
@@ -94,15 +95,72 @@ describe("clip edits", () => {
     expect(span(p.clips.find((x) => x.id === d)!)).toEqual([4, 8]);
   });
 
-  it("resizes the end to repeat the loop and the start to trim it", () => {
-    const p = project();
-    resizeClip(p, "a", "end", 6 * BAR, PPQ);
-    expect(p.clips[0].lengthTicks).toBe(6 * BAR);
-    expect(clipNotes(p.clips[0], p.patterns.pat, p).length).toBe(24);
-    resizeClip(p, "a", "start", 2 * BAR + 2 * PPQ, PPQ);
-    expect(p.clips[0]).toMatchObject({ startTick: 2 * BAR + 2 * PPQ, offsetTicks: 2 * PPQ });
-    resizeClip(p, "a", "start", 100 * BAR, PPQ);
-    expect(p.clips[0].lengthTicks).toBe(PPQ);
+  describe("dragging a clip's end", () => {
+    /** One-bar clips of the one-bar loop at these bars. */
+    const at = (...bars: number[]) => {
+      const p = project();
+      p.clips = bars.map((b, i) => ({ ...p.clips[0], id: `c${i}`, startTick: b * BAR, lengthTicks: BAR }));
+      return p;
+    };
+    const heard = (p: Project) => p.clips.flatMap((c) => clipNotes(c, p.patterns[c.patternId], p).map((n) => `${n.tick}:${n.pitch}`)).sort();
+
+    it("adds bars to the loop and its linked clips, pushing later ones along", () => {
+      const p = at(0, 4, 6, 7);
+      resizeClip(p, "c0", 3 * BAR, PPQ);
+      expect(p.patterns.pat.lengthTicks).toBe(3 * BAR);
+      expect(p.clips.map((c) => [c.startTick / BAR, c.lengthTicks / BAR])).toEqual([[0, 3], [4, 3], [7, 3], [10, 3]]);
+      expect(clipNotes(p.clips[0], p.patterns.pat, p)).toHaveLength(4); // the new bars are empty
+    });
+
+    it("hides notes in every linked clip, and brings them back", () => {
+      const p = at(0, 4);
+      resizeClip(p, "c1", 4 * BAR + 2 * PPQ, PPQ);
+      expect(p.clips.map((c) => c.lengthTicks)).toEqual([2 * PPQ, 2 * PPQ]);
+      expect(heard(p)).toHaveLength(4);
+      expect(p.patterns.pat.notes).toHaveLength(4);
+      resizeClip(p, "c0", BAR, PPQ);
+      expect(heard(p)).toHaveLength(8);
+    });
+
+    it("pushes clips of other loops too, with their automation, and leaves other tracks", () => {
+      const p = at(0);
+      p.patterns.other = { ...p.patterns.pat, id: "other" };
+      p.clips.push({ ...p.clips[0], id: "x", patternId: "other", startTick: BAR }, { ...p.clips[0], id: "y", patternId: "other", trackId: p.tracks[1].id, startTick: BAR });
+      p.tracks[0].automation = { pan: [{ tick: BAR, value: 0.2 }, { tick: BAR + PPQ, value: 0.8 }] };
+      resizeClip(p, "c0", 2 * BAR, PPQ);
+      expect(p.clips.map((c) => c.startTick / BAR)).toEqual([0, 2, 1]);
+      expect(p.tracks[0].automation.pan).toContainEqual({ tick: 2 * BAR + PPQ, value: 0.8 });
+      expect(p.tracks[0].automation.pan).not.toContainEqual({ tick: BAR + PPQ, value: 0.8 });
+    });
+
+    it("shows more or less of the loop from a clip that stops short of its end", () => {
+      const p = at(0);
+      splitClips(p, ["c0"], 2 * PPQ);
+      p.clips[1].startTick = 4 * BAR;
+      resizeClip(p, "c0", 3 * PPQ, PPQ);
+      expect([p.clips[0].lengthTicks, p.patterns.pat.lengthTicks]).toEqual([3 * PPQ, BAR]);
+      resizeClip(p, "c0", 2 * BAR, PPQ);
+      expect(p.patterns.pat.lengthTicks).toBe(2 * BAR);
+      expect(p.clips[1]).toMatchObject({ offsetTicks: 2 * PPQ, lengthTicks: BAR + 2 * PPQ });
+    });
+
+    it("removes a clip that starts past the new end", () => {
+      const p = at(0, 4);
+      splitClips(p, ["c1"], 4 * BAR + 2 * PPQ);
+      resizeClip(p, "c0", PPQ, PPQ);
+      expect(p.clips.map((c) => c.id)).toEqual(["c0", "c1"]);
+    });
+  });
+
+  it("splits an older project's repeating clip into linked clips that sound the same", () => {
+    const p = project(); // "a": four passes of one bar
+    Object.assign(p.clips[0], { startTick: BAR, offsetTicks: 2 * PPQ, transpose: 5 });
+    const before = clipNotes(p.clips[0], p.patterns.pat, p);
+    const clips = splitRepeats(p.clips, p.patterns);
+    expect(clips.map((c) => [c.startTick / BAR, c.lengthTicks / BAR, c.offsetTicks])).toEqual([[1, 0.5, 2 * PPQ], [1.5, 1, 0], [2.5, 1, 0], [3.5, 1, 0], [4.5, 0.5, 0]]);
+    expect(clips.flatMap((c) => clipNotes(c, p.patterns.pat, p))).toEqual(before);
+    expect(new Set(clips.map((c) => c.id)).size).toBe(5);
+    expect(splitRepeats(clips, p.patterns)).toEqual(clips);
   });
 
   it("splits at a tick into linked halves", () => {

@@ -499,7 +499,6 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .clip.muted .clip-name { text-decoration: line-through; }
 .clip.muted svg.notes { opacity: 0.5; }
 .clip svg.notes { position: absolute; top: 16px; left: 0; width: 100%; height: calc(100% - 18px); }
-.repeat-line { stroke: color-mix(in srgb, var(--overlay) 25%, transparent); stroke-width: 1; stroke-dasharray: 3 3; }
 
 .playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: color-mix(in srgb, var(--overlay) 60%, transparent); pointer-events: none; z-index: 2; }
 .playhead.playing { background: var(--strong); }
@@ -623,9 +622,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .clip.selected { box-shadow: 0 0 0 1.5px var(--strong); z-index: 2; }
 .clip.dragging { opacity: 0.75; z-index: 3; cursor: grabbing; }
 .clip.ghost { opacity: 0.6; border-style: dashed; z-index: 3; pointer-events: none; }
-.clip .edge { position: absolute; top: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 2; }
-.clip .edge-start { left: 0; }
-.clip .edge-end { right: 0; }
+.clip .edge { position: absolute; top: 0; right: 0; bottom: 0; width: 7px; cursor: ew-resize; z-index: 2; }
 .clip .edge:hover { background: color-mix(in srgb, var(--overlay) 18%, transparent); }
 .clip-label .inline-edit { padding: 0 3px; font-size: 11px; }
 .marquee { position: fixed; z-index: 50; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); pointer-events: none; }

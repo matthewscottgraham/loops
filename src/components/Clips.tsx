@@ -17,7 +17,7 @@ import { openLanes } from "../state/automation";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
 import { NewLoopButton } from "./clips/NewLoopButton";
-import { carriedSpans, previewClips, snapAtOrBefore } from "./clips/previewClips";
+import { carriedSpans, previewLanes, snapAtOrBefore } from "./clips/previewClips";
 import { useLaneGestures } from "./clips/useLaneGestures";
 import { useLoopDrop } from "./clips/useLoopDrop";
 
@@ -38,7 +38,7 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
   const { drag, marquee, onLanePointerDown } = useLaneGestures({ k, containerRef, renaming, onEmptyTap: openLaneMenu });
   const drop = useLoopDrop(containerRef, k);
 
-  const display = useMemo(() => previewClips(project, drag), [project, drag]);
+  const display = useMemo(() => previewLanes(project, drag), [project, drag]);
   const carried = useMemo(() => carriedSpans(project, drag), [project, drag]);
   const linkCounts = useMemo(() => {
     const m = new Map<string, number>();
@@ -102,10 +102,10 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
           >
             {drop?.trackId === t.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: t.color }} />}
             {!project.clips.some((c) => c.trackId === t.id) && !drop && <NewLoopButton trackId={t.id} k={k} hint={i === 0 && project.clips.length === 0} />}
-            {display
+            {display.clips
               .filter((c) => c.trackId === t.id)
               .map((c) => {
-                const pattern = project.patterns[c.patternId];
+                const pattern = display.patterns[c.patternId];
                 if (!pattern) return null;
                 return (
                   <ClipView

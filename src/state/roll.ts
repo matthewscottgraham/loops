@@ -3,7 +3,7 @@
 
 import { create } from "zustand";
 import { coarsePointer, isCompact } from "../compact";
-import { makeUnique } from "../model/clips";
+import { makeUnique, setPatternLength } from "../model/clips";
 import {
   copyNotes,
   copyNotesToClipboard,
@@ -13,7 +13,6 @@ import {
   pasteNotes,
   quantizeNotes,
   rollGridTicks,
-  setPatternLength,
   type NoteClipboard,
   type RollGrid,
 } from "../model/notes";

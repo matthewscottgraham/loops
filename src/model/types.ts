@@ -82,7 +82,7 @@ export interface Clip {
   trackId: Id;
   patternId: Id;
   startTick: number;
-  /** May exceed the pattern length: the pattern repeats to fill it. */
+  /** At most what the pattern has after `offsetTicks`: clips don't repeat their loop. */
   lengthTicks: number;
   /** Where inside the pattern playback starts. */
   offsetTicks: number;
