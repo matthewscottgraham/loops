@@ -110,6 +110,8 @@ enum Garbage {
 pub struct Shared {
     pub playing: AtomicBool,
     tick_bits: AtomicU64,
+    /// The tempo at the tick, with the parameters driving it (f32 bits).
+    bpm_bits: AtomicU32,
     pub auditioning: AtomicBool,
     audition_tick_bits: AtomicU64,
     /// Max absolute output sample since last read (f32 bits; positive
@@ -133,6 +135,7 @@ impl Shared {
         Shared {
             playing: AtomicBool::new(false),
             tick_bits: AtomicU64::new(0f64.to_bits()),
+            bpm_bits: AtomicU32::new(120f32.to_bits()),
             auditioning: AtomicBool::new(false),
             audition_tick_bits: AtomicU64::new(0f64.to_bits()),
             peak_bits: AtomicU32::new(0),
@@ -175,6 +178,11 @@ impl Shared {
 
     pub fn tick(&self) -> f64 {
         f64::from_bits(self.tick_bits.load(Ordering::Relaxed))
+    }
+
+    /// The song's tempo now, with the parameters driving it.
+    pub fn bpm(&self) -> f32 {
+        f32::from_bits(self.bpm_bits.load(Ordering::Relaxed))
     }
 
     pub fn audition_tick(&self) -> f64 {
@@ -713,6 +721,7 @@ impl Player {
         self.shared.playing.store(seq.is_playing(), Ordering::Relaxed);
         self.shared.count_in.store(seq.count_in_beats(), Ordering::Relaxed);
         self.shared.tick_bits.store(seq.tick().to_bits(), Ordering::Relaxed);
+        self.shared.bpm_bits.store((seq.bpm() as f32).to_bits(), Ordering::Relaxed);
         // After its tick: see `Shared::song`.
         self.shared.song.store(deck.song, Ordering::Release);
         self.shared.auditioning.store(self.audition.is_playing(), Ordering::Relaxed);
@@ -1169,5 +1178,63 @@ mod tests {
         controller.play_stinger(empty, 0.0, JumpWhen::Now, 0.5, false);
         hear(&mut player, 0.1);
         assert_eq!(shared.stinger(), StingerState::None);
+    }
+
+    fn tempo_mapping(from: f32, to: f32) -> MappingIn {
+        MappingIn { parameter: 0, target: ParamTarget::Tempo, curve: vec![CurvePoint { x: 0.0, y: from }, CurvePoint { x: 1.0, y: to }] }
+    }
+
+    /// A parameter speeds the song up or slows it down, between half and double.
+    #[test]
+    fn a_parameter_drives_the_tempo() {
+        let (controller, mut player) = player();
+        let shared = controller.shared().clone();
+        let mut m = drone(60);
+        m.parameter_values = vec![0.0];
+        m.mappings = vec![tempo_mapping(0.5, 1.0)];
+        controller.set_playback_model(&m, 1);
+        controller.send(Command::Play);
+        hear(&mut player, 1.0);
+        assert!((shared.tick() - 1920.0).abs() < 1.0, "as set at 0.5: {}", shared.tick());
+        controller.set_parameter(0, 1.0, None);
+        hear(&mut player, PARAMETER_GLIDE_SECONDS + 0.01);
+        assert!((shared.bpm() - 240.0).abs() < 0.01, "{}", shared.bpm());
+        let from = shared.tick();
+        hear(&mut player, 1.0);
+        assert!((shared.tick() - from - 3840.0).abs() < 1.0, "{}", shared.tick() - from);
+        // Two of them can't take it past double, or half.
+        for (y, bpm) in [(1.0, 240.0), (0.0, 60.0)] {
+            m.parameter_values = vec![1.0];
+            m.mappings = vec![tempo_mapping(y, y), tempo_mapping(y, y)];
+            controller.set_playback_model(&m, 1);
+            hear(&mut player, 0.01);
+            assert!((shared.bpm() - bpm).abs() < 0.01, "{}", shared.bpm());
+        }
+        // Without it, the song's own tempo again.
+        m.mappings.clear();
+        controller.set_playback_model(&m, 1);
+        hear(&mut player, 0.01);
+        assert_eq!(shared.bpm(), 120.0);
+    }
+
+    /// A stinger's hit still lands on the bar at a driven tempo, following it or not.
+    #[test]
+    fn stingers_land_at_a_driven_tempo() {
+        for (own, start) in [(false, 1920.0), (true, 2880.0)] {
+            let (controller, mut player) = player();
+            let shared = controller.shared().clone();
+            // Half speed: the same second of pickup is half as many ticks.
+            let mut m = drone(60);
+            m.parameter_values = vec![0.0];
+            m.mappings = vec![tempo_mapping(0.0, 0.0)];
+            controller.set_playback_model(&m, 1);
+            controller.send(Command::Play);
+            hear(&mut player, 0.1);
+            let mut sting = fanfare(1920);
+            sting.parameter_values = vec![0.0];
+            controller.play_stinger(sting, 1920.0, JumpWhen::Bar, 1.0, own);
+            let at = until(&mut player, &shared, StingerState::Playing);
+            assert!((at - start).abs() < 6.0, "own {own}: starts at {at}");
+        }
     }
 }

@@ -81,6 +81,8 @@ pub struct Sequencer {
     /// A requested jump: at this tick, go to that one. It takes the place of
     /// a section's own end there.
     pending: Option<(f64, f64)>,
+    /// How much faster than set the parameters make the song.
+    tempo_scale: f64,
     /// A tempo to follow in place of the song's own.
     tempo: Option<f64>,
 }
@@ -116,6 +118,7 @@ impl Sequencer {
             next_beat: (0.0, true),
             count_in: CountIn::default(),
             pending: None,
+            tempo_scale: 1.0,
             tempo: None,
         }
     }
@@ -148,6 +151,7 @@ impl Sequencer {
     fn send_mix(&mut self, sink: &mut impl MidiSink) {
         let mapped = !self.song.mappings.is_empty();
         self.master_gain = if mapped { self.song.master_gain(&self.params).clamp(0.0, 1.0) } else { 1.0 };
+        self.tempo_scale = if mapped { self.song.tempo_scale(&self.params) } else { 1.0 };
         self.peak = [0.0; NUM_CHANNELS];
         self.sends = [[0.0; 2]; NUM_CHANNELS];
         self.send_gain = [[if mapped { 0.0 } else { 1.0 }; 2]; NUM_CHANNELS];
@@ -304,7 +308,7 @@ impl Sequencer {
             let turn_at = turn.map_or(f64::INFINITY, |t| t.0);
             let (cost, end) = match lead {
                 Lead::Beats(_) => (1.0, turn_at),
-                Lead::Seconds(_) => (60.0 / (self.song.bpm_at(pos) * self.song.ppq), self.song.tempo_change_after(pos).map_or(turn_at, |t| t.min(turn_at))),
+                Lead::Seconds(_) => (60.0 / (self.song.bpm_at(pos) * self.tempo_scale * self.song.ppq), self.song.tempo_change_after(pos).map_or(turn_at, |t| t.min(turn_at))),
             };
             if pos + left / cost <= end {
                 let from = pos + left / cost;
@@ -325,9 +329,9 @@ impl Sequencer {
         0.0
     }
 
-    /// The tempo here: the song's, unless it's following another's.
+    /// The tempo here: the song's with its parameters, unless it's following another's.
     pub fn bpm(&self) -> f64 {
-        self.tempo.unwrap_or_else(|| self.song.bpm_at(self.tick))
+        self.tempo.unwrap_or_else(|| self.song.bpm_at(self.tick) * self.tempo_scale)
     }
 
     /// Go at this tempo instead of the song's own (None: its own).

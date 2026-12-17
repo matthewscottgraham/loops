@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseDocument, serializeDocument } from "../files/projectFile";
 import { singleSongDocument } from "./songs";
 import { createDemoProject } from "./demoProject";
-import { addMapping, compileParameters, curveAt, formatTargetLevel, nextParameterName, readMappings, removeMapping, setMappingEnds } from "./parameters";
+import { addMapping, compileParameters, drivenTempo, curveAt, formatTargetLevel, nextParameterName, readMappings, removeMapping, setMappingEnds } from "./parameters";
 import type { Parameter } from "./types";
 
 const params: Parameter[] = [
@@ -114,5 +114,20 @@ describe("parameters", () => {
       new Set(["t"]),
     );
     expect(read!.map((m) => m.target)).toEqual([{ kind: "trackChorus", trackId: "t" }, { kind: "masterHighpass" }]);
+  });
+
+  it("move the tempo, from half to double", () => {
+    const p = produce(createDemoProject(), (d) => {
+      addMapping(d, "p1", { kind: "tempo" }, "t");
+    });
+    expect(["0", "0.5", "1"].map((v) => formatTargetLevel("tempo", Number(v)))).toEqual(["0.50×", "1.00×", "2.00×"]);
+    const { mappings } = compileParameters(p, params, {});
+    expect(mappings[0].target).toEqual({ kind: "tempo" });
+    expect(drivenTempo(mappings, [0])).toBe(1);
+    expect(drivenTempo(mappings, [1])).toBeCloseTo(1.3, 1);
+    const double = { ...mappings[0], curve: [{ x: 0, y: 1 }] };
+    expect(drivenTempo([double, double], [0])).toBe(2);
+    const read = readMappings([{ id: "a", parameterId: "p1", target: { kind: "tempo" }, curve: [{ x: 0, y: 0.5 }] }], new Set());
+    expect(read![0].target).toEqual({ kind: "tempo" });
   });
 });

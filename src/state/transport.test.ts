@@ -44,7 +44,7 @@ const { useProject } = await import("./project");
 const { useSongs } = await import("./songs");
 
 const event = (tick: number, countIn: number): TransportEvent =>
-  ({ tick, countIn, playing: true, peak: 0, auditioning: false, auditionTick: 0, song: loaded, pendingSong: null });
+  ({ tick, countIn, playing: true, peak: 0, auditioning: false, auditionTick: 0, song: loaded, pendingSong: null, bpm: 120 });
 
 describe("Stop", () => {
   it("stops a loop playing on its own, leaving the cursor", async () => {
@@ -209,5 +209,17 @@ describe("crossing over to another song", () => {
     // Stop ends it and leaves the cursor, as with a loop playing alone.
     await stop();
     expect(state()).toMatchObject({ stinger: null, cursorTick: 960 });
+  });
+
+  it("moves the playhead at the tempo a parameter drives", async () => {
+    await play();
+    now += 1000;
+    const { ppq } = useProject.getState().project;
+    report({ ...event(0, 0), bpm: 240 });
+    now += 100;
+    runFrame();
+    expect(state().displayTick).toBeCloseTo(0.4 * ppq);
+    await stop();
+    expect(state().bpm).toBeNull();
   });
 });

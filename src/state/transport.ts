@@ -35,6 +35,8 @@ interface TransportState {
   pendingJump: [number, number] | null;
   /** The song waiting to start: pendingJump then says when, and where in that song. */
   pendingSongId: string | null;
+  /** The tempo playing, as the engine last reported it: a parameter may drive it. */
+  bpm: number | null;
   /** The stinger waiting or playing. */
   stinger: { songId: string; waiting: boolean } | null;
 }
@@ -51,6 +53,7 @@ export const useTransport = create<TransportState>()(() => ({
   pendingJump: null,
   pendingSongId: null,
   stinger: null,
+  bpm: null,
 }));
 
 const set = useTransport.setState;
@@ -98,7 +101,7 @@ export async function stop() {
   const cursorTick = wasPlaying ? get().cursorTick : 0;
   holdForCountIn = false;
   cue = null;
-  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0, pendingJump: null, pendingSongId: null });
+  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0, pendingJump: null, pendingSongId: null, bpm: null });
   await engine.stop();
   await engine.seek(cursorTick);
 }
@@ -329,7 +332,7 @@ function startAnimation() {
     }
     const { project } = useProject.getState();
     const elapsed = Math.min(performance.now() - lastEngineAt, MAX_EXTRAPOLATE_MS);
-    let tick = lastEngineTick + (elapsed * bpmAt(project.tempoMap, lastEngineTick) * project.ppq) / 60000;
+    let tick = lastEngineTick + (elapsed * (get().bpm ?? bpmAt(project.tempoMap, lastEngineTick)) * project.ppq) / 60000;
     const lr = project.loopRegion;
     if (lr?.enabled && lastEngineTick < lr.endTick && tick >= lr.endTick) {
       tick = lr.startTick + (tick - lr.endTick);
@@ -370,6 +373,8 @@ export function initTransport() {
       // Not another song's tick: one just left, or not shown yet.
       lastEngineTick = e.tick;
       lastEngineAt = performance.now();
+      const bpm = get().playing && e.playing ? (e.bpm ?? null) : null;
+      if (bpm !== get().bpm) set({ bpm });
     } else if (!e.playing && !e.auditioning && !get().playing) {
       // Stopped just as another song started: put the one on screen back.
       loadedId = null;

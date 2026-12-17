@@ -2,6 +2,7 @@
 // browser (vite dev server) for layout work. Simulates the transport only.
 
 import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
+import { drivenTempo } from "../model/parameters";
 import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 let model: PlaybackModel | null = null;
@@ -22,10 +23,12 @@ let audition: { model: PlaybackModel; tick: number; last: number; timer: ReturnT
 const listeners = new Set<(e: TransportEvent) => void>();
 let metronome: MetronomeSettings = { enabled: false, volume: 0.7, countInBars: 0 };
 
+let parameters: number[] = [];
+
 function bpmAt(t: number) {
   let bpm = model?.tempoMap[0]?.bpm ?? 120;
   for (const p of model?.tempoMap ?? []) if (p.tick <= t) bpm = p.bpm;
-  return bpm;
+  return bpm * drivenTempo(model?.mappings ?? [], parameters);
 }
 
 /** The first section end after `t` that goes somewhere. */
@@ -112,7 +115,7 @@ function step() {
 function emit() {
   const active = playing || audition !== null;
   listeners.forEach((l) =>
-    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: cue ? [cue.at, cue.tick] : pending ? [pending.at, pending.to] : null, song, pendingSong: cue?.song ?? null, stinger }),
+    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: cue ? [cue.at, cue.tick] : pending ? [pending.at, pending.to] : null, song, pendingSong: cue?.song ?? null, stinger, bpm: bpmAt(tick) }),
   );
 }
 
@@ -140,6 +143,7 @@ export const mockEngine = {
   setPlaybackModel: async (m: PlaybackModel, number: number) => {
     if (number < song) return;
     model = m;
+    parameters = [...(m.parameterValues ?? [])];
     song = number;
   },
   // Roughly timed: it starts late rather than waiting for the next point.
@@ -197,7 +201,10 @@ export const mockEngine = {
     pending = null;
     cue = null;
   },
-  setParameter: async (_index: number, _value: number, _seconds?: number) => {},
+  // At once: no glide.
+  setParameter: async (index: number, value: number, _seconds?: number) => {
+    parameters[index] = value;
+  },
   jump: async (t: number, when: JumpWhen) => {
     cue = null;
     const at = moment(when);

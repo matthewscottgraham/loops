@@ -1,7 +1,7 @@
 // Parameters in the transport: named 0–1 controls a game sets (Intensity,
 // Danger…). The panel lists them as sliders to try them out, and under each
 // what it moves in this song: a track's volume, reverb or chorus, or the
-// master volume or filters, from one level at 0 to another at 1. The list belongs to the project
+// master volume or filters, or the tempo, from one level at 0 to another at 1. The list belongs to the project
 // (state/parameters.ts); what they move belongs to the song, with undo
 // (model/parameters.ts).
 
@@ -17,6 +17,7 @@ import { levelFill } from "../rangeFill";
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 function targetName(p: Project, t: ParamTarget): string {
+  if (t.kind === "tempo") return KIND_LABEL.tempo;
   const owner = isTrackTarget(t) ? (p.tracks.find((x) => x.id === t.trackId)?.name ?? "Track") : "Master";
   return `${owner} ${KIND_LABEL[t.kind].toLowerCase()}`;
 }

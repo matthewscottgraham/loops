@@ -81,7 +81,13 @@ impl Stinger {
     /// Start the one waiting if its moment falls in the next `frames` of
     /// `music`. One still sounding is silenced first, just in time.
     pub(crate) fn start_if_due(&mut self, music: &Sequencer, frames: usize, parameters: &[f32; MAX_PARAMETERS]) -> Option<Old> {
-        let slack = music.slack(self.cue.as_ref()?.when, self.cue.as_ref()?.lead) / music.ticks_per_second();
+        let cue = self.cue.as_ref()?;
+        let lead = match cue.lead {
+            // At its own tempo, which its own parameters may change.
+            Lead::Seconds(s) => Lead::Seconds(s / cue.song.tempo_scale(parameters)),
+            beats => beats,
+        };
+        let slack = music.slack(cue.when, lead) / music.ticks_per_second();
         if self.deck.is_sounding() {
             if slack <= f64::from(HUSH_SECONDS) {
                 self.deck.hush();

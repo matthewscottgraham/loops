@@ -255,13 +255,13 @@ export interface Parameter {
   default: number;
 }
 
-/** What a parameter can move. Volume and sends: a share of the level as set (1 = as set). Filters: the filter's position, as in a filter lane. */
+/** What a parameter can move. Volume and sends: a share of the level as set (1 = as set). Filters: the filter's position, as in a filter lane. Tempo: half (0) through as set (0.5) to double (1). */
 export type ParamTarget =
   | { kind: "trackVolume" | "trackReverb" | "trackChorus"; trackId: Id }
-  | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" };
+  | { kind: MasterParamKind };
 
 export type TrackParamKind = "trackVolume" | "trackReverb" | "trackChorus";
-export type MasterParamKind = "masterVolume" | "masterLowpass" | "masterHighpass";
+export type MasterParamKind = "masterVolume" | "masterLowpass" | "masterHighpass" | "tempo";
 
 /** A parameter moving a target along a curve from its value (x) to the target's (y), both 0–1. */
 export interface ParamMapping {

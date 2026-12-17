@@ -96,7 +96,7 @@ export interface SectionSpan {
 
 export interface EngineMapping {
   parameter: number;
-  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" };
+  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" | "tempo" };
   curve: { x: number; y: number }[];
 }
 
@@ -124,6 +124,8 @@ export interface TransportEvent {
   song: number;
   /** The number of a song waiting to start: pendingJump then says when, and where in that song. */
   pendingSong?: number | null;
+  /** The song's tempo at `tick`, with the parameters driving it. */
+  bpm: number;
   /** Whether a stinger is waiting or playing. Absent or null: neither. */
   stinger?: "waiting" | "playing" | null;
 }

@@ -77,6 +77,8 @@ function NowPlaying() {
   const pending = useTransport((s) => s.pendingJump);
   const stinger = useTransport((s) => s.stinger);
   const hasStingers = useSongs((s) => s.signals.some((x) => x.actions.some((a) => a.kind === "stinger")));
+  const driven = project.paramMappings?.some((m) => m.target.kind === "tempo");
+  const bpm = useTransport((s) => (driven && s.bpm !== null ? Math.round(s.bpm) : null));
   const pendingSongId = useTransport((s) => s.pendingSongId);
   const song = entries.find((e) => e.id === activeId)?.name ?? "";
   // Another song waiting is named; the jump's target is a place in it.
@@ -91,6 +93,12 @@ function NowPlaying() {
       <dd>{song}</dd>
       <dt>Section</dt>
       <dd>{section?.name ?? "—"}</dd>
+      {driven && (
+        <>
+          <dt>Tempo</dt>
+          <dd>{bpm === null ? "—" : `${bpm} bpm`}</dd>
+        </>
+      )}
       {/* Always there, so the signals below don't move when a jump is waiting. */}
       <dt>Next</dt>
       <dd>{playing && pending ? `${next} at bar ${bar(pending[0])}` : "—"}</dd>

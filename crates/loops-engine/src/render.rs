@@ -91,8 +91,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     {
         let mut sink = SongSink { synth: &mut synth, filters: &mut targets };
         // The parameters stay where the song was sent with them.
-        let mut values = [0.0; MAX_PARAMETERS];
-        values.iter_mut().zip(&song.parameter_values).for_each(|(v, &p)| *v = p);
+        let values = parameter_values(&song);
         seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
         seq.set_parameters(&values, &mut sink);
         seq.seek(0.0, &mut sink);
@@ -186,17 +185,17 @@ fn check(song: &CompiledSong, mix: &ResolvedMix) -> Result<(), RenderError> {
     Ok(())
 }
 
-/// Seconds from the start of the song to `tick`, following its tempo map.
+/// The parameters' values as the song was sent.
+fn parameter_values(song: &CompiledSong) -> [f32; MAX_PARAMETERS] {
+    let mut values = [0.0; MAX_PARAMETERS];
+    values.iter_mut().zip(&song.parameter_values).for_each(|(v, &p)| *v = p);
+    values
+}
+
+/// Seconds from the start of the song to `tick`, following its tempo map
+/// and the parameters driving its tempo.
 fn seconds_to(song: &CompiledSong, tick: u64) -> f64 {
-    let mut seconds = 0.0;
-    for (i, t) in song.tempo_map.iter().enumerate() {
-        if t.tick >= tick {
-            break;
-        }
-        let next = song.tempo_map.get(i + 1).map_or(tick, |n| n.tick.min(tick));
-        seconds += (next - t.tick) as f64 * 60.0 / (t.bpm * song.ppq);
-    }
-    seconds
+    song.seconds_at(tick as f64) / song.tempo_scale(&parameter_values(song))
 }
 
 /// Interleaved stereo samples (−1 to 1) as a 16-bit PCM WAV file.
@@ -327,6 +326,16 @@ mod tests {
         m.tempo_map.push(TempoPoint { tick: 1920, bpm: 60.0 });
         let out = run(&m, Pass::Loop, false).unwrap();
         assert_eq!(out.len(), 3 * RENDER_RATE as usize * 2);
+    }
+
+    #[test]
+    fn follows_the_parameters_tempo() {
+        let plain = run(&model(), Pass::Loop, false).unwrap().len();
+        let mut m = model();
+        m.parameter_values = vec![1.0];
+        m.mappings = vec![MappingIn { parameter: 0, target: ParamTarget::Tempo, curve: vec![CurvePoint { x: 0.0, y: 0.5 }, CurvePoint { x: 1.0, y: 1.0 }] }];
+        let double = run(&m, Pass::Loop, false).unwrap().len();
+        assert!(double.abs_diff(plain / 2) <= 2, "{double} against {plain}");
     }
 
     #[test]

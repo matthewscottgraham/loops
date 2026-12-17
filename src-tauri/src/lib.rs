@@ -42,6 +42,8 @@ struct TransportEvent {
     pending_song: Option<u32>,
     /// A stinger waiting or playing: "waiting", "playing" or none.
     stinger: Option<&'static str>,
+    /// The song's tempo now, with the parameters driving it.
+    bpm: f32,
 }
 
 #[tauri::command]
@@ -624,6 +626,7 @@ pub fn run() {
                                 pending_jump: shared.pending_jump().map(|(at, to)| [at, to]),
                                 song,
                                 pending_song: shared.pending_song(),
+                                bpm: shared.bpm(),
                                 stinger: match stinger {
                                     StingerState::None => None,
                                     StingerState::Waiting => Some("waiting"),

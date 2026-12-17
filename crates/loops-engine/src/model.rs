@@ -182,7 +182,8 @@ pub const MAX_CURVE_POINTS: usize = 32;
 /// What a parameter moves. Volume and send targets scale the level the
 /// mixer or a lane sets (1 = as set, 0 = none); filter targets set the
 /// filter's position (0–1, as in a filter lane), and the more closed of the
-/// two wins.
+/// two wins. Tempo runs from half (0) through as set (0.5) to double (1), even
+/// steps being even ratios.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ParamTarget {
@@ -192,6 +193,7 @@ pub enum ParamTarget {
     MasterVolume,
     MasterLowpass,
     MasterHighpass,
+    Tempo,
 }
 
 impl ParamTarget {
@@ -212,6 +214,7 @@ impl ParamTarget {
             ParamTarget::MasterVolume => (u32::MAX, 0),
             ParamTarget::MasterLowpass => (u32::MAX, 1),
             ParamTarget::MasterHighpass => (u32::MAX, 2),
+            ParamTarget::Tempo => (u32::MAX, 3),
         }
     }
 }
@@ -681,6 +684,13 @@ impl CompiledSong {
     /// The product of the curves driving master volume.
     pub fn master_gain(&self, values: &[f32; MAX_PARAMETERS]) -> f32 {
         self.curves(ParamTarget::MasterVolume, values).product()
+    }
+
+    /// How much faster than set the parameters make the song: 1 with none,
+    /// and never past half or double, however many drive it.
+    pub fn tempo_scale(&self, values: &[f32; MAX_PARAMETERS]) -> f64 {
+        let octaves: f64 = self.curves(ParamTarget::Tempo, values).map(|y| f64::from(y) * 2.0 - 1.0).sum();
+        2f64.powf(octaves.clamp(-1.0, 1.0))
     }
 
     /// Where the parameters put a master filter: the most closed of its

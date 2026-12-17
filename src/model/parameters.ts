@@ -1,6 +1,6 @@
 // Parameters: named 0–1 values a game sets (Intensity, Danger…), shared by
-// every song, and per song what they move (a track's volume, the master
-// volume) along a curve. The engine glides them and applies the curves;
+// every song, and per song what they move (a track's volume, the
+// master's filters, the tempo) along a curve. The engine glides them and applies the curves;
 // here are the song edits and what's sent to the engine.
 
 import type { EngineMapping } from "../engine/types";
@@ -13,7 +13,7 @@ export const MAX_CURVE_POINTS = 32;
 
 const unit = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 export const TRACK_KINDS: TrackParamKind[] = ["trackVolume", "trackReverb", "trackChorus"];
-export const MASTER_KINDS: MasterParamKind[] = ["masterVolume", "masterLowpass", "masterHighpass"];
+export const MASTER_KINDS: MasterParamKind[] = ["masterVolume", "masterLowpass", "masterHighpass", "tempo"];
 export const isTrackTarget = (t: ParamTarget): t is Extract<ParamTarget, { trackId: string }> => "trackId" in t;
 const sameTarget = (a: ParamTarget, b: ParamTarget) => a.kind === b.kind && (!isTrackTarget(a) || !isTrackTarget(b) || a.trackId === b.trackId);
 
@@ -25,19 +25,31 @@ export const KIND_LABEL: Record<ParamTarget["kind"], string> = {
   masterVolume: "Volume",
   masterLowpass: "Low-pass",
   masterHighpass: "High-pass",
+  tempo: "Tempo",
 };
 
-/** A level on a target's curve as shown: a share for volume and sends, a cutoff for filters. */
+/** A tempo level (0–1) as a multiple of the song's tempo: half, through as set at 0.5, to double (as the engine does). */
+export const tempoScale = (v: number) => 2 ** (2 * v - 1);
+
+/** The tempo levels' multiples of all of a song's curves, at the parameters' values: never past half or double. */
+export function drivenTempo(m: Pick<EngineMapping, "parameter" | "target" | "curve">[], values: number[]): number {
+  const scale = m.filter((x) => x.target.kind === "tempo").reduce((s, x) => s * tempoScale(curveAt(x.curve, values[x.parameter] ?? 0)), 1);
+  return Math.min(2, Math.max(0.5, scale));
+}
+
+/** A level on a target's curve as shown: a share for volume and sends, a cutoff for filters, a multiple for tempo. */
 export function formatTargetLevel(kind: ParamTarget["kind"], v: number): string {
   if (kind === "masterLowpass") return formatCutoff(v, 1);
   if (kind === "masterHighpass") return formatCutoff(v, 0);
+  if (kind === "tempo") return `${tempoScale(v).toFixed(2)}×`;
   return `${Math.round(v * 100)}%`;
 }
 
-/** A new mapping's levels at 0 and 1: volume and sends rise from none to as set; filters close from off. */
+/** A new mapping's levels at 0 and 1: volume and sends rise from none to as set; filters close from off; tempo rises from as set to about 1.3×. */
 function startCurve(kind: ParamTarget["kind"]) {
   if (kind === "masterLowpass") return lineCurve(1, 0.4);
   if (kind === "masterHighpass") return lineCurve(0, 0.5);
+  if (kind === "tempo") return lineCurve(0.5, 0.69);
   return lineCurve(0, 1);
 }
 
