@@ -226,24 +226,47 @@ impl Sequencer {
         self.pending
     }
 
+    /// Drop a requested jump still to come.
+    pub fn cancel_jump(&mut self) {
+        self.pending = None;
+    }
+
+    /// The tick at which `when` comes, or None for straight away (as it
+    /// always is stopped or counting in). Never past the point where playback
+    /// next goes somewhere else (a loop's or section's end, the song's end),
+    /// or it might never come.
+    pub fn moment(&self, when: JumpWhen) -> Option<f64> {
+        if !self.playing || self.count_in.left > 0.0 {
+            return None;
+        }
+        let tick = self.tick;
+        let at = match when {
+            JumpWhen::Now => return None,
+            JumpWhen::Beat => self.song.beat_at_or_after(tick + 0.5).0,
+            JumpWhen::Bar => self.song.bar_at_or_after(tick + 0.5),
+            JumpWhen::SectionEnd => match self.song.section_at(tick) {
+                Some(s) => s.end as f64,
+                None if self.song.end_tick as f64 > tick => self.song.end_tick as f64,
+                None => self.song.bar_at_or_after(tick + 0.5),
+            },
+        };
+        let turn = match self.song.loop_region.map(|r| r.end_tick as f64).filter(|&end| tick < end) {
+            Some(end) => Some(end),
+            None => self.song.section_jump_after(tick).map(|(end, _)| end).or(Some(self.song.end_tick as f64)),
+        };
+        Some(turn.filter(|&t| t > tick).map_or(at, |t| at.min(t)))
+    }
+
+    /// How fast the song is going here.
+    pub fn ticks_per_second(&self) -> f64 {
+        self.song.bpm_at(self.tick) / 60.0 * self.song.ppq
+    }
+
     /// Go to `to` at the moment `when` says. Stopped, it's a seek. A later
     /// request replaces one still waiting.
     pub fn jump(&mut self, to: f64, when: JumpWhen, sink: &mut impl MidiSink) {
         let to = to.max(0.0);
-        if !self.playing || self.count_in.left > 0.0 || when == JumpWhen::Now {
-            self.pending = None;
-            return self.seek(to, sink);
-        }
-        let at = match when {
-            JumpWhen::Now => self.tick,
-            JumpWhen::Beat => self.song.beat_at_or_after(self.tick + 0.5).0,
-            JumpWhen::Bar => self.song.bar_at_or_after(self.tick + 0.5),
-            JumpWhen::SectionEnd => match self.song.section_at(self.tick) {
-                Some(s) => s.end as f64,
-                None if self.song.end_tick as f64 > self.tick => self.song.end_tick as f64,
-                None => self.song.bar_at_or_after(self.tick + 0.5),
-            },
-        };
+        let Some(at) = self.moment(when) else { return self.seek(to, sink) };
         self.pending = Some((at, to));
     }
 
@@ -382,7 +405,7 @@ impl Sequencer {
         if !self.playing || frames == 0 {
             return;
         }
-        let ticks_per_frame = self.song.bpm_at(self.tick) / 60.0 * self.song.ppq / sample_rate;
+        let ticks_per_frame = self.ticks_per_second() / sample_rate;
         let mut remaining = frames as f64 * ticks_per_frame;
         if self.count_in.left > 0.0 {
             remaining = self.advance_count_in(remaining, sink);
@@ -397,13 +420,14 @@ impl Sequencer {
 
             let loop_end = self.song.loop_region.filter(|r| self.tick < r.end_tick as f64);
 
-            // The next jump: a requested one, or (with no loop region) a section's end.
+            // The next jump: a requested one (even at the loop's very end), or
+            // (with no loop region) a section's end.
             let section = if loop_end.is_none() { self.song.section_jump_after(self.tick) } else { None };
             let jump = match (self.pending, section) {
                 (Some(p), Some(s)) => Some(if p.0 <= s.0 { p } else { s }),
                 (p, s) => p.or(s),
             };
-            if let Some((at, to)) = jump.filter(|&(at, _)| at <= target && loop_end.is_none_or(|r| at < r.end_tick as f64)) {
+            if let Some((at, to)) = jump.filter(|&(at, _)| at <= target && loop_end.is_none_or(|r| at <= r.end_tick as f64)) {
                 if self.pending.is_some_and(|p| p.0 <= at) {
                     self.pending = None;
                 }
@@ -1060,6 +1084,27 @@ mod tests {
         assert_eq!(seq.pending_jump(), Some((960.0, 1920.0)));
         seq.advance(1000, SR, &mut log);
         assert!((seq.tick() - 1970.0).abs() < 1e-9, "went to the third section, not round again: {}", seq.tick());
+    }
+
+    /// In the last bar of a loop the next bar is the loop's end: the jump happens there.
+    #[test]
+    fn a_jump_in_a_loops_last_bar_happens_at_its_end() {
+        let region = LoopRegion { start_tick: 0, end_tick: 3840 };
+        let mut s = Sequencer::new();
+        let mut log = Log::default();
+        let (song, mix) = CompiledSong::compile(&model(vec![], Some(region), 3840 * 4));
+        s.set_song(Arc::new(song), Arc::new(mix), &mut log);
+        s.play();
+        s.advance(100, 48_000.0, &mut log);
+        for when in [JumpWhen::Bar, JumpWhen::SectionEnd] {
+            s.jump(7680.0, when, &mut log);
+            assert_eq!(s.pending_jump(), Some((3840.0, 7680.0)));
+        }
+        for _ in 0..1600 {
+            s.advance(64, 48_000.0, &mut log);
+        }
+        assert_eq!(s.pending_jump(), None);
+        assert!(s.tick() > 7680.0, "{}", s.tick());
     }
 
     #[test]

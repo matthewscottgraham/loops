@@ -10,11 +10,11 @@ use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
-use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
+use rustysynth::SoundFont;
 use serde::Serialize;
 
 use loops_engine::metronome::MetronomeSettings;
-use loops_engine::model::{MixerModel, PlaybackModel};
+use loops_engine::model::{JumpWhen, MixerModel, PlaybackModel};
 use loops_engine::player::{self, Controller, Endpoint, Player, Shared};
 use loops_engine::soundfont::{self, PresetInfo};
 
@@ -86,9 +86,19 @@ impl Engine {
         self.controller.set_parameter(index, value, seconds);
     }
 
-    /// Compile and swap in a whole new song (notes, tempo, loop, mix).
-    pub fn set_playback_model(&self, model: &PlaybackModel) {
-        self.controller.set_playback_model(model);
+    /// Compile and swap in a song (notes, tempo, loop, mix); `song` is the UI's number for it.
+    pub fn set_playback_model(&self, model: &PlaybackModel, song: u32) {
+        self.controller.set_playback_model(model, song);
+    }
+
+    /// Start another song from `tick` at the moment `when` says, crossing over in `fade` seconds.
+    pub fn play_song(&self, model: &PlaybackModel, song: u32, tick: f64, when: JumpWhen, fade: f32) {
+        self.controller.play_song(model, song, tick, when, fade);
+    }
+
+    /// Stop after fading out over `seconds` (0: at once).
+    pub fn stop(&self, seconds: f32) {
+        self.controller.stop(seconds);
     }
 
     /// Start looping a single clip (sent as a one-track model with a loop region).
@@ -108,14 +118,14 @@ impl Engine {
             _ => return Err("The audio engine isn't running.".into()),
         };
         let (soundfont, list) = read_soundfont(path)?;
-        let synth = Synthesizer::new(&soundfont, &SynthesizerSettings::new(sample_rate as i32))
+        let synths = player::synths(&soundfont, sample_rate)
             .map_err(|e| format!("This SoundFont can't be used: {e:?}"))?;
         *self.presets.lock().unwrap() = list;
         *self.soundfont.lock().unwrap() = Some(soundfont);
         if let EngineStatus::Ready { soundfont, .. } = &mut *self.status.lock().unwrap() {
             *soundfont = soundfont_name(path);
         }
-        self.controller.set_synth(synth);
+        self.controller.set_synths(synths);
         Ok(())
     }
 
@@ -130,8 +140,8 @@ impl Engine {
     }
 
     /// Fast path for fader/mute/solo changes: no recompilation.
-    pub fn set_mixer(&self, mixer: &MixerModel) {
-        self.controller.set_mixer(mixer);
+    pub fn set_mixer(&self, mixer: &MixerModel, song: u32) {
+        self.controller.set_mixer(mixer, song);
     }
 }
 
@@ -184,11 +194,10 @@ fn open_stream(setup: StreamSetup) -> Result<(cpal::Stream, u32, String, String)
     }
     let (soundfont, list, soundfont_label) = loaded?;
     *presets.lock().unwrap() = list;
-    let settings = SynthesizerSettings::new(sample_rate as i32);
-    let synth = Synthesizer::new(&soundfont, &settings).map_err(|e| format!("synth init failed: {e:?}"))?;
+    let synths = player::synths(&soundfont, sample_rate).map_err(|e| format!("synth init failed: {e:?}"))?;
     *current_soundfont.lock().unwrap() = Some(soundfont);
 
-    let player = Player::new(endpoint, synth, sample_rate, metronome);
+    let player = Player::new(endpoint, synths, sample_rate, metronome);
     let stream = match sample_format {
         SampleFormat::F32 => build::<f32>(&device, &config, player),
         SampleFormat::I16 => build::<i16>(&device, &config, player),
@@ -280,7 +289,7 @@ mod tests {
             parameter_values: vec![],
             mappings: vec![],
         };
-        engine.set_playback_model(&model);
+        engine.set_playback_model(&model, 1);
         engine.send(Command::Play);
         std::thread::sleep(std::time::Duration::from_millis(1000));
         let tick = engine.shared.tick();

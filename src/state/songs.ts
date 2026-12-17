@@ -67,14 +67,14 @@ function stash(): SongEntry[] {
   return entries.map((e) => (e.id === activeId ? { ...e, project, past, future } : e));
 }
 
-/** Stop playback and clear what belongs to the song on screen. */
-async function leaveSong(next: Project) {
-  await stopAudition();
-  if (useTransport.getState().playing) await stop();
+/** Put a song on screen, clearing what belongs to the one there now. */
+function show(entries: SongEntry[], target: SongEntry) {
   closeRoll();
   selectClips([]);
   selectPoints(null);
-  useView.setState({ selectedTrackId: next.tracks[0]?.id ?? null });
+  useView.setState({ selectedTrackId: target.project.tracks[0]?.id ?? null });
+  useSongs.setState({ entries, activeId: target.id });
+  useProject.setState({ project: target.project, past: target.past, future: target.future });
 }
 
 /** Replace every song (new, open, import, recover): histories start empty. */
@@ -92,10 +92,18 @@ export async function switchSong(id: string) {
   const entries = stash();
   const target = entries.find((e) => e.id === id);
   if (!target || id === activeId) return;
-  await leaveSong(target.project);
-  useSongs.setState({ entries, activeId: id });
-  useProject.setState({ project: target.project, past: target.past, future: target.future });
+  await stopAudition();
+  if (useTransport.getState().playing) await stop();
+  show(entries, target);
   await seek(0);
+}
+
+/** Show the song the music has gone on to, without stopping it. False if it's gone. */
+export function followSong(id: string): boolean {
+  const entries = stash();
+  const target = entries.find((e) => e.id === id);
+  if (target && id !== useSongs.getState().activeId) show(entries, target);
+  return !!target;
 }
 
 /** A new song set up like a new project (one instrument track), at this song's tempo, meter and key; shown at once. */

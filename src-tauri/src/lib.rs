@@ -35,6 +35,10 @@ struct TransportEvent {
     count_in: u32,
     /// A requested jump waiting to happen: [at tick, to tick].
     pending_jump: Option<[f64; 2]>,
+    /// The UI's number for the song playing, and for one waiting to start
+    /// (`pending_jump` then says when, and where in that song).
+    song: u32,
+    pending_song: Option<u32>,
 }
 
 #[tauri::command]
@@ -43,13 +47,20 @@ fn engine_status(engine: State<Engine>) -> EngineStatus {
 }
 
 #[tauri::command]
-fn set_playback_model(engine: State<Engine>, model: PlaybackModel) {
-    engine.set_playback_model(&model);
+fn set_playback_model(engine: State<Engine>, model: PlaybackModel, song: u32) {
+    engine.set_playback_model(&model, song);
+}
+
+/// Start another song (or section) at the next beat, bar or section end (or
+/// now), crossing over from the one playing in `fade` seconds (0: a cut).
+#[tauri::command]
+fn play_song(engine: State<Engine>, model: PlaybackModel, song: u32, tick: f64, when: JumpWhen, fade: f32) {
+    engine.play_song(&model, song, tick, when, fade);
 }
 
 #[tauri::command]
-fn set_mixer(engine: State<Engine>, mixer: MixerModel) {
-    engine.set_mixer(&mixer);
+fn set_mixer(engine: State<Engine>, mixer: MixerModel, song: u32) {
+    engine.set_mixer(&mixer, song);
 }
 
 #[tauri::command]
@@ -238,8 +249,8 @@ fn play(engine: State<Engine>) {
 }
 
 #[tauri::command]
-fn stop(engine: State<Engine>) {
-    engine.send(Command::Stop);
+fn stop(engine: State<Engine>, fade: Option<f32>) {
+    engine.stop(fade.unwrap_or(0.0));
 }
 
 #[tauri::command]
@@ -584,6 +595,8 @@ pub fn run() {
                 let mut was_active = false;
                 loop {
                     std::thread::sleep(Duration::from_millis(33));
+                    // Before the tick, which is then never an older song's.
+                    let song = shared.song();
                     let playing = shared.playing.load(std::sync::atomic::Ordering::Relaxed);
                     let auditioning = shared.auditioning.load(std::sync::atomic::Ordering::Relaxed);
                     let active = playing || auditioning;
@@ -598,6 +611,8 @@ pub fn run() {
                                 peak: shared.take_peak(),
                                 count_in: shared.count_in(),
                                 pending_jump: shared.pending_jump().map(|(at, to)| [at, to]),
+                                song,
+                                pending_song: shared.pending_song(),
                             },
                         );
                     }
@@ -610,6 +625,7 @@ pub fn run() {
             safe_area_insets,
             engine_status,
             set_playback_model,
+            play_song,
             set_mixer,
             soundfont_presets,
             play,

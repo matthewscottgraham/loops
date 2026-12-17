@@ -120,6 +120,10 @@ export interface TransportEvent {
   countIn: number;
   /** A requested jump waiting to happen: [at tick, to tick]. Absent or null: none. */
   pendingJump?: [number, number] | null;
+  /** The number of the song playing (see setPlaybackModel); `tick` is in it. */
+  song: number;
+  /** The number of a song waiting to start: pendingJump then says when, and where in that song. */
+  pendingSong?: number | null;
 }
 
 /** Remembered between launches; changed live. */

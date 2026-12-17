@@ -8,13 +8,13 @@ import { engine } from "../engine/api";
 import type { EngineStatus, JumpWhen, PresetInfo } from "../engine/types";
 import { instrumentPreviewModel } from "../model/instrumentPreview";
 import { compileAudition, compileMixer, compileProject, isMixerOnlyChange } from "../model/compile";
-import type { Project } from "../model/types";
+import type { Parameter, Project } from "../model/types";
 import { bpmAt } from "../model/time";
 import { useMetronome } from "./metronome";
 import { useProject } from "./project";
 import { compileParameters } from "../model/parameters";
 import { useParameterValues } from "./parameters";
-import { useSongs } from "./songs";
+import { followSong, useSongs } from "./songs";
 
 interface TransportState {
   status: EngineStatus;
@@ -33,6 +33,8 @@ interface TransportState {
   countIn: number;
   /** A requested jump waiting to happen: [at tick, to tick], or null. */
   pendingJump: [number, number] | null;
+  /** The song waiting to start: pendingJump then says when, and where in that song. */
+  pendingSongId: string | null;
 }
 
 export const useTransport = create<TransportState>()(() => ({
@@ -45,6 +47,7 @@ export const useTransport = create<TransportState>()(() => ({
   auditionClipId: null,
   countIn: 0,
   pendingJump: null,
+  pendingSongId: null,
 }));
 
 const set = useTransport.setState;
@@ -87,7 +90,8 @@ export async function stop() {
   const wasPlaying = get().playing;
   const cursorTick = wasPlaying ? get().cursorTick : 0;
   holdForCountIn = false;
-  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0, pendingJump: null });
+  cue = null;
+  set({ playing: false, cursorTick, displayTick: cursorTick, countIn: 0, pendingJump: null, pendingSongId: null });
   await engine.stop();
   await engine.seek(cursorTick);
 }
@@ -110,6 +114,120 @@ export async function jumpTo(tick: number, when: JumpWhen) {
   const t = Math.max(0, Math.round(tick));
   if (!get().playing || when === "now") return seek(t);
   await engine.jump(t, when);
+}
+
+/** Fade the music out over `seconds`, then stop. Stopped (or with a loop playing alone), it's Stop. */
+export async function fadeOut(seconds: number) {
+  if (!get().playing) return stop();
+  cue = null;
+  // The engine plays on while it fades; its report that it has stopped does the rest.
+  await engine.stop(seconds);
+}
+
+// --- Which song the engine has ----------------------------------------------
+
+/**
+ * The engine's number for the song on screen (see engine.setPlaybackModel).
+ * Each load of a song takes a new one, so its reports can be told apart from
+ * an earlier song's.
+ */
+let songNumber = 0;
+let lastNumber = 0;
+/** What was last sent under that number. */
+let lastSent: Project | null = null;
+let lastParameters: Parameter[] = [];
+/** The song that number was given to; null sends the song again under a new one. */
+let loadedId: string | null = null;
+/** A song sent to the engine to start later. */
+let cue: { number: number; songId: string; project: Project; parameters: Parameter[]; tick: number } | null = null;
+
+const compileSong = (project: Project, parameters: Parameter[]) => ({ ...compileProject(project), ...compileParameters(project, parameters, useParameterValues.getState()) });
+
+/**
+ * Play a song from `tick` at the moment `when` says, crossing over from the
+ * music playing in `fade` seconds (0: a cut). Stopped, it starts at once.
+ * The editor moves to the song when the music does.
+ */
+export async function playSong(songId: string, project: Project, tick: number, when: JumpWhen, fade = 0) {
+  if (get().status.state !== "ready") return;
+  const { parameters } = useSongs.getState();
+  cue = { number: ++lastNumber, songId, project, parameters, tick };
+  const model = compileSong(project, parameters);
+  const starting = !get().playing;
+  const number = cue.number;
+  if (starting) {
+    lastLocalCommandAt = performance.now();
+    holdForCountIn = false;
+    set({ auditionClipId: null, playing: true });
+    adoptCue(tick);
+  }
+  await engine.playSong(model, number, tick, when, fade);
+  if (starting) startAnimation();
+}
+
+/** The song waiting has started: show it, at the engine's `tick`. */
+function adoptCue(tick: number) {
+  if (!cue) return;
+  const { number, songId, project, parameters, tick: from } = cue;
+  const moved = songId !== useSongs.getState().activeId;
+  cue = null;
+  if (!followSong(songId)) {
+    // Deleted while it waited.
+    loadedId = null;
+    schedulePush();
+    return void stop();
+  }
+  songNumber = number;
+  loadedId = songId;
+  lastSent = project;
+  lastParameters = parameters;
+  lastEngineTick = tick;
+  lastEngineAt = performance.now();
+  set({ displayTick: tick, ...(moved ? { cursorTick: from } : {}), pendingJump: null, pendingSongId: null });
+  schedulePush(); // in case it was edited while it waited
+}
+
+let pushPending = false;
+/** Send the song on screen to the engine, at most once per frame. */
+function schedulePush() {
+  if (pushPending) return;
+  pushPending = true;
+  requestAnimationFrame(push);
+}
+
+// Opening or closing automation lanes changes nothing the engine plays.
+const onlyViewChanged = (a: Project, b: Project) => (Object.keys({ ...a, ...b }) as (keyof Project)[]).every((k) => k === "view" || a[k] === b[k]);
+
+/**
+ * Send the song on screen if it has changed. Mixer-only changes (faders,
+ * mute, solo) take a cheap path that doesn't rebuild the song in the engine.
+ */
+function push() {
+  pushPending = false;
+  const project = useProject.getState().project;
+  const { parameters, activeId } = useSongs.getState();
+  // Another song, or parameters with new indices: send all of it.
+  const whole = activeId !== loadedId || parameters !== lastParameters;
+  if (activeId !== loadedId) {
+    songNumber = ++lastNumber;
+    loadedId = activeId;
+  }
+  lastParameters = parameters;
+  if (!whole && (project === lastSent || (lastSent && onlyViewChanged(lastSent, project)))) {
+    lastSent = project;
+    return;
+  }
+  if (!whole && lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project), songNumber);
+  else engine.setPlaybackModel(compileSong(project, parameters), songNumber);
+  lastSent = project;
+  // Keep an audition in step with edits (it keeps its position).
+  const clipId = get().auditionClipId;
+  if (clipId && project !== auditionSent) {
+    const model = compileAudition(project, clipId);
+    if (model) engine.auditionUpdate(model);
+    else stopAudition();
+    auditionSent = project;
+  }
 }
 
 // --- Audition (piano roll) -------------------------------------------------
@@ -208,50 +326,13 @@ export function initTransport() {
   if (initialised) return;
   initialised = true;
 
-  // Send the compiled project whenever it changes (at most once per frame).
-  // Mixer-only changes (faders, mute, solo) take a cheap path that doesn't
-  // rebuild the song in the engine.
-  let pending = false;
-  let lastSent: Project | null = null;
-  let lastParameters = useSongs.getState().parameters;
-  // Opening or closing automation lanes changes nothing the engine plays.
-  const onlyViewChanged = (a: Project, b: Project) =>
-    (Object.keys({ ...a, ...b }) as (keyof Project)[]).every((k) => k === "view" || a[k] === b[k]);
-  const push = () => {
-    pending = false;
-    const project = useProject.getState().project;
-    const parameters = useSongs.getState().parameters;
-    const parametersChanged = parameters !== lastParameters;
-    lastParameters = parameters;
-    if (!parametersChanged && (project === lastSent || (lastSent && onlyViewChanged(lastSent, project)))) {
-      lastSent = project;
-      return;
-    }
-    if (!parametersChanged && lastSent && isMixerOnlyChange(lastSent, project)) engine.setMixer(compileMixer(project));
-    else engine.setPlaybackModel({ ...compileProject(project), ...compileParameters(project, parameters, useParameterValues.getState()) });
-    lastSent = project;
-    // Keep an audition in step with edits (it keeps its position).
-    const clipId = get().auditionClipId;
-    if (clipId && project !== auditionSent) {
-      const model = compileAudition(project, clipId);
-      if (model) engine.auditionUpdate(model);
-      else stopAudition();
-      auditionSent = project;
-    }
-  };
   push();
   useProject.subscribe((s, prev) => {
-    if (s.project !== prev.project && !pending) {
-      pending = true;
-      requestAnimationFrame(push);
-    }
+    if (s.project !== prev.project) schedulePush();
   });
   // Adding, removing or reordering parameters changes their indices: send the song again.
   useSongs.subscribe((s, prev) => {
-    if (s.parameters !== prev.parameters && !pending) {
-      pending = true;
-      requestAnimationFrame(push);
-    }
+    if (s.parameters !== prev.parameters) schedulePush();
   });
 
   const poll = async () => {
@@ -263,8 +344,18 @@ export function initTransport() {
   poll();
 
   engine.onTransport((e) => {
-    lastEngineTick = e.tick;
-    lastEngineAt = performance.now();
+    if (cue && e.song === cue.number) adoptCue(e.tick);
+    if (e.song === songNumber) {
+      // Not another song's tick: one just left, or not shown yet.
+      lastEngineTick = e.tick;
+      lastEngineAt = performance.now();
+    } else if (!e.playing && !e.auditioning && !get().playing) {
+      // Stopped just as another song started: put the one on screen back.
+      loadedId = null;
+      schedulePush();
+    }
+    const pendingSongId = cue && e.pendingSong === cue.number ? cue.songId : null;
+    if (pendingSongId !== get().pendingSongId) set({ pendingSongId });
     if (e.countIn !== get().countIn) set({ countIn: e.countIn });
     const pj = e.pendingJump ?? null;
     const was = get().pendingJump;

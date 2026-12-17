@@ -5,12 +5,17 @@ import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
 import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 let model: PlaybackModel | null = null;
+/** The number of the song loaded. */
+let song = 0;
 let playing = false;
 let tick = 0;
 let last = 0;
 let timer: ReturnType<typeof setInterval> | undefined;
 /** A requested jump: at this tick, go to that one (as the engine does). */
 let pending: { at: number; to: number } | null = null;
+/** A song waiting to start at tick `at` of this one. No sound, so no fade. */
+let cue: { model: PlaybackModel; song: number; tick: number; at: number } | null = null;
+let fadeOut: ReturnType<typeof setTimeout> | undefined;
 let audition: { model: PlaybackModel; tick: number; last: number; timer: ReturnType<typeof setInterval> } | null = null;
 const listeners = new Set<(e: TransportEvent) => void>();
 let metronome: MetronomeSettings = { enabled: false, volume: 0.7, countInBars: 0 };
@@ -36,17 +41,55 @@ function nextLine(t: number, bar: boolean): number {
   return m.tick + Math.floor((t - m.tick) / len + 1) * len;
 }
 
+/** The tick at which `when` comes, or null for straight away. */
+function moment(when: JumpWhen): number | null {
+  if (!playing || when === "now") return null;
+  const section = (model?.sections ?? []).find((s) => s.start <= tick && tick < s.end);
+  const at = when === "beat" ? nextLine(tick, false) : when === "bar" ? nextLine(tick, true) : (section?.end ?? model?.endTick ?? nextLine(tick, true));
+  // Never past where playback next goes somewhere else.
+  const lr = model?.loopRegion;
+  const turn = lr && tick < lr.endTick ? lr.endTick : (sectionJumpAfter(tick)?.at ?? model?.endTick ?? at);
+  return turn > tick ? Math.min(at, turn) : at;
+}
+
+function startCue() {
+  if (!cue) return;
+  ({ model, song, tick } = cue);
+  cue = null;
+}
+
+function run() {
+  clearTimeout(fadeOut);
+  clearInterval(timer);
+  playing = true;
+  last = performance.now();
+  timer = setInterval(step, 33);
+}
+
+function halt() {
+  clearTimeout(fadeOut);
+  clearInterval(timer);
+  playing = false;
+  pending = null;
+  cue = null;
+  emit();
+}
+
 function step() {
   const now = performance.now();
   const ppq = model?.ppq ?? 960;
   const prev = tick;
   tick += ((now - last) * bpmAt(tick) * ppq) / 60000;
   last = now;
+  if (cue && cue.at <= tick) {
+    startCue();
+    return emit();
+  }
   const lr = model?.loopRegion;
   const inRegion = lr && prev < lr.endTick;
   const section = inRegion ? null : sectionJumpAfter(prev);
   const jump = pending && (!section || pending.at <= section.at) ? pending : section;
-  if (jump && jump.at <= tick && (!inRegion || jump.at < lr.endTick)) {
+  if (jump && jump.at <= tick && (!inRegion || jump.at <= lr.endTick)) {
     if (jump === pending) pending = null;
     tick = jump.to + (tick - jump.at);
   } else if (inRegion && tick >= lr.endTick) tick = lr.startTick + (tick - lr.endTick);
@@ -61,7 +104,7 @@ function step() {
 function emit() {
   const active = playing || audition !== null;
   listeners.forEach((l) =>
-    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: pending ? [pending.at, pending.to] : null }),
+    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: cue ? [cue.at, cue.tick] : pending ? [pending.at, pending.to] : null, song, pendingSong: cue?.song ?? null }),
   );
 }
 
@@ -86,10 +129,20 @@ export const mockEngine = {
   status: async (): Promise<EngineStatus> => ({ state: "ready", sampleRate: 0, device: "Browser preview (no audio)", soundfont: "" }),
   chooseSoundfont: async () => false,
   useBundledSoundfont: async () => {},
-  setPlaybackModel: async (m: PlaybackModel) => {
+  setPlaybackModel: async (m: PlaybackModel, number: number) => {
+    if (number < song) return;
     model = m;
+    song = number;
   },
-  setMixer: async (_m: MixerModel) => {},
+  setMixer: async (_m: MixerModel, _song: number) => {},
+  playSong: async (m: PlaybackModel, number: number, t: number, when: JumpWhen, _fade: number) => {
+    stopAudition();
+    const at = moment(when);
+    pending = null;
+    cue = { model: m, song: number, tick: t, at: at ?? tick };
+    if (at === null) startCue();
+    if (!playing) run();
+  },
   canRenderAudio: false as boolean,
   renderAudio: async (_m: PlaybackModel, _loopPass: boolean, _onProgress: (done: number) => void): Promise<Uint8Array | null> => {
     throw new Error("Audio export needs the Crusty Loops app: the browser preview has no synth.");
@@ -108,30 +161,26 @@ export const mockEngine = {
   play: async () => {
     if (playing) return;
     stopAudition();
-    playing = true;
-    last = performance.now();
-    timer = setInterval(step, 33);
+    run();
   },
-  stop: async () => {
-    playing = false;
+  stop: async (fade?: number) => {
+    if (!fade || !playing) return halt();
     pending = null;
-    clearInterval(timer);
-    emit();
+    cue = null;
+    clearTimeout(fadeOut);
+    fadeOut = setTimeout(halt, fade * 1000);
   },
   seek: async (t: number) => {
     tick = t;
     pending = null;
+    cue = null;
   },
   setParameter: async (_index: number, _value: number, _seconds?: number) => {},
   jump: async (t: number, when: JumpWhen) => {
-    if (!playing || when === "now") {
-      tick = t;
-      pending = null;
-      return;
-    }
-    const section = (model?.sections ?? []).find((s) => s.start <= tick && tick < s.end);
-    const at = when === "beat" ? nextLine(tick, false) : when === "bar" ? nextLine(tick, true) : (section?.end ?? model?.endTick ?? nextLine(tick, true));
-    pending = { at, to: t };
+    cue = null;
+    const at = moment(when);
+    pending = at === null ? null : { at, to: t };
+    if (at === null) tick = t;
   },
   auditionStart: async (m: PlaybackModel) => {
     stopAudition();

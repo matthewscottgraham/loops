@@ -1,5 +1,5 @@
-//! The live player: the synth, the song and audition sequencers, the
-//! metronome click and the master bus, rendered on whatever thread the host
+//! The live player: two decks (one song fading into another), the audition
+//! sequencer, the metronome click and the master bus, rendered on whatever thread the host
 //! calls [`Player::render`] from (an audio device callback in the app, an
 //! engine's audio thread in a game). Other threads drive it through a
 //! [`Controller`]; it reports position and level through [`Shared`] atomics.
@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, Sender};
-use rustysynth::Synthesizer;
+use rustysynth::{SoundFont, Synthesizer, SynthesizerError, SynthesizerSettings};
 
-use crate::filter::{FilterTargets, MasterFilters};
+use crate::deck::{Deck, SongSink, HUSH_SECONDS};
 use crate::master::MasterBus;
 use crate::metronome::{Click, MetronomeSettings};
 use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
@@ -28,15 +28,52 @@ pub const SUB_BLOCK: usize = 64;
 pub const PARAMETER_GLIDE_SECONDS: f64 = 0.25;
 /// The longest glide a host can ask for.
 pub const MAX_GLIDE_SECONDS: f32 = 60.0;
+/// The longest fade a host can ask for.
+pub const MAX_FADE_SECONDS: f32 = 60.0;
 
 /// Old songs/mixes/synths waiting to be freed off the audio thread.
 const GARBAGE_CAPACITY: usize = 256;
 
+/// The decks' synths.
+pub type Synths = [Synthesizer; 2];
+
+/// A synth for each deck, sharing `soundfont`.
+pub fn synths(soundfont: &Arc<SoundFont>, sample_rate: u32) -> Result<Synths, SynthesizerError> {
+    let settings = SynthesizerSettings::new(sample_rate as i32);
+    Ok([Synthesizer::new(soundfont, &settings)?, Synthesizer::new(soundfont, &settings)?])
+}
+
+/// A song waiting to start on the idle deck.
+pub struct Cue {
+    /// The host's number for it (see [`Controller::set_playback_model`]).
+    number: u32,
+    song: Arc<CompiledSong>,
+    mix: Arc<ResolvedMix>,
+    /// Where in it to start.
+    tick: f64,
+    when: JumpWhen,
+    /// Seconds both songs take to cross over (0: a cut).
+    fade: f32,
+}
+
+/// A cue and the tick of the song playing at which it starts.
+struct Waiting {
+    cue: Cue,
+    at: f64,
+    /// The moment has come; it's only waiting for the idle deck to fall silent.
+    due: bool,
+}
+
 pub enum Command {
-    SetSong(Arc<CompiledSong>, Arc<ResolvedMix>),
-    SetMix(Arc<ResolvedMix>),
+    /// A song, by the host's number: new notes for the one playing, or another in its place.
+    SetSong(u32, Arc<CompiledSong>, Arc<ResolvedMix>),
+    SetMix(u32, Arc<ResolvedMix>),
+    /// Start a song at the moment its cue says, fading from the one playing.
+    PlaySong(Cue),
     Play,
     Stop,
+    /// Fade the song playing out over some seconds, then stop.
+    FadeOut(f32),
     Seek(f64),
     /// Go to a tick at the moment `JumpWhen` says (section changes).
     Jump(f64, JumpWhen),
@@ -48,8 +85,8 @@ pub enum Command {
     /// Play a note directly (piano-roll previews).
     NoteOn { channel: u8, key: u8, velocity: u8 },
     NoteOff { channel: u8, key: u8 },
-    /// Swap in a synth built from another SoundFont (built off the audio thread).
-    SetSynth(Box<Synthesizer>),
+    /// Swap in synths built from another SoundFont (built off the audio thread).
+    SetSynths(Box<Synths>),
     /// Metronome on/off, click volume and count-in, applied at once.
     SetMetronome(MetronomeSettings),
     /// Glide a parameter (by index) to a value, 0–1, over some seconds
@@ -61,7 +98,7 @@ pub enum Command {
 enum Garbage {
     Song(#[allow(dead_code)] Arc<CompiledSong>),
     Mix(#[allow(dead_code)] Arc<ResolvedMix>),
-    Synth(#[allow(dead_code)] Box<Synthesizer>),
+    Synths(#[allow(dead_code)] Box<Synths>),
 }
 
 /// Values the player publishes for the host.
@@ -75,6 +112,10 @@ pub struct Shared {
     peak_bits: AtomicU32,
     /// Count-in beats still to play (0 when not counting in).
     count_in: AtomicU32,
+    /// The number of the song playing.
+    song: AtomicU32,
+    /// The number of the song waiting to start (0: none).
+    pending_song: AtomicU32,
     /// A requested jump waiting to happen: at this tick, to that one (NaN: none).
     pending_at_bits: AtomicU64,
     pending_to_bits: AtomicU64,
@@ -89,9 +130,23 @@ impl Shared {
             audition_tick_bits: AtomicU64::new(0f64.to_bits()),
             peak_bits: AtomicU32::new(0),
             count_in: AtomicU32::new(0),
+            song: AtomicU32::new(0),
+            pending_song: AtomicU32::new(0),
             pending_at_bits: AtomicU64::new(f64::NAN.to_bits()),
             pending_to_bits: AtomicU64::new(f64::NAN.to_bits()),
         }
+    }
+
+    /// The number of the song playing. Read it before [`Shared::tick`]: the
+    /// tick is then never an older song's.
+    pub fn song(&self) -> u32 {
+        self.song.load(Ordering::Acquire)
+    }
+
+    /// The number of the song waiting to start, if any; `pending_jump` has
+    /// when, and where in that song.
+    pub fn pending_song(&self) -> Option<u32> {
+        Some(self.pending_song.load(Ordering::Relaxed)).filter(|&n| n != 0)
     }
 
     /// The requested jump waiting to happen, if any: (at tick, to tick).
@@ -134,8 +189,8 @@ pub struct Controller {
     tx: Sender<Command>,
     garbage_rx: Receiver<Garbage>,
     shared: Arc<Shared>,
-    /// The song being played, to resolve mixer updates against.
-    current: Mutex<Arc<CompiledSong>>,
+    /// The songs the player has, by number, to resolve mixer updates against.
+    songs: Mutex<Vec<(u32, Arc<CompiledSong>)>>,
 }
 
 /// A controller and the endpoint its player will listen on. Split so the
@@ -148,7 +203,7 @@ pub fn link() -> (Controller, Endpoint) {
     // backlog ever overflows it, the extra is simply freed where it is.
     let (garbage_tx, garbage_rx) = crossbeam_channel::bounded(GARBAGE_CAPACITY);
     let shared = Arc::new(Shared::new());
-    let controller = Controller { tx, garbage_rx, shared: shared.clone(), current: Mutex::new(Arc::new(CompiledSong::empty())) };
+    let controller = Controller { tx, garbage_rx, shared: shared.clone(), songs: Mutex::new(Vec::new()) };
     (controller, Endpoint { rx, garbage_tx, shared })
 }
 
@@ -164,12 +219,38 @@ impl Controller {
         let _ = self.tx.send(cmd);
     }
 
-    /// Compile and swap in a whole new song (notes, tempo, loop, mix).
-    pub fn set_playback_model(&self, model: &PlaybackModel) {
+    /// Compile a song and remember it under `number`, forgetting the ones the player is done with.
+    fn compile(&self, number: u32, model: &PlaybackModel) -> (Arc<CompiledSong>, Arc<ResolvedMix>) {
         let (song, mix) = CompiledSong::compile(model);
         let song = Arc::new(song);
-        *self.current.lock().unwrap() = song.clone();
-        self.send(Command::SetSong(song, Arc::new(mix)));
+        let mut songs = self.songs.lock().unwrap();
+        songs.retain(|(n, s)| *n != number && Arc::strong_count(s) > 1);
+        songs.push((number, song.clone()));
+        (song, Arc::new(mix))
+    }
+
+    /// Compile and swap in a song (notes, tempo, loop, mix). `number` is the
+    /// host's for this load of it: the same number updates the song playing
+    /// (or waiting to), a higher one replaces it. Updates to a song that has
+    /// since made way for another are ignored, so numbers only go up.
+    pub fn set_playback_model(&self, model: &PlaybackModel, number: u32) {
+        let (song, mix) = self.compile(number, model);
+        self.send(Command::SetSong(number, song, mix));
+    }
+
+    /// Start a song from `tick` at the moment `when` says, crossing over from
+    /// the one playing in `fade` seconds (0: a cut). Stopped, it starts at
+    /// once. `number` must be new (see [`Controller::set_playback_model`]).
+    pub fn play_song(&self, model: &PlaybackModel, number: u32, tick: f64, when: JumpWhen, fade: f32) {
+        let (song, mix) = self.compile(number, model);
+        let tick = if tick.is_finite() { tick.max(0.0) } else { 0.0 };
+        self.send(Command::PlaySong(Cue { number, song, mix, tick, when, fade: clean_fade(fade) }));
+    }
+
+    /// Stop after fading out over `seconds` (0: at once).
+    pub fn stop(&self, seconds: f32) {
+        let fade = clean_fade(seconds);
+        self.send(if fade > 0.0 { Command::FadeOut(fade) } else { Command::Stop });
     }
 
     /// Start looping a single clip (sent as a one-track model with a loop region).
@@ -183,9 +264,9 @@ impl Controller {
         self.send(Command::AuditionUpdate(Arc::new(song), Arc::new(mix)));
     }
 
-    /// Switch to another synth (another SoundFont) without stopping playback.
-    pub fn set_synth(&self, synth: Synthesizer) {
-        self.send(Command::SetSynth(Box::new(synth)));
+    /// Switch to other synths (another SoundFont) without stopping playback.
+    pub fn set_synths(&self, synths: Synths) {
+        self.send(Command::SetSynths(Box::new(synths)));
     }
 
     /// Metronome on/off, click volume and count-in (the next Play counts in).
@@ -203,16 +284,17 @@ impl Controller {
     }
 
     /// Fast path for fader/mute/solo changes: no recompilation.
-    pub fn set_mixer(&self, mixer: &MixerModel) {
-        let mix = self.current.lock().unwrap().resolve_mix(mixer);
-        self.send(Command::SetMix(Arc::new(mix)));
+    pub fn set_mixer(&self, mixer: &MixerModel, number: u32) {
+        let mix = self.songs.lock().unwrap().iter().find(|(n, _)| *n == number).map(|(_, song)| song.resolve_mix(mixer));
+        if let Some(mix) = mix {
+            self.send(Command::SetMix(number, Arc::new(mix)));
+        }
     }
 }
 
-/// Where the song's parameters put the master filters.
-pub(crate) fn apply_filter_parameters(seq: &Sequencer, values: &[f32; MAX_PARAMETERS], targets: &mut FilterTargets) {
-    let song = seq.song();
-    targets.set_from_parameters(song.filter_position(MasterParam::Lowpass, values), song.filter_position(MasterParam::Highpass, values));
+/// A fade time in range (anything odd: a cut).
+fn clean_fade(seconds: f32) -> f32 {
+    if seconds.is_finite() { seconds.clamp(0.0, MAX_FADE_SECONDS) } else { 0.0 }
 }
 
 /// What the player plays into: the song's sink, plus the click on the beats
@@ -247,36 +329,13 @@ impl MidiSink for LiveSink<'_> {
     }
 }
 
-/// The synth and the master filters' targets: everything in the song, and no
-/// metronome (also used by offline rendering, so exports never click).
-pub(crate) struct SongSink<'a> {
-    pub(crate) synth: &'a mut Synthesizer,
-    pub(crate) filters: &'a mut FilterTargets,
-}
-
-impl MidiSink for SongSink<'_> {
-    fn note_on(&mut self, channel: u8, key: u8, velocity: u8) {
-        self.synth.note_on(channel as i32, key as i32, velocity as i32);
-    }
-    fn note_off(&mut self, channel: u8, key: u8) {
-        self.synth.note_off(channel as i32, key as i32);
-    }
-    fn control_change(&mut self, channel: u8, controller: u8, value: u8) {
-        self.synth.process_midi_message(channel as i32, 0xB0, controller as i32, value as i32);
-    }
-    fn program_change(&mut self, channel: u8, program: u8) {
-        self.synth.process_midi_message(channel as i32, 0xC0, program as i32, 0);
-    }
-    fn master(&mut self, param: MasterParam, value: f32, jump: bool) {
-        self.filters.set(param, value, jump);
-    }
-}
-
 pub struct Player {
-    synth: Synthesizer,
-    /// The song.
-    seq: Sequencer,
-    /// Loops one clip while the song is paused.
+    decks: [Deck; 2],
+    /// The deck with the song the host sees playing; the other is idle or fading out.
+    front: usize,
+    /// The next song, waiting for its moment.
+    waiting: Option<Waiting>,
+    /// Loops one clip on the front deck while the song is paused.
     audition: Sequencer,
     rx: Receiver<Command>,
     garbage_tx: Sender<Garbage>,
@@ -285,10 +344,7 @@ pub struct Player {
     left: Vec<f32>,
     right: Vec<f32>,
     click: Click,
-    /// Where the song's master filter lanes put the filters now.
-    targets: FilterTargets,
-    /// The master filters, then master volume, make-up gain and limiter: the same as exports use.
-    filters: MasterFilters,
+    /// Make-up gain and limiter, after the decks are mixed: the same as exports use.
     master: MasterBus,
     metronome: MetronomeSettings,
     click_left: Vec<f32>,
@@ -304,12 +360,13 @@ pub struct Player {
 }
 
 impl Player {
-    /// A player rendering `synth` at `sample_rate`, listening on `endpoint`.
-    pub fn new(endpoint: Endpoint, synth: Synthesizer, sample_rate: u32, metronome: MetronomeSettings) -> Player {
+    /// A player rendering with `synths` at `sample_rate`, listening on `endpoint`.
+    pub fn new(endpoint: Endpoint, synths: Synths, sample_rate: u32, metronome: MetronomeSettings) -> Player {
         let Endpoint { rx, garbage_tx, shared } = endpoint;
         Player {
-            synth,
-            seq: Sequencer::new(),
+            decks: synths.map(|synth| Deck::new(synth, sample_rate as f32)),
+            front: 0,
+            waiting: None,
             audition: Sequencer::new(),
             rx,
             garbage_tx,
@@ -318,8 +375,6 @@ impl Player {
             left: vec![0.0; SUB_BLOCK],
             right: vec![0.0; SUB_BLOCK],
             click: Click::new(sample_rate as f32),
-            targets: FilterTargets::default(),
-            filters: MasterFilters::new(sample_rate as f32),
             master: MasterBus::new(sample_rate as f32),
             metronome: metronome.sanitized(),
             click_left: vec![0.0; SUB_BLOCK],
@@ -331,98 +386,210 @@ impl Player {
         }
     }
 
+    /// Hand an old song and mix back to be freed off the audio thread.
+    fn discard(&self, (song, mix): (Arc<CompiledSong>, Arc<ResolvedMix>)) {
+        let _ = self.garbage_tx.try_send(Garbage::Song(song));
+        let _ = self.garbage_tx.try_send(Garbage::Mix(mix));
+    }
+
+    /// Forget the song waiting to start, if any.
+    fn drop_waiting(&mut self) {
+        if let Some(w) = self.waiting.take() {
+            self.discard((w.cue.song, w.cue.mix));
+        }
+    }
+
+    /// A song carries the parameter values the host last set: glide to them,
+    /// but start a parameter not seen before at its value.
+    fn adopt_parameters(&mut self, values: &[f32]) {
+        for (i, &v) in values.iter().enumerate().take(MAX_PARAMETERS) {
+            // A long glide a signal started carries on to its target.
+            if self.param_target[i] != v {
+                self.param_rate[i] = DEFAULT_RATE;
+            }
+            self.param_target[i] = v;
+            if i >= self.params_known {
+                self.param_now[i] = v;
+            }
+        }
+        self.params_known = self.params_known.max(values.len().min(MAX_PARAMETERS));
+    }
+
     fn handle_commands(&mut self) {
         while let Ok(cmd) = self.rx.try_recv() {
-            let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
-            match cmd {
-                Command::SetSong(song, mix) => {
-                    // The song carries the values the host last set: glide to
-                    // them, but start a parameter not seen before at its value.
-                    for (i, &v) in song.parameter_values.iter().enumerate() {
-                        // A long glide a signal started carries on to its target.
-                        if self.param_target[i] != v {
-                            self.param_rate[i] = DEFAULT_RATE;
-                        }
-                        self.param_target[i] = v;
-                        if i >= self.params_known {
-                            self.param_now[i] = v;
-                        }
-                    }
-                    self.params_known = self.params_known.max(song.parameter_values.len());
-                    let (old_song, old_mix) = self.seq.set_song(song, mix, &mut sink);
-                    self.seq.set_parameters(&self.param_now, &mut sink);
-                    apply_filter_parameters(&self.seq, &self.param_now, &mut self.targets);
-                    let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
-                    let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
+            self.handle(cmd);
+        }
+    }
+
+    fn handle(&mut self, cmd: Command) {
+        // Songs first: they may go to the front deck or to the one waiting.
+        let cmd = match cmd {
+            Command::SetSong(number, song, mix) => {
+                self.adopt_parameters(&song.parameter_values);
+                return self.set_song(number, song, mix);
+            }
+            Command::SetMix(number, mix) => return self.set_mix(number, mix),
+            Command::PlaySong(cue) => {
+                self.adopt_parameters(&cue.song.parameter_values);
+                return self.cue(cue);
+            }
+            Command::Stop | Command::FadeOut(_) | Command::Seek(_) | Command::Jump(..) | Command::AuditionStart(..) => {
+                self.drop_waiting();
+                cmd
+            }
+            cmd => cmd,
+        };
+        let deck = &mut self.decks[self.front];
+        let mut sink = SongSink { synth: &mut deck.synth, filters: &mut deck.targets };
+        match cmd {
+            Command::SetSong(..) | Command::SetMix(..) | Command::PlaySong(_) => {}
+            Command::Play => {
+                if self.audition.is_playing() {
+                    self.audition.stop(&mut sink);
+                    deck.seq.resync(&mut sink);
                 }
-                Command::SetMix(mix) => {
-                    let old = self.seq.set_mix(mix, &mut sink);
-                    let _ = self.garbage_tx.try_send(Garbage::Mix(old));
+                deck.seq.play_with_count_in(self.metronome.count_in_bars);
+                deck.restore();
+            }
+            Command::Stop => {
+                deck.seq.stop(&mut sink);
+                deck.restore();
+                let back = &mut self.decks[1 - self.front];
+                if back.is_sounding() {
+                    back.leave(0.0);
                 }
-                Command::Play => {
-                    if self.audition.is_playing() {
-                        self.audition.stop(&mut sink);
-                        self.seq.resync(&mut sink);
-                    }
-                    self.seq.play_with_count_in(self.metronome.count_in_bars);
+            }
+            Command::FadeOut(seconds) => {
+                deck.seq.cancel_jump();
+                if deck.seq.is_playing() {
+                    deck.leave(seconds);
                 }
-                Command::Stop => self.seq.stop(&mut sink),
-                Command::Seek(tick) => self.seq.seek(tick, &mut sink),
-                Command::Jump(tick, when) => self.seq.jump(tick, when, &mut sink),
-                Command::AuditionStart(song, mix) => {
-                    self.seq.stop(&mut sink);
-                    let (old_song, old_mix) = self.audition.set_song(song, mix, &mut sink);
-                    let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
-                    let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
-                    self.audition.seek(0.0, &mut sink);
-                    self.audition.play();
+            }
+            Command::Seek(tick) => deck.seq.seek(tick, &mut sink),
+            Command::Jump(tick, when) => deck.seq.jump(tick, when, &mut sink),
+            Command::AuditionStart(song, mix) => {
+                deck.seq.stop(&mut sink);
+                let old = self.audition.set_song(song, mix, &mut sink);
+                self.audition.seek(0.0, &mut sink);
+                self.audition.play();
+                deck.restore();
+                let back = &mut self.decks[1 - self.front];
+                if back.is_sounding() {
+                    back.hush();
                 }
-                Command::AuditionUpdate(song, mix) => {
-                    let (old_song, old_mix) = self.audition.set_song(song, mix, &mut sink);
-                    let _ = self.garbage_tx.try_send(Garbage::Song(old_song));
-                    let _ = self.garbage_tx.try_send(Garbage::Mix(old_mix));
+                self.discard(old);
+            }
+            Command::AuditionUpdate(song, mix) => {
+                let old = self.audition.set_song(song, mix, &mut sink);
+                self.discard(old);
+            }
+            Command::AuditionStop => {
+                if self.audition.is_playing() {
+                    self.audition.stop(&mut sink);
+                    // The audition may have changed programs/CCs the song relies on.
+                    deck.seq.resync(&mut sink);
                 }
-                Command::AuditionStop => {
-                    if self.audition.is_playing() {
-                        self.audition.stop(&mut sink);
-                        // The audition may have changed programs/CCs the song relies on.
-                        self.seq.resync(&mut sink);
-                    }
-                }
-                Command::SetSynth(mut synth) => {
-                    // Swap through the box it came in, so nothing is allocated here.
-                    std::mem::swap(&mut self.synth, &mut *synth);
-                    let _ = self.garbage_tx.try_send(Garbage::Synth(synth));
+            }
+            Command::SetSynths(mut synths) => {
+                // Swap through the box they came in, so nothing is allocated here.
+                for (deck, synth) in self.decks.iter_mut().zip(synths.iter_mut()) {
+                    std::mem::swap(&mut deck.synth, synth);
                     // The new synth starts blank: restore instruments and mixer settings.
-                    let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
-                    self.seq.resync(&mut sink);
-                    if self.audition.is_playing() {
-                        self.audition.resync(&mut sink);
-                    }
-                    continue;
+                    deck.seq.resync(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
                 }
-                Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
-                Command::NoteOff { channel, key } => sink.note_off(channel, key),
-                Command::SetMetronome(m) => self.metronome = m,
-                Command::SetParameter(i, v, seconds) => {
-                    self.param_target[i] = v;
-                    self.param_rate[i] = seconds.map_or(DEFAULT_RATE, |s| ((v - self.param_now[i]).abs() / s).max(f32::MIN_POSITIVE));
-                    if i >= self.params_known {
-                        self.param_now[i] = v;
-                        self.params_known = i + 1;
-                        self.seq.set_parameters(&self.param_now, &mut sink);
-                        apply_filter_parameters(&self.seq, &self.param_now, &mut self.targets);
-                    }
+                if self.audition.is_playing() {
+                    let deck = &mut self.decks[self.front];
+                    self.audition.resync(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+                }
+                let _ = self.garbage_tx.try_send(Garbage::Synths(synths));
+            }
+            Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
+            Command::NoteOff { channel, key } => sink.note_off(channel, key),
+            Command::SetMetronome(m) => self.metronome = m,
+            Command::SetParameter(i, v, seconds) => {
+                self.param_target[i] = v;
+                self.param_rate[i] = seconds.map_or(DEFAULT_RATE, |s| ((v - self.param_now[i]).abs() / s).max(f32::MIN_POSITIVE));
+                if i >= self.params_known {
+                    self.param_now[i] = v;
+                    self.params_known = i + 1;
+                    self.apply_parameters();
                 }
             }
         }
     }
 
-    /// Hand the parameters' values now to the sequencer and the filters.
+    /// New notes for the song playing or the one waiting, or a new song in the playing one's place.
+    fn set_song(&mut self, number: u32, song: Arc<CompiledSong>, mix: Arc<ResolvedMix>) {
+        if let Some(w) = self.waiting.as_mut().filter(|w| w.cue.number == number) {
+            let old = (std::mem::replace(&mut w.cue.song, song), std::mem::replace(&mut w.cue.mix, mix));
+            return self.discard(old);
+        }
+        let deck = &mut self.decks[self.front];
+        if number < deck.song {
+            // An edit to a song that has just made way for this one.
+            return self.discard((song, mix));
+        }
+        deck.song = number;
+        let old = deck.seq.set_song(song, mix, &mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+        deck.set_parameters(&self.param_now);
+        self.discard(old);
+    }
+
+    fn set_mix(&mut self, number: u32, mix: Arc<ResolvedMix>) {
+        let deck = &mut self.decks[self.front];
+        let old = if let Some(w) = self.waiting.as_mut().filter(|w| w.cue.number == number) {
+            std::mem::replace(&mut w.cue.mix, mix)
+        } else if number == deck.song {
+            deck.seq.set_mix(mix, &mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets })
+        } else {
+            mix
+        };
+        let _ = self.garbage_tx.try_send(Garbage::Mix(old));
+    }
+
+    /// Have a song wait for its moment, in place of any other request.
+    fn cue(&mut self, cue: Cue) {
+        self.drop_waiting();
+        let deck = &mut self.decks[self.front];
+        deck.seq.cancel_jump();
+        if self.audition.is_playing() {
+            self.audition.stop(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+        }
+        let at = deck.seq.moment(cue.when);
+        self.waiting = Some(Waiting { due: at.is_none(), at: at.unwrap_or(deck.seq.tick()), cue });
+    }
+
+    /// Start the song waiting if its moment falls in the next `frames`. Short
+    /// of that, hurry the idle deck to silence if it's still fading.
+    fn start_waiting(&mut self, frames: usize) {
+        let Some(w) = &mut self.waiting else { return };
+        let (front, back) = match &mut self.decks {
+            [a, b] if self.front == 0 => (a, b),
+            [a, b] => (b, a),
+        };
+        let seconds = if w.due || !front.seq.is_playing() { 0.0 } else { (w.at - front.seq.tick()) / front.seq.ticks_per_second() };
+        w.due |= seconds < frames as f64 / self.sample_rate;
+        if back.is_sounding() {
+            if seconds <= f64::from(HUSH_SECONDS) {
+                back.hush();
+            }
+            return;
+        }
+        if !w.due {
+            return;
+        }
+        let Some(Waiting { cue, .. }) = self.waiting.take() else { return };
+        front.leave(cue.fade);
+        let old = back.start(cue.number, cue.song, cue.mix, cue.tick, cue.fade, &self.param_now);
+        self.front = 1 - self.front;
+        self.discard(old);
+    }
+
+    /// Hand the parameters' values now to the decks.
     fn apply_parameters(&mut self) {
-        let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
-        self.seq.set_parameters(&self.param_now, &mut sink);
-        apply_filter_parameters(&self.seq, &self.param_now, &mut self.targets);
+        for deck in &mut self.decks {
+            deck.set_parameters(&self.param_now);
+        }
     }
 
     /// Move each parameter toward its target by `frames` worth of glide.
@@ -451,15 +618,23 @@ impl Player {
             if self.glide_parameters(n) {
                 self.apply_parameters();
             }
-            let gain = self.seq.master();
-            let mut sink = LiveSink { song: SongSink { synth: &mut self.synth, filters: &mut self.targets }, click: &mut self.click, metronome: self.metronome };
-            self.seq.advance(n, self.sample_rate, &mut sink);
-            self.audition.advance(n, self.sample_rate, &mut sink);
+            self.start_waiting(n);
             let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
-            self.synth.render(l, r);
-            self.filters.process(l, r, &mut self.targets);
+            l.fill(0.0);
+            r.fill(0.0);
+            let back = &mut self.decks[1 - self.front];
+            if back.is_sounding() {
+                back.advance(n);
+                back.mix_into(l, r);
+            }
+            // The front deck is always rendered: previews play on it too. Only it clicks.
+            let deck = &mut self.decks[self.front];
+            let mut sink = LiveSink { song: SongSink { synth: &mut deck.synth, filters: &mut deck.targets }, click: &mut self.click, metronome: self.metronome };
+            deck.seq.advance(n, self.sample_rate, &mut sink);
+            self.audition.advance(n, self.sample_rate, &mut sink);
+            deck.mix_into(l, r);
             // The level meter reads what comes out of the limiter.
-            peak = peak.max(self.master.process(l, r, gain));
+            peak = peak.max(self.master.process(l, r, 1.0));
             // The click, at its own volume and outside the level meter.
             let (cl, cr) = (&mut self.click_left[..n], &mut self.click_right[..n]);
             cl.fill(0.0);
@@ -471,12 +646,25 @@ impl Player {
             done += n;
         }
         self.shared.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
-        self.shared.playing.store(self.seq.is_playing(), Ordering::Relaxed);
-        self.shared.count_in.store(self.seq.count_in_beats(), Ordering::Relaxed);
-        self.shared.tick_bits.store(self.seq.tick().to_bits(), Ordering::Relaxed);
+        self.publish();
+    }
+
+    /// Tell the host where things are.
+    fn publish(&self) {
+        let deck = &self.decks[self.front];
+        let seq = &deck.seq;
+        self.shared.playing.store(seq.is_playing(), Ordering::Relaxed);
+        self.shared.count_in.store(seq.count_in_beats(), Ordering::Relaxed);
+        self.shared.tick_bits.store(seq.tick().to_bits(), Ordering::Relaxed);
+        // After its tick: see `Shared::song`.
+        self.shared.song.store(deck.song, Ordering::Release);
         self.shared.auditioning.store(self.audition.is_playing(), Ordering::Relaxed);
         self.shared.audition_tick_bits.store(self.audition.tick().to_bits(), Ordering::Relaxed);
-        let (at, to) = self.seq.pending_jump().unwrap_or((f64::NAN, f64::NAN));
+        let (at, to) = match &self.waiting {
+            Some(w) => (w.at, w.cue.tick),
+            None => seq.pending_jump().unwrap_or((f64::NAN, f64::NAN)),
+        };
+        self.shared.pending_song.store(self.waiting.as_ref().map_or(0, |w| w.cue.number), Ordering::Relaxed);
         self.shared.pending_at_bits.store(at.to_bits(), Ordering::Relaxed);
         self.shared.pending_to_bits.store(to.to_bits(), Ordering::Relaxed);
     }
@@ -489,13 +677,12 @@ const DEFAULT_RATE: f32 = (1.0 / PARAMETER_GLIDE_SECONDS) as f32;
 mod tests {
     use super::*;
     use crate::model::*;
-    use rustysynth::{SoundFont, SynthesizerSettings};
-    use std::fs::File;
+        use std::fs::File;
     use std::io::BufReader;
 
-    fn synth(rate: u32) -> Synthesizer {
+    fn synth(rate: u32) -> Synths {
         let sf = Arc::new(SoundFont::new(&mut BufReader::new(File::open(crate::bundled_soundfont_path()).unwrap())).unwrap());
-        Synthesizer::new(&sf, &SynthesizerSettings::new(rate as i32)).unwrap()
+        synths(&sf, rate).unwrap()
     }
 
     fn model() -> PlaybackModel {
@@ -528,7 +715,7 @@ mod tests {
         let rate = 48_000;
         let (controller, endpoint) = link();
         let mut player = Player::new(endpoint, synth(rate), rate, MetronomeSettings::default());
-        controller.set_playback_model(&model());
+        controller.set_playback_model(&model(), 1);
         controller.send(Command::Play);
         let mut peak = 0f32;
         // Half a second, in uneven host blocks.
@@ -560,20 +747,20 @@ mod tests {
         let mut m = model();
         m.parameter_values = vec![1.0];
         m.mappings = vec![MappingIn { parameter: 0, target: ParamTarget::MasterVolume, curve: vec![CurvePoint { x: 0.0, y: 0.0 }, CurvePoint { x: 1.0, y: 1.0 }] }];
-        controller.set_playback_model(&m);
+        controller.set_playback_model(&m, 1);
         player.render(SUB_BLOCK, |_, _, _| {});
         assert_eq!(player.param_now[0], 1.0, "a new parameter starts at its value");
         controller.set_parameter(0, 0.0, None);
         let half = (rate as f64 * PARAMETER_GLIDE_SECONDS / 2.0) as usize;
         player.render(half, |_, _, _| {});
         assert!((player.param_now[0] - 0.5).abs() < 0.01, "{}", player.param_now[0]);
-        assert!((player.seq.master() - 0.8 * player.param_now[0]).abs() < 1e-6);
+        assert!((player.decks[player.front].seq.master() - 0.8 * player.param_now[0]).abs() < 1e-6);
         player.render(half + SUB_BLOCK, |_, _, _| {});
         assert_eq!(player.param_now[0], 0.0);
         controller.set_parameter(0, 1.0, None);
         controller.set_parameter(MAX_PARAMETERS, 1.0, None);
         m.parameter_values = vec![1.0];
-        controller.set_playback_model(&m);
+        controller.set_playback_model(&m, 1);
         player.render(SUB_BLOCK, |_, _, _| {});
         assert!(player.param_now[0] > 0.0 && player.param_now[0] < 0.1, "glides on after a new song: {}", player.param_now[0]);
     }
@@ -586,7 +773,7 @@ mod tests {
         let mut player = Player::new(endpoint, synth(rate), rate, MetronomeSettings::default());
         let mut m = model();
         m.parameter_values = vec![0.0];
-        controller.set_playback_model(&m);
+        controller.set_playback_model(&m, 1);
         player.render(SUB_BLOCK, |_, _, _| {});
         controller.set_parameter(0, 0.5, Some(2.0));
         player.render(rate as usize, |_, _, _| {});
@@ -597,7 +784,7 @@ mod tests {
         controller.set_parameter(0, 1.0, Some(2.0));
         player.render(rate as usize / 2, |_, _, _| {});
         m.parameter_values = vec![1.0];
-        controller.set_playback_model(&m);
+        controller.set_playback_model(&m, 1);
         player.render(rate as usize / 2, |_, _, _| {});
         assert!((player.param_now[0] - 0.75).abs() < 0.01, "{}", player.param_now[0]);
     }
@@ -608,7 +795,7 @@ mod tests {
         let rate = 44_100;
         let (controller, endpoint) = link();
         let mut player = Player::new(endpoint, synth(rate), rate, MetronomeSettings::default());
-        controller.set_playback_model(&model());
+        controller.set_playback_model(&model(), 1);
         controller.send(Command::Play);
         player.render(SUB_BLOCK, |_, _, _| {});
         assert_eq!(controller.shared().pending_jump(), None);
@@ -618,5 +805,186 @@ mod tests {
         player.render(rate as usize * 2, |_, _, _| {});
         assert_eq!(controller.shared().pending_jump(), None);
     }
-}
 
+    /// The model with its one track's notes swapped for a single long one, so
+    /// a steady level can be measured.
+    fn drone(pitch: u8) -> PlaybackModel {
+        let mut m = model();
+        m.end_tick = 3840 * 8;
+        m.tracks[0].program = 16; // an organ: it holds its level
+        m.tracks[0].mix.reverb = 0.0;
+        m.tracks[0].notes = vec![NoteIn { tick: 0, duration: 3840 * 8, pitch, velocity: 100 }];
+        m
+    }
+
+    const RATE: u32 = 48_000;
+
+    fn player() -> (Controller, Player) {
+        let (controller, endpoint) = link();
+        (controller, Player::new(endpoint, synth(RATE), RATE, MetronomeSettings::default()))
+    }
+
+    /// Render `seconds`; returns the RMS and the biggest step between samples.
+    fn hear(player: &mut Player, seconds: f64) -> (f32, f32) {
+        let frames = (f64::from(RATE) * seconds) as usize;
+        let (mut sum, mut last, mut step) = (0f64, None, 0f32);
+        player.render(frames, |_, l, _| {
+            sum += f64::from(l * l);
+            step = step.max(last.map_or(0.0, |p: f32| (l - p).abs()));
+            last = Some(l);
+        });
+        ((sum / frames as f64).sqrt() as f32, step)
+    }
+
+    /// A song starts at the next bar of the one playing, from the tick asked,
+    /// and is announced while it waits.
+    #[test]
+    fn a_cued_song_starts_on_the_bar() {
+        let (controller, mut player) = player();
+        let mut a = model();
+        a.end_tick = 3840 * 4;
+        controller.set_playback_model(&a, 1);
+        controller.send(Command::Play);
+        hear(&mut player, 0.5);
+        controller.play_song(&drone(60), 2, 1920.0, JumpWhen::Bar, 1.0);
+        hear(&mut player, 0.5);
+        let shared = controller.shared().clone();
+        assert_eq!((shared.song(), shared.pending_song()), (1, Some(2)));
+        assert_eq!(shared.pending_jump(), Some((3840.0, 1920.0)));
+        // The bar is 2 s in, so half a second past it: 960 ticks on from 1920.
+        hear(&mut player, 1.5);
+        assert_eq!((shared.song(), shared.pending_song(), shared.pending_jump()), (2, None, None));
+        assert!((shared.tick() - 2880.0).abs() < 4.0, "{}", shared.tick());
+        // The outgoing song plays on while it fades, then its deck goes idle.
+        let back = 1 - player.front;
+        assert!(player.decks[back].seq.is_playing() && player.decks[back].is_sounding());
+        hear(&mut player, 0.6);
+        assert!(!player.decks[back].seq.is_playing() && !player.decks[back].is_sounding());
+    }
+
+    /// The loudness holds through a crossfade, without clicks.
+    #[test]
+    fn a_crossfade_keeps_its_level() {
+        let (controller, mut player) = player();
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        hear(&mut player, 1.0);
+        let (before, smooth) = hear(&mut player, 0.5);
+        controller.play_song(&drone(67), 2, 0.0, JumpWhen::Now, 2.0);
+        hear(&mut player, 0.75);
+        let (middle, step) = hear(&mut player, 0.5);
+        hear(&mut player, 1.0);
+        let (after, _) = hear(&mut player, 0.5);
+        for (name, level) in [("middle", middle), ("after", after)] {
+            assert!((0.6..1.6).contains(&(level / before)), "{name}: {level} against {before}");
+        }
+        assert!(step < smooth * 3.0, "no click: {step} against {smooth}");
+    }
+
+    /// Without a fade the old song stops where the new one starts, and rings out.
+    #[test]
+    fn a_cut_stops_the_old_song() {
+        let (controller, mut player) = player();
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        hear(&mut player, 0.4);
+        controller.play_song(&drone(67), 2, 0.0, JumpWhen::Beat, 0.0);
+        hear(&mut player, 0.2);
+        let back = 1 - player.front;
+        assert_eq!(player.decks[player.front].song, 2);
+        assert!(!player.decks[back].seq.is_playing() && player.decks[back].is_sounding());
+        hear(&mut player, 3.1);
+        assert!(!player.decks[back].is_sounding());
+    }
+
+    /// Asked for again mid-fade, the next song starts as soon as the fading one is hushed.
+    #[test]
+    fn a_fade_gives_way_to_the_next() {
+        let (controller, mut player) = player();
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        hear(&mut player, 0.2);
+        controller.play_song(&drone(64), 2, 0.0, JumpWhen::Now, 10.0);
+        hear(&mut player, 0.2);
+        controller.play_song(&drone(67), 3, 0.0, JumpWhen::Now, 1.0);
+        hear(&mut player, 0.01);
+        assert_eq!(controller.shared().song(), 2, "waiting for the first to fall silent");
+        hear(&mut player, 0.05);
+        assert_eq!(controller.shared().song(), 3);
+        // Two at once: the last one asked for wins.
+        controller.play_song(&drone(64), 4, 0.0, JumpWhen::Now, 1.0);
+        controller.play_song(&drone(60), 5, 0.0, JumpWhen::Now, 1.0);
+        hear(&mut player, 0.1);
+        assert_eq!(controller.shared().song(), 5);
+    }
+
+    /// A song asked for while stopped starts playing; stop and seek drop one waiting.
+    #[test]
+    fn cues_start_and_stop() {
+        let (controller, mut player) = player();
+        controller.set_playback_model(&model(), 1);
+        controller.play_song(&drone(60), 2, 0.0, JumpWhen::SectionEnd, 0.0);
+        hear(&mut player, 0.1);
+        let shared = controller.shared().clone();
+        assert!(shared.playing.load(Ordering::Relaxed));
+        assert_eq!(shared.song(), 2);
+        for (number, drop) in [(3, Command::Seek(0.0)), (4, Command::Jump(0.0, JumpWhen::Bar)), (5, Command::Stop)] {
+            controller.play_song(&model(), number, 0.0, JumpWhen::Bar, 1.0);
+            hear(&mut player, 0.01);
+            assert_eq!(shared.pending_song(), Some(number));
+            controller.send(drop);
+            hear(&mut player, 0.01);
+            assert_eq!(shared.pending_song(), None);
+        }
+        assert!(!shared.playing.load(Ordering::Relaxed));
+    }
+
+    /// Edits reach the song they're for: the one waiting, the one playing, or
+    /// nothing if it has made way for another.
+    #[test]
+    fn edits_go_to_their_own_song() {
+        let (controller, mut player) = player();
+        let mixer = |volume| MixerModel { master_volume: volume, tracks: vec![model().tracks[0].mix] };
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        controller.play_song(&drone(64), 2, 0.0, JumpWhen::Bar, 0.5);
+        hear(&mut player, 0.1);
+        controller.set_mixer(&mixer(0.25), 2);
+        hear(&mut player, 0.1);
+        assert_eq!(player.decks[player.front].seq.master(), 0.8);
+        hear(&mut player, 2.0);
+        assert_eq!(player.decks[player.front].seq.master(), 0.25);
+        controller.set_playback_model(&drone(60), 1);
+        controller.set_mixer(&mixer(0.5), 1);
+        hear(&mut player, 0.1);
+        assert_eq!(controller.shared().song(), 2);
+        assert_eq!(player.decks[player.front].seq.master(), 0.25);
+        controller.set_playback_model(&model(), 3);
+        hear(&mut player, 0.1);
+        assert_eq!(controller.shared().song(), 3, "a higher number replaces the song");
+    }
+
+    /// Stopping with a fade plays on while it fades, then stops, and the next play is at full level.
+    #[test]
+    fn stops_after_a_fade() {
+        let (controller, mut player) = player();
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        hear(&mut player, 0.5);
+        let (before, _) = hear(&mut player, 0.5);
+        controller.stop(1.0);
+        hear(&mut player, 0.8);
+        let (late, _) = hear(&mut player, 0.1);
+        assert!(late < before * 0.5 && late > 0.0, "{late} against {before}");
+        let playing = || controller.shared().playing.load(Ordering::Relaxed);
+        assert!(playing());
+        hear(&mut player, 0.2);
+        assert!(!playing());
+        assert!(hear(&mut player, 0.1).0 < 1e-4, "silent");
+        controller.send(Command::Seek(0.0));
+        controller.send(Command::Play);
+        hear(&mut player, 0.5);
+        let (again, _) = hear(&mut player, 0.5);
+        assert!((again / before - 1.0).abs() < 0.2, "{again} against {before}");
+    }
+}

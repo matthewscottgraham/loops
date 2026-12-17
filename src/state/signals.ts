@@ -1,15 +1,14 @@
 // The project's signals: editing them (not undo steps, like the song list
 // and parameters) and firing them. Firing runs each action in order, through
-// the same engine calls the runtime will use: a jump, a parameter glide, or
-// stop. A jump to a section of another song is skipped (playing another
-// song from a signal comes with two decks).
+// the same engine calls the runtime will use: a song or section to play, a
+// parameter glide, or stop. One that points at something gone is skipped.
 
 import { MAX_ACTIONS, MAX_SIGNALS, newSignal } from "../model/signals";
-import type { Signal, SignalAction } from "../model/types";
+import type { Project, Signal, SignalAction } from "../model/types";
 import { setParameterValue } from "./parameters";
 import { useProject } from "./project";
-import { useSongs } from "./songs";
-import { jumpTo, stop } from "./transport";
+import { switchSong, useSongs } from "./songs";
+import { fadeOut, jumpTo, playSong, seek, stop, useTransport } from "./transport";
 
 const signals = () => useSongs.getState().signals;
 const update = (id: string, f: (s: Signal) => Signal) => useSongs.setState({ signals: signals().map((s) => (s.id === id ? f(s) : s)) });
@@ -42,17 +41,33 @@ export function removeAction(id: string, index: number) {
   update(id, (s) => ({ ...s, actions: s.actions.filter((_, i) => i !== index) }));
 }
 
-/** Why an action won't run now, or null if it will. */
+/** A song as it is now, or undefined if it's gone. */
+function songNow(id: string): Project | undefined {
+  const { activeId, entries } = useSongs.getState();
+  return id === activeId ? useProject.getState().project : entries.find((e) => e.id === id)?.project;
+}
+
+const sectionTick = (songId: string, sectionId: string) => songNow(songId)?.sections.find((s) => s.id === sectionId)?.tick;
+
+/** Why an action won't run, or null if it will. */
 export function actionProblem(a: SignalAction): string | null {
-  const { activeId, entries, parameters } = useSongs.getState();
-  if (a.kind === "goToSection") {
-    const song = entries.find((e) => e.id === a.songId);
-    const sections = a.songId === activeId ? useProject.getState().project.sections : song?.project.sections;
-    if (!song || !sections?.some((s) => s.id === a.sectionId)) return "Section missing";
-    if (a.songId !== activeId) return `Only in “${song.name}”`;
-  }
+  const { parameters } = useSongs.getState();
+  if (a.kind === "playSong" && !songNow(a.songId)) return "Song missing";
+  if (a.kind === "goToSection" && sectionTick(a.songId, a.sectionId) === undefined) return "Section missing";
   if (a.kind === "setParameter" && !parameters.some((p) => p.id === a.parameterId)) return "Parameter missing";
   return null;
+}
+
+/** Go to a section. Playing, the music cuts or fades there; stopped, the playhead moves. */
+async function goToSection(a: Extract<SignalAction, { kind: "goToSection" }>) {
+  const tick = sectionTick(a.songId, a.sectionId)!;
+  const sameSong = a.songId === useSongs.getState().activeId;
+  if (!useTransport.getState().playing) {
+    if (!sameSong) await switchSong(a.songId);
+    return seek(tick);
+  }
+  if (sameSong && !a.fade) return jumpTo(tick, a.when);
+  return playSong(a.songId, songNow(a.songId)!, tick, a.when, a.fade);
 }
 
 /** Run a signal's actions in order. */
@@ -61,10 +76,10 @@ export async function fireSignal(id: string) {
   if (!signal) return;
   for (const a of signal.actions) {
     if (actionProblem(a)) continue;
-    if (a.kind === "goToSection") {
-      const tick = useProject.getState().project.sections.find((s) => s.id === a.sectionId)!.tick;
-      await jumpTo(tick, a.when);
-    } else if (a.kind === "setParameter") setParameterValue(a.parameterId, a.value, a.seconds);
+    if (a.kind === "playSong") await playSong(a.songId, songNow(a.songId)!, 0, a.when, a.fade);
+    else if (a.kind === "goToSection") await goToSection(a);
+    else if (a.kind === "setParameter") setParameterValue(a.parameterId, a.value, a.seconds);
+    else if (a.fade) await fadeOut(a.fade);
     else await stop();
   }
 }

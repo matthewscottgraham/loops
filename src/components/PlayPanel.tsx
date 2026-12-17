@@ -5,7 +5,7 @@
 // (state/signals.ts, state/parameters.ts).
 
 import { useState } from "react";
-import { JUMP_TIMINGS, MAX_ACTIONS, MAX_GLIDE_SECONDS, MAX_SIGNALS } from "../model/signals";
+import { JUMP_TIMINGS, MAX_ACTIONS, MAX_FADE_SECONDS, MAX_GLIDE_SECONDS, MAX_SIGNALS } from "../model/signals";
 import { tickToBar } from "../model/time";
 import type { JumpTiming, Project, Signal, SignalAction } from "../model/types";
 import { setParameterValue, useParameterValues } from "../state/parameters";
@@ -18,6 +18,7 @@ import { CloseIcon } from "./Icons";
 import { levelFill } from "./rangeFill";
 
 const WHEN_LABEL: Record<JumpTiming, string> = { now: "Now", beat: "Next beat", bar: "Next bar", sectionEnd: "Section end" };
+const ACTION_LABEL: Record<SignalAction["kind"], string> = { playSong: "Play song", goToSection: "Go to", setParameter: "Set", stop: "Stop" };
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 /** The section at `tick`, if any. */
@@ -67,14 +68,19 @@ export function PlayPanel() {
 
 function NowPlaying() {
   const project = useProject((s) => s.project);
-  const song = useSongs((s) => s.entries.find((e) => e.id === s.activeId)?.name ?? "");
+  const entries = useSongs((s) => s.entries);
+  const activeId = useSongs((s) => s.activeId);
   const playing = useTransport((s) => s.playing);
   const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
   const pending = useTransport((s) => s.pendingJump);
+  const pendingSongId = useTransport((s) => s.pendingSongId);
+  const song = entries.find((e) => e.id === activeId)?.name ?? "";
+  // Another song waiting is named; the jump's target is a place in it.
+  const other = pendingSongId !== activeId ? entries.find((e) => e.id === pendingSongId) : undefined;
   const section = sectionAt(project, tick);
   const bar = (t: number) => tickToBar(project.ppq, project.meterMap, t) + 1;
-  const target = pending && sectionAt(project, pending[1]);
-  const next = pending && (target?.tick === pending[1] ? target.name : `Bar ${bar(pending[1])}`);
+  const target = pending && sectionAt(other?.project ?? project, pending[1]);
+  const next = pending && (other ? [other.name, target?.name].filter(Boolean).join(", ") : target?.tick === pending[1] ? target.name : `Bar ${bar(pending[1])}`);
   return (
     <dl className="now-playing" aria-live="polite">
       <dt>Song</dt>
@@ -133,12 +139,14 @@ function SignalEditor({ signal }: { signal: Signal }) {
         disabled={signal.actions.length >= MAX_ACTIONS}
         onChange={(e) => {
           const kind = e.target.value;
-          if (kind === "goToSection" && firstSection) addAction(signal.id, { kind, songId: activeId, sectionId: firstSection.id, when: "bar" });
+          if (kind === "playSong") addAction(signal.id, { kind, songId: activeId, when: "bar" });
+          else if (kind === "goToSection" && firstSection) addAction(signal.id, { kind, songId: activeId, sectionId: firstSection.id, when: "bar" });
           else if (kind === "setParameter" && parameters[0]) addAction(signal.id, { kind, parameterId: parameters[0].id, value: 1 });
           else if (kind === "stop") addAction(signal.id, { kind });
         }}
       >
         <option value="">+ Add…</option>
+        <option value="playSong">Play song</option>
         <option value="goToSection" disabled={!firstSection}>
           Go to section
         </option>
@@ -159,15 +167,72 @@ function ActionRow({ action, onChange, onRemove }: { action: SignalAction; onCha
   return (
     <li className="signal-action">
       <div className="mapping-head">
-        <span className="mapping-target">{action.kind === "goToSection" ? "Go to" : action.kind === "setParameter" ? "Set" : "Stop"}</span>
+        <span className="mapping-target">{ACTION_LABEL[action.kind]}</span>
         <button className="ghost" aria-label="Remove this action" onClick={onRemove}>
           ×
         </button>
       </div>
+      {action.kind === "playSong" && <PlaySongFields action={action} onChange={onChange} />}
       {action.kind === "goToSection" && <GoToFields action={action} onChange={onChange} />}
       {action.kind === "setParameter" && <SetParameterFields action={action} onChange={onChange} />}
+      {action.kind !== "setParameter" && <FadeField action={action} onChange={onChange} />}
       {problem && <p className="signal-problem">{problem}</p>}
     </li>
+  );
+}
+
+function PlaySongFields({ action, onChange }: { action: Extract<SignalAction, { kind: "playSong" }>; onChange: (a: SignalAction) => void }) {
+  const songs = useSongs((s) => s.entries);
+  return (
+    <>
+      <select aria-label="Song" value={action.songId} onChange={(e) => onChange({ ...action, songId: e.target.value })}>
+        {!songs.some((s) => s.id === action.songId) && <option value={action.songId}>Missing</option>}
+        {songs.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+          </option>
+        ))}
+      </select>
+      <WhenSelect value={action.when} onChange={(when) => onChange({ ...action, when })} />
+    </>
+  );
+}
+
+function WhenSelect({ value, onChange }: { value: JumpTiming; onChange: (when: JumpTiming) => void }) {
+  return (
+    <select aria-label="When" value={value} onChange={(e) => onChange(e.target.value as JumpTiming)}>
+      {JUMP_TIMINGS.map((w) => (
+        <option key={w} value={w}>
+          {WHEN_LABEL[w]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** How long the music takes to cross over, or to fade out (0: a cut). */
+function FadeField({ action, onChange }: { action: Exclude<SignalAction, { kind: "setParameter" }>; onChange: (a: SignalAction) => void }) {
+  return (
+    <SecondsField
+      text="Fade"
+      label="Fade time in seconds"
+      max={MAX_FADE_SECONDS}
+      value={action.fade}
+      onChange={(s) => {
+        const { fade: _, ...rest } = action;
+        onChange(s ? { ...rest, fade: s } : rest);
+      }}
+    />
+  );
+}
+
+function SecondsField({ text, label, max, value, onChange }: { text: string; label: string; max: number; value: number | undefined; onChange: (seconds: number) => void }) {
+  return (
+    <label className="mapping-end">
+      <span>{text}</span>
+      <input type="number" className="glide-seconds" min={0} max={max} step={0.5} value={value ?? 0} aria-label={label} onChange={(e) => onChange(Math.min(max, Math.max(0, Number(e.target.value) || 0)))} />
+      <span>s</span>
+    </label>
   );
 }
 
@@ -197,13 +262,7 @@ function GoToFields({ action, onChange }: { action: Extract<SignalAction, { kind
           </optgroup>
         ))}
       </select>
-      <select aria-label="When" value={action.when} onChange={(e) => onChange({ ...action, when: e.target.value as JumpTiming })}>
-        {JUMP_TIMINGS.map((w) => (
-          <option key={w} value={w}>
-            {WHEN_LABEL[w]}
-          </option>
-        ))}
-      </select>
+      <WhenSelect value={action.when} onChange={(when) => onChange({ ...action, when })} />
     </>
   );
 }
@@ -225,24 +284,16 @@ function SetParameterFields({ action, onChange }: { action: Extract<SignalAction
         <input type="range" min={0} max={1} step={0.01} value={action.value} aria-label="Value" aria-valuetext={percent(action.value)} style={levelFill(action.value)} onChange={(e) => onChange({ ...action, value: Number(e.target.value) })} />
         <span className="parameter-value">{percent(action.value)}</span>
       </label>
-      <label className="mapping-end">
-        <span>Over</span>
-        <input
-          type="number"
-          className="glide-seconds"
-          min={0}
-          max={MAX_GLIDE_SECONDS}
-          step={0.5}
-          value={action.seconds ?? 0}
-          aria-label="Glide time in seconds"
-          onChange={(e) => {
-            const s = Math.min(MAX_GLIDE_SECONDS, Math.max(0, Number(e.target.value) || 0));
-            const { seconds: _, ...rest } = action;
-            onChange(s > 0 ? { ...rest, seconds: s } : rest);
-          }}
-        />
-        <span>s</span>
-      </label>
+      <SecondsField
+        text="Over"
+        label="Glide time in seconds"
+        max={MAX_GLIDE_SECONDS}
+        value={action.seconds}
+        onChange={(s) => {
+          const { seconds: _, ...rest } = action;
+          onChange(s ? { ...rest, seconds: s } : rest);
+        }}
+      />
     </>
   );
 }

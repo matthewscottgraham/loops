@@ -3,6 +3,9 @@ import type { TransportEvent } from "../engine/types";
 
 // A fake engine, and animation frames run by hand: the tests drive time.
 let report: (e: TransportEvent) => void = () => {};
+/** The number of the last song loaded, and everything sent. */
+let loaded = 0;
+let sent: unknown[][] = [];
 vi.mock("../engine/api", () => ({
   engine: {
     status: async () => ({ state: "ready" }),
@@ -11,10 +14,11 @@ vi.mock("../engine/api", () => ({
       report = cb;
     },
     play: async () => {},
-    stop: async () => {},
+    stop: async (fade?: number) => void (fade && sent.push(["fade out", fade])),
     seek: async () => {},
-    setPlaybackModel: () => {},
-    setMixer: () => {},
+    setPlaybackModel: (_m: unknown, song: number) => void ((loaded = song), sent.push(["load", song])),
+    setMixer: (_m: unknown, song: number) => void sent.push(["mixer", song]),
+    playSong: async (_m: unknown, song: number, ...rest: unknown[]) => void sent.push(["play", song, ...rest]),
     auditionStart: async () => {},
     auditionStop: async () => {},
     auditionUpdate: () => {},
@@ -33,11 +37,13 @@ vi.stubGlobal("cancelAnimationFrame", () => {});
 let now = 0;
 vi.spyOn(performance, "now").mockImplementation(() => now);
 
-const { initTransport, play, stop, useTransport } = await import("./transport");
+const { fadeOut, initTransport, play, playSong, stop, useTransport } = await import("./transport");
 const { useMetronome } = await import("./metronome");
+const { useProject } = await import("./project");
+const { useSongs } = await import("./songs");
 
 const event = (tick: number, countIn: number): TransportEvent =>
-  ({ tick, countIn, playing: true, peak: 0, auditioning: false, auditionTick: 0 }) as TransportEvent;
+  ({ tick, countIn, playing: true, peak: 0, auditioning: false, auditionTick: 0, song: loaded, pendingSong: null });
 
 describe("Stop", () => {
   it("stops a loop playing on its own, leaving the cursor", async () => {
@@ -102,5 +108,91 @@ describe("the playhead during a count-in", () => {
     useTransport.setState({ countIn: 3 });
     await stop();
     expect(useTransport.getState().countIn).toBe(0);
+  });
+});
+
+describe("crossing over to another song", () => {
+  const first = useSongs.getState().entries[0];
+  const boss = { ...first, id: "boss", name: "Boss", project: { ...structuredClone(first.project), name: "Boss" } };
+  const state = () => useTransport.getState();
+  const tempo = (bpm: number) => useProject.getState().edit("Tempo", (d) => void (d.tempoMap[0].bpm = bpm));
+
+  beforeEach(async () => {
+    initTransport();
+    await stop();
+    useMetronome.setState({ countInBars: 0 });
+    useSongs.setState({ entries: [first, boss], activeId: first.id });
+    useProject.getState().load(first.project);
+    runFrame();
+    sent = [];
+    now += 1000;
+  });
+
+  it("shows the song when it starts, not before, and doesn't send it again", async () => {
+    await play();
+    now += 1000;
+    const from = loaded;
+    await playSong("boss", boss.project, 960, "bar", 2);
+    expect(sent).toEqual([["play", from + 1, 960, "bar", 2]]);
+    report({ ...event(100, 0), song: from, pendingSong: from + 1, pendingJump: [3840, 960] });
+    expect(state().pendingSongId).toBe("boss");
+    expect(useSongs.getState().activeId).toBe(first.id);
+
+    report({ ...event(1000, 0), song: from + 1 });
+    expect(useSongs.getState().activeId).toBe("boss");
+    expect(useProject.getState().project.name).toBe("Boss");
+    expect(state()).toMatchObject({ playing: true, cursorTick: 960, displayTick: 1000, pendingSongId: null });
+    runFrame();
+    expect(sent).toHaveLength(1);
+
+    // Edits from here on are the new song's.
+    tempo(90);
+    runFrame();
+    expect(sent.at(-1)).toEqual(["load", from + 1]);
+  });
+
+  it("starts at once when stopped", async () => {
+    const from = loaded;
+    await playSong("boss", boss.project, 0, "bar");
+    expect(state().playing).toBe(true);
+    expect(useSongs.getState().activeId).toBe("boss");
+    expect(sent).toEqual([["play", from + 1, 0, "bar", 0]]);
+    // A late report of the song before doesn't move the playhead.
+    report({ ...event(5000, 0), song: from });
+    runFrame();
+    expect(state().displayTick).toBeLessThan(5000);
+  });
+
+  it("puts the song on screen back if Stop came just as the next one started", async () => {
+    await play();
+    now += 1000;
+    const from = loaded;
+    await playSong("boss", boss.project, 0, "bar");
+    await stop();
+    report({ ...event(0, 0), playing: false, song: from + 1 });
+    runFrame();
+    expect(useSongs.getState().activeId).toBe(first.id);
+    expect(sent.at(-1)).toEqual(["load", from + 2]);
+  });
+
+  it("sends changes made while it waited", async () => {
+    await play();
+    now += 1000;
+    const from = loaded;
+    await playSong("boss", boss.project, 0, "bar");
+    useSongs.setState({ entries: [first, { ...boss, project: { ...boss.project, name: "Boss 2", tempoMap: [{ tick: 0, bpm: 70 }] } }] });
+    report({ ...event(0, 0), song: from + 1 });
+    runFrame();
+    expect(sent.at(-1)).toEqual(["load", from + 1]);
+  });
+
+  it("plays on while it fades out, until the engine stops", async () => {
+    await play();
+    now += 1000;
+    await fadeOut(2);
+    expect(sent).toEqual([["fade out", 2]]);
+    expect(state().playing).toBe(true);
+    report({ ...event(0, 0), playing: false });
+    expect(state().playing).toBe(false);
   });
 });

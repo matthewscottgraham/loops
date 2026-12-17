@@ -12,7 +12,8 @@ use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
 use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
 use crate::sequencer::Sequencer;
-use crate::player::{SongSink, SUB_BLOCK};
+use crate::deck::{apply_filter_parameters, SongSink};
+use crate::player::SUB_BLOCK;
 
 /// Files are written at CD rate, whatever the output device runs at.
 pub const RENDER_RATE: u32 = 44_100;
@@ -95,7 +96,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
         seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
         seq.set_parameters(&values, &mut sink);
         seq.seek(0.0, &mut sink);
-        crate::player::apply_filter_parameters(&seq, &values, &mut targets);
+        apply_filter_parameters(&seq, &values, &mut targets);
     }
     seq.play();
     let gain = seq.master();

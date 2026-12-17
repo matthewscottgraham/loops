@@ -5,14 +5,22 @@ import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackMod
 
 const tauriEngine = {
   status: () => invoke<EngineStatus>("engine_status"),
-  setPlaybackModel: (model: PlaybackModel) => invoke<void>("set_playback_model", { model }),
-  setMixer: (mixer: MixerModel) => invoke<void>("set_mixer", { mixer }),
+  /**
+   * Load a song, or update it. `song` numbers this load of it: the same
+   * number updates it, a higher one replaces what's loaded, and updates to a
+   * song that has made way for another are ignored.
+   */
+  setPlaybackModel: (model: PlaybackModel, song: number) => invoke<void>("set_playback_model", { model, song }),
+  setMixer: (mixer: MixerModel, song: number) => invoke<void>("set_mixer", { mixer, song }),
+  /** Start a song (under a new number) from `tick` when asked, crossing over from the one playing in `fade` seconds (0: a cut). */
+  playSong: (model: PlaybackModel, song: number, tick: number, when: JumpWhen, fade: number) => invoke<void>("play_song", { model, song, tick, when, fade }),
   presets: () => invoke<PresetInfo[]>("soundfont_presets"),
   /** Pick and load a .sf2; false if cancelled. Rejects with a message if it can't be used. */
   chooseSoundfont: () => invoke<boolean>("choose_soundfont"),
   useBundledSoundfont: () => invoke<void>("use_bundled_soundfont"),
   play: () => invoke<void>("play"),
-  stop: () => invoke<void>("stop"),
+  /** Stop, after fading out over `fade` seconds if given. */
+  stop: (fade?: number) => invoke<void>("stop", { fade: fade ?? null }),
   seek: (tick: number) => invoke<void>("seek", { tick }),
   jump: (tick: number, when: JumpWhen) => invoke<void>("jump", { tick, when }),
   setParameter: (index: number, value: number, seconds?: number) => invoke<void>("set_parameter", { index, value, seconds: seconds ?? null }),

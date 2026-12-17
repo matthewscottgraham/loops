@@ -232,11 +232,14 @@ export interface Signal {
 export type JumpTiming = "now" | "beat" | "bar" | "sectionEnd";
 
 export type SignalAction =
-  /** Jump to a section of a song (only while that song is playing). */
-  | { kind: "goToSection"; songId: Id; sectionId: Id; when: JumpTiming }
+  /** Play a song from its start, crossing over from the one playing in `fade` seconds (absent: a cut). */
+  | { kind: "playSong"; songId: Id; when: JumpTiming; fade?: number }
+  /** Go to a section, of this song or another, crossing over in `fade` seconds (absent: a cut). */
+  | { kind: "goToSection"; songId: Id; sectionId: Id; when: JumpTiming; fade?: number }
   /** Glide a parameter to a value over some seconds (absent: the short default). */
   | { kind: "setParameter"; parameterId: Id; value: number; seconds?: number }
-  | { kind: "stop" };
+  /** Stop, after fading out over `fade` seconds (absent: at once). */
+  | { kind: "stop"; fade?: number };
 
 /** A named control (Intensity, Danger…) a game sets from 0 to 1. */
 export interface Parameter {
