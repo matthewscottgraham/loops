@@ -18,6 +18,7 @@ vi.mock("../engine/api", () => ({
     seek: async () => {},
     setPlaybackModel: (_m: unknown, song: number) => void ((loaded = song), sent.push(["load", song])),
     setMixer: (_m: unknown, song: number) => void sent.push(["mixer", song]),
+    playStinger: async (_m: unknown, ...rest: unknown[]) => void sent.push(["stinger", ...rest]),
     playSong: async (_m: unknown, song: number, ...rest: unknown[]) => void sent.push(["play", song, ...rest]),
     auditionStart: async () => {},
     auditionStop: async () => {},
@@ -37,7 +38,7 @@ vi.stubGlobal("cancelAnimationFrame", () => {});
 let now = 0;
 vi.spyOn(performance, "now").mockImplementation(() => now);
 
-const { fadeOut, initTransport, play, playSong, stop, useTransport } = await import("./transport");
+const { fadeOut, initTransport, play, playSong, playStinger, stop, useTransport } = await import("./transport");
 const { useMetronome } = await import("./metronome");
 const { useProject } = await import("./project");
 const { useSongs } = await import("./songs");
@@ -194,5 +195,19 @@ describe("crossing over to another song", () => {
     expect(state().playing).toBe(true);
     report({ ...event(0, 0), playing: false });
     expect(state().playing).toBe(false);
+  });
+
+  it("plays a stinger over the song, leaving the editor where it is", async () => {
+    useTransport.setState({ cursorTick: 960 });
+    await playStinger("boss", { ...boss.project, hitTick: 480 }, "bar", 0.3);
+    expect(sent).toEqual([["stinger", 480, "bar", 0.3, false]]);
+    report({ ...event(0, 0), playing: false, stinger: "waiting" });
+    expect(state().stinger).toEqual({ songId: "boss", waiting: true });
+    report({ ...event(0, 0), playing: false, stinger: "playing" });
+    expect(state().stinger).toEqual({ songId: "boss", waiting: false });
+    expect(useSongs.getState().activeId).toBe(first.id);
+    // Stop ends it and leaves the cursor, as with a loop playing alone.
+    await stop();
+    expect(state()).toMatchObject({ stinger: null, cursorTick: 960 });
   });
 });

@@ -6,6 +6,7 @@ vi.mock("./transport", () => ({
   jumpTo: async (...a: unknown[]) => void calls.push(["jump", ...a]),
   seek: async (...a: unknown[]) => void calls.push(["seek", ...a]),
   playSong: async (id: string, _project: unknown, ...a: unknown[]) => void calls.push(["play", id, ...a]),
+  playStinger: async (id: string, _project: unknown, ...a: unknown[]) => void calls.push(["stinger", id, ...a]),
   stop: async () => void calls.push(["stop"]),
   fadeOut: async (...a: unknown[]) => void calls.push(["fade out", ...a]),
   stopAudition: async () => {},
@@ -13,6 +14,7 @@ vi.mock("./transport", () => ({
 }));
 vi.mock("./parameters", () => ({ setParameterValue: (...a: unknown[]) => void calls.push(["set", ...a]) }));
 
+const { createDemoProject } = await import("../model/demoProject");
 const { useProject } = await import("./project");
 const { useSongs } = await import("./songs");
 const { actionProblem, addAction, addSignal, fireSignal, removeAction, renameSignal, setAction } = await import("./signals");
@@ -60,6 +62,22 @@ describe("firing a signal", () => {
     expect(calls).toEqual([["seek", 3840], ["seek", 0], ["seek", 960]]);
     expect(useSongs.getState().activeId).toBe("other");
     useSongs.setState({ entries: [entries[0]], activeId: songId });
+  });
+
+  it("plays a stinger, unless its song is empty or gone", async () => {
+    const { activeId: songId } = useSongs.getState();
+    const id = addSignal()!;
+    addAction(id, { kind: "stinger", songId, when: "bar", duckTo: 0.4 });
+    addAction(id, { kind: "stinger", songId: "gone", when: "bar", duckTo: 0.4 });
+    const { project } = useProject.getState();
+    useProject.setState({ project: { ...project, clips: [] } });
+    expect(actionProblem(useSongs.getState().signals[0].actions[0])).toBe("Song is empty");
+    useProject.setState({ project: createDemoProject() });
+    expect(actionProblem(useSongs.getState().signals[0].actions[0])).toBeNull();
+    expect(actionProblem(useSongs.getState().signals[0].actions[1])).toBe("Song missing");
+    await fireSignal(id);
+    expect(calls).toEqual([["stinger", songId, "bar", 0.4]]);
+    useProject.setState({ project });
   });
 
   it("says why an action can't run", () => {

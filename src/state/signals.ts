@@ -3,12 +3,13 @@
 // the same engine calls the runtime will use: a song or section to play, a
 // parameter glide, or stop. One that points at something gone is skipped.
 
+import { songEndTick } from "../model/compile";
 import { MAX_ACTIONS, MAX_SIGNALS, newSignal } from "../model/signals";
 import type { Project, Signal, SignalAction } from "../model/types";
 import { setParameterValue } from "./parameters";
 import { useProject } from "./project";
 import { switchSong, useSongs } from "./songs";
-import { fadeOut, jumpTo, playSong, seek, stop, useTransport } from "./transport";
+import { fadeOut, jumpTo, playSong, playStinger, seek, stop, useTransport } from "./transport";
 
 const signals = () => useSongs.getState().signals;
 const update = (id: string, f: (s: Signal) => Signal) => useSongs.setState({ signals: signals().map((s) => (s.id === id ? f(s) : s)) });
@@ -53,6 +54,11 @@ const sectionTick = (songId: string, sectionId: string) => songNow(songId)?.sect
 export function actionProblem(a: SignalAction): string | null {
   const { parameters } = useSongs.getState();
   if (a.kind === "playSong" && !songNow(a.songId)) return "Song missing";
+  if (a.kind === "stinger") {
+    const song = songNow(a.songId);
+    if (!song) return "Song missing";
+    if (songEndTick(song) === 0) return "Song is empty";
+  }
   if (a.kind === "goToSection" && sectionTick(a.songId, a.sectionId) === undefined) return "Section missing";
   if (a.kind === "setParameter" && !parameters.some((p) => p.id === a.parameterId)) return "Parameter missing";
   return null;
@@ -77,6 +83,7 @@ export async function fireSignal(id: string) {
   for (const a of signal.actions) {
     if (actionProblem(a)) continue;
     if (a.kind === "playSong") await playSong(a.songId, songNow(a.songId)!, 0, a.when, a.fade);
+    else if (a.kind === "stinger") await playStinger(a.songId, songNow(a.songId)!, a.when, a.duckTo);
     else if (a.kind === "goToSection") await goToSection(a);
     else if (a.kind === "setParameter") setParameterValue(a.parameterId, a.value, a.seconds);
     else if (a.fade) await fadeOut(a.fade);

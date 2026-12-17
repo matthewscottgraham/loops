@@ -80,6 +80,7 @@ export function Ruler({ project, bars, k }: { project: Project; bars: ReturnType
         )}
       </div>
       <div className="bar-numbers" onPointerDown={onScrubPointerDown} title="Click or drag to move the playhead (⌘ ignores the beat grid)">
+        {project.hitTick !== undefined && <i className="hit-point" role="img" aria-label="Stinger hit point" title="Stinger hit point" style={{ left: project.hitTick * k }} />}
         <PlayheadHandle k={k} />
         {bars.map((b) => {
           const x = b.tick * k;

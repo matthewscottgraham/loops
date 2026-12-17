@@ -19,6 +19,12 @@ const tauriEngine = {
   chooseSoundfont: () => invoke<boolean>("choose_soundfont"),
   useBundledSoundfont: () => invoke<void>("use_bundled_soundfont"),
   play: () => invoke<void>("play"),
+  /**
+   * Play a song once over the music, its tick `hit` landing on the next `when`
+   * point it can reach. The music goes to `duckTo` (0–1) of its level
+   * meanwhile. It follows the music's tempo unless `ownTempo`.
+   */
+  playStinger: (model: PlaybackModel, hit: number, when: JumpWhen, duckTo: number, ownTempo: boolean) => invoke<void>("play_stinger", { model, hit, when, duckTo, ownTempo }),
   /** Stop, after fading out over `fade` seconds if given. */
   stop: (fade?: number) => invoke<void>("stop", { fade: fade ?? null }),
   seek: (tick: number) => invoke<void>("seek", { tick }),

@@ -158,3 +158,20 @@ describe("section ends", () => {
   });
 });
 
+
+describe("a stinger's hit point", () => {
+  it("moves with the bars around it", async () => {
+    const { createDemoProject } = await import("./demoProject");
+    const { produce } = await import("immer");
+    const arrange = await import("./arrange");
+    const demo = createDemoProject();
+    const [intro, theme] = demo.sections;
+    const hit = theme.tick + demo.ppq;
+    const marked = produce(demo, (d) => arrange.setHitTick(d, hit));
+    expect(produce(marked, (d) => void arrange.duplicateSection(d, intro.id)).hitTick).toBe(hit + theme.tick);
+    expect(produce(marked, (d) => arrange.deleteSection(d, intro.id)).hitTick).toBe(demo.ppq);
+    // Deleted with its own bars, it goes to where they were.
+    expect(produce(marked, (d) => arrange.deleteSection(d, theme.id)).hitTick).toBe(theme.tick);
+    expect(produce(marked, (d) => arrange.setHitTick(d, 0)).hitTick).toBeUndefined();
+  });
+});

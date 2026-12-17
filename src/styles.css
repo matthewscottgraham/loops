@@ -303,6 +303,8 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .signal-action { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border-radius: 6px; background: var(--panel-2); }
 .signal-action select { height: 28px; font-size: 12px; }
 .signal-problem { margin: 0; font-size: 11px; color: var(--warn); }
+.mapping-end select { flex: 1; min-width: 0; }
+.signal-check { display: flex; align-items: center; gap: 6px; min-height: 24px; font-size: 12px; }
 .mapping-end .glide-seconds { flex: none; width: 56px; height: 26px; }
 .signal-remove { align-self: flex-start; color: var(--danger-text); height: 28px; font-size: 11px; padding: 0 8px; }
 .play-add { height: 30px; font-size: 12px; }
@@ -311,6 +313,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 @media (pointer: coarse) {
   .signal-fire, .signal-edit, .play-add, .signal-remove, .signal-action select { min-height: 40px; }
   .mapping-end .glide-seconds { height: 40px; }
+  .signal-check { min-height: 40px; }
 }
 .loop-item { padding: 5px 8px; border-radius: 4px; border-left: 3px solid; background: var(--panel-2); cursor: grab; }
 .loop-item:hover { background: var(--panel-3); }
@@ -382,6 +385,8 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 .loop-region { position: absolute; top: 2px; bottom: 2px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
 .loop-region.on { background: color-mix(in srgb, var(--accent) 55%, transparent); border-color: var(--accent); }
 .bar-numbers { position: absolute; top: 12px; left: 0; right: 0; bottom: 0; cursor: ew-resize; }
+/* A flag where the song's hit lands as a stinger. */
+.hit-point { position: absolute; bottom: 0; width: 8px; height: 8px; border-left: 2px solid var(--accent); background: linear-gradient(to bottom right, var(--accent) 50%, transparent 50%); }
 .bar-numbers.scrubbing { cursor: grabbing; }
 .playhead-handle {
   position: absolute;

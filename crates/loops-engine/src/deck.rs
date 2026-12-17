@@ -123,6 +123,11 @@ impl Deck {
         self.sounding
     }
 
+    /// Fading or ringing out.
+    pub(crate) fn is_leaving(&self) -> bool {
+        self.fade.target == 0.0
+    }
+
     /// Put a song on this (silent) deck and start it at `tick`, fading in
     /// over `fade` seconds (0: at full). Returns the old song and mix, to be
     /// dropped off the audio thread.

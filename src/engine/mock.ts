@@ -15,6 +15,8 @@ let timer: ReturnType<typeof setInterval> | undefined;
 let pending: { at: number; to: number } | null = null;
 /** A song waiting to start at tick `at` of this one. No sound, so no fade. */
 let cue: { model: PlaybackModel; song: number; tick: number; at: number } | null = null;
+let stinger: "waiting" | "playing" | null = null;
+let stingerTimer: ReturnType<typeof setTimeout> | undefined;
 let fadeOut: ReturnType<typeof setTimeout> | undefined;
 let audition: { model: PlaybackModel; tick: number; last: number; timer: ReturnType<typeof setInterval> } | null = null;
 const listeners = new Set<(e: TransportEvent) => void>();
@@ -66,6 +68,12 @@ function run() {
   timer = setInterval(step, 33);
 }
 
+function setStinger(state: typeof stinger) {
+  clearTimeout(stingerTimer);
+  stinger = state;
+  emit();
+}
+
 function halt() {
   clearTimeout(fadeOut);
   clearInterval(timer);
@@ -104,7 +112,7 @@ function step() {
 function emit() {
   const active = playing || audition !== null;
   listeners.forEach((l) =>
-    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: cue ? [cue.at, cue.tick] : pending ? [pending.at, pending.to] : null, song, pendingSong: cue?.song ?? null }),
+    l({ playing, tick, auditioning: audition !== null, auditionTick: audition?.tick ?? 0, peak: active ? 0.3 + Math.random() * 0.3 : 0, countIn: 0, pendingJump: cue ? [cue.at, cue.tick] : pending ? [pending.at, pending.to] : null, song, pendingSong: cue?.song ?? null, stinger }),
   );
 }
 
@@ -133,6 +141,17 @@ export const mockEngine = {
     if (number < song) return;
     model = m;
     song = number;
+  },
+  // Roughly timed: it starts late rather than waiting for the next point.
+  playStinger: async (m: PlaybackModel, hit: number, when: JumpWhen, _duckTo: number, _ownTempo: boolean) => {
+    const at = moment(when);
+    const msPerTick = 60000 / (bpmAt(tick) * m.ppq);
+    const wait = at === null ? 0 : Math.max(0, (at - tick - hit) * msPerTick);
+    setStinger("waiting");
+    stingerTimer = setTimeout(() => {
+      setStinger("playing");
+      stingerTimer = setTimeout(() => setStinger(null), m.endTick * msPerTick);
+    }, wait);
   },
   setMixer: async (_m: MixerModel, _song: number) => {},
   playSong: async (m: PlaybackModel, number: number, t: number, when: JumpWhen, _fade: number) => {
@@ -164,7 +183,10 @@ export const mockEngine = {
     run();
   },
   stop: async (fade?: number) => {
-    if (!fade || !playing) return halt();
+    if (!fade || !playing) {
+      setStinger(null);
+      return halt();
+    }
     pending = null;
     cue = null;
     clearTimeout(fadeOut);

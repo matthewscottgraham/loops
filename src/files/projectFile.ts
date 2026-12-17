@@ -303,6 +303,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     keyChanges,
     sections,
     ...(paramMappings ? { paramMappings } : {}),
+    ...readStinger(p),
     ...readView(p.view, tracks),
     ...readDrumSounds(p.drumSounds),
   };
@@ -315,6 +316,12 @@ function readMaster(v: unknown): Master {
   const automation = readAutomation(raw.automation, MASTER_PARAMS);
   if (automation) master.automation = automation;
   return master;
+}
+
+/** How the song plays as a stinger: its hit point and whose tempo. */
+function readStinger(p: Record<string, unknown>): Pick<Project, "hitTick" | "keepsTempo"> {
+  const hitTick = Math.round(num(p.hitTick, 0, 0));
+  return { ...(hitTick > 0 ? { hitTick } : {}), ...(p.keepsTempo === true ? { keepsTempo: true } : {}) };
 }
 
 /** The song's drum sounds, if it chose its own. */

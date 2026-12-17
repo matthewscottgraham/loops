@@ -13,6 +13,7 @@ use std::time::Duration;
 use loops_engine::model::{JumpWhen, MixerModel, PlaybackModel};
 use loops_engine::metronome::MetronomeSettings;
 use loops_engine::soundfont::PresetInfo;
+use loops_engine::stinger::StingerState;
 use engine::{render, Command, Engine, EngineStatus};
 use serde::Serialize;
 use tauri::path::BaseDirectory;
@@ -39,6 +40,8 @@ struct TransportEvent {
     /// (`pending_jump` then says when, and where in that song).
     song: u32,
     pending_song: Option<u32>,
+    /// A stinger waiting or playing: "waiting", "playing" or none.
+    stinger: Option<&'static str>,
 }
 
 #[tauri::command]
@@ -56,6 +59,13 @@ fn set_playback_model(engine: State<Engine>, model: PlaybackModel, song: u32) {
 #[tauri::command]
 fn play_song(engine: State<Engine>, model: PlaybackModel, song: u32, tick: f64, when: JumpWhen, fade: f32) {
     engine.play_song(&model, song, tick, when, fade);
+}
+
+/// Play a song once over the music, its tick `hit` landing on the next beat,
+/// bar or section end it can reach; the music goes to `duck_to` of its level.
+#[tauri::command]
+fn play_stinger(engine: State<Engine>, model: PlaybackModel, hit: f64, when: JumpWhen, duck_to: f32, own_tempo: bool) {
+    engine.play_stinger(model, hit, when, duck_to, own_tempo);
 }
 
 #[tauri::command]
@@ -599,7 +609,8 @@ pub fn run() {
                     let song = shared.song();
                     let playing = shared.playing.load(std::sync::atomic::Ordering::Relaxed);
                     let auditioning = shared.auditioning.load(std::sync::atomic::Ordering::Relaxed);
-                    let active = playing || auditioning;
+                    let stinger = shared.stinger();
+                    let active = playing || auditioning || stinger != StingerState::None;
                     if active || was_active {
                         let _ = handle.emit(
                             "transport",
@@ -613,6 +624,11 @@ pub fn run() {
                                 pending_jump: shared.pending_jump().map(|(at, to)| [at, to]),
                                 song,
                                 pending_song: shared.pending_song(),
+                                stinger: match stinger {
+                                    StingerState::None => None,
+                                    StingerState::Waiting => Some("waiting"),
+                                    StingerState::Playing => Some("playing"),
+                                },
                             },
                         );
                     }
@@ -626,6 +642,7 @@ pub fn run() {
             engine_status,
             set_playback_model,
             play_song,
+            play_stinger,
             set_mixer,
             soundfont_presets,
             play,

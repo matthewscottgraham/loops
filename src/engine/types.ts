@@ -124,6 +124,8 @@ export interface TransportEvent {
   song: number;
   /** The number of a song waiting to start: pendingJump then says when, and where in that song. */
   pendingSong?: number | null;
+  /** Whether a stinger is waiting or playing. Absent or null: neither. */
+  stinger?: "waiting" | "playing" | null;
 }
 
 /** Remembered between launches; changed live. */

@@ -81,6 +81,15 @@ pub struct Sequencer {
     /// A requested jump: at this tick, go to that one. It takes the place of
     /// a section's own end there.
     pending: Option<(f64, f64)>,
+    /// A tempo to follow in place of the song's own.
+    tempo: Option<f64>,
+}
+
+/// Time needed ahead of a point in the song: in its quarter notes, or in seconds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lead {
+    Beats(f64),
+    Seconds(f64),
 }
 
 impl Default for Sequencer {
@@ -107,6 +116,7 @@ impl Sequencer {
             next_beat: (0.0, true),
             count_in: CountIn::default(),
             pending: None,
+            tempo: None,
         }
     }
 
@@ -239,27 +249,95 @@ impl Sequencer {
         if !self.playing || self.count_in.left > 0.0 {
             return None;
         }
-        let tick = self.tick;
-        let at = match when {
-            JumpWhen::Now => return None,
-            JumpWhen::Beat => self.song.beat_at_or_after(tick + 0.5).0,
-            JumpWhen::Bar => self.song.bar_at_or_after(tick + 0.5),
+        if when == JumpWhen::Now {
+            return None;
+        }
+        let at = self.point_after(self.tick + 0.5, self.tick, when);
+        Some(self.turn_after(self.tick).filter(|t| t.0 > self.tick).map_or(at, |t| at.min(t.0)))
+    }
+
+    /// The first beat or bar from `from`, or the end of the section at `tick`.
+    fn point_after(&self, from: f64, tick: f64, when: JumpWhen) -> f64 {
+        match when {
+            JumpWhen::Now => from,
+            JumpWhen::Beat => self.song.beat_at_or_after(from).0,
+            JumpWhen::Bar => self.song.bar_at_or_after(from),
             JumpWhen::SectionEnd => match self.song.section_at(tick) {
                 Some(s) => s.end as f64,
                 None if self.song.end_tick as f64 > tick => self.song.end_tick as f64,
-                None => self.song.bar_at_or_after(tick + 0.5),
+                None => self.song.bar_at_or_after(from),
             },
+        }
+    }
+
+    /// Where playback from `tick` next goes somewhere else by itself, and
+    /// where to (None: it stops). Loops win over sections, as in `advance`.
+    fn turn_after(&self, tick: f64) -> Option<(f64, Option<f64>)> {
+        if let Some(r) = self.song.loop_region.filter(|r| tick < r.end_tick as f64) {
+            return Some((r.end_tick as f64, Some(r.start_tick as f64)));
+        }
+        let section = self.song.section_jump_after(tick).map(|(at, to)| (at, Some(to)));
+        section.or(Some((self.song.end_tick as f64, None)).filter(|t| t.0 > tick))
+    }
+
+    /// How many ticks something can wait and still have `lead` to go before a
+    /// `when` point: 0 means start now. If there's too little time before the
+    /// next point, it's the one after. Follows playback round loops, through
+    /// section ends and a waiting jump. 0 for straight away, stopped, counting
+    /// in, or if the song ends first.
+    pub fn slack(&self, when: JumpWhen, lead: Lead) -> f64 {
+        if !self.playing || self.count_in.left > 0.0 || when == JumpWhen::Now {
+            return 0.0;
+        }
+        let mut pos = self.tick;
+        let mut left = match lead {
+            Lead::Beats(beats) => beats * self.song.ppq,
+            Lead::Seconds(seconds) => seconds,
         };
-        let turn = match self.song.loop_region.map(|r| r.end_tick as f64).filter(|&end| tick < end) {
-            Some(end) => Some(end),
-            None => self.song.section_jump_after(tick).map(|(end, _)| end).or(Some(self.song.end_tick as f64)),
-        };
-        Some(turn.filter(|&t| t > tick).map_or(at, |t| at.min(t)))
+        let mut pending = self.pending;
+        // Bounded: each step passes a tempo change or a turn.
+        for _ in 0..256 {
+            let mut turn = self.turn_after(pos);
+            if let Some((at, to)) = pending.filter(|p| turn.is_none_or(|t| p.0 <= t.0)) {
+                turn = Some((at, Some(to)));
+            }
+            let turn_at = turn.map_or(f64::INFINITY, |t| t.0);
+            let (cost, end) = match lead {
+                Lead::Beats(_) => (1.0, turn_at),
+                Lead::Seconds(_) => (60.0 / (self.song.bpm_at(pos) * self.song.ppq), self.song.tempo_change_after(pos).map_or(turn_at, |t| t.min(turn_at))),
+            };
+            if pos + left / cost <= end {
+                let from = pos + left / cost;
+                let at = self.point_after(from, from, when);
+                return (if turn_at >= from { at.min(turn_at) } else { at }) - from;
+            }
+            left -= (end - pos) * cost;
+            pos = if end < turn_at {
+                end
+            } else {
+                pending = None;
+                match turn {
+                    Some((_, Some(to))) => to,
+                    _ => return 0.0,
+                }
+            };
+        }
+        0.0
+    }
+
+    /// The tempo here: the song's, unless it's following another's.
+    pub fn bpm(&self) -> f64 {
+        self.tempo.unwrap_or_else(|| self.song.bpm_at(self.tick))
+    }
+
+    /// Go at this tempo instead of the song's own (None: its own).
+    pub fn set_tempo(&mut self, bpm: Option<f64>) {
+        self.tempo = bpm;
     }
 
     /// How fast the song is going here.
     pub fn ticks_per_second(&self) -> f64 {
-        self.song.bpm_at(self.tick) / 60.0 * self.song.ppq
+        self.bpm() / 60.0 * self.song.ppq
     }
 
     /// Go to `to` at the moment `when` says. Stopped, it's a seek. A later

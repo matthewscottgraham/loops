@@ -15,7 +15,7 @@ describe("signals", () => {
   it("are checked when read", () => {
     const out = readSignals([
       { id: "a", name: "  Combat  ", actions: [{ kind: "setParameter", parameterId: "p", value: 7, seconds: 900 }, { kind: "goToSection", songId: "s", sectionId: "x", when: "someday" }, { kind: "explode" }, null] },
-      { id: "f", name: "Fades", actions: [{ kind: "playSong", songId: "s", when: "beat", fade: 900 }, { kind: "playSong" }, { kind: "stop", fade: -1 }, { kind: "stop", fade: 2 }] },
+      { id: "f", name: "Fades", actions: [{ kind: "playSong", songId: "s", when: "beat", fade: 900 }, { kind: "playSong" }, { kind: "stop", fade: -1 }, { kind: "stop", fade: 2 }, { kind: "stinger", songId: "s", when: "bar", duckTo: 3 }, { kind: "stinger", songId: "s" }] },
       { id: "a", name: "Duplicate", actions: [] },
       { id: "b", name: 4, actions: "none" },
       { id: "c", name: "Busy", actions: Array(MAX_ACTIONS + 5).fill({ kind: "stop" }) },
@@ -26,9 +26,16 @@ describe("signals", () => {
       { kind: "setParameter", parameterId: "p", value: 1, seconds: MAX_GLIDE_SECONDS },
       { kind: "goToSection", songId: "s", sectionId: "x", when: "bar" },
     ]);
-    expect(out[1].actions).toEqual([{ kind: "playSong", songId: "s", when: "beat", fade: MAX_FADE_SECONDS }, { kind: "stop" }, { kind: "stop", fade: 2 }]);
+    expect(out[1].actions).toEqual([{ kind: "playSong", songId: "s", when: "beat", fade: MAX_FADE_SECONDS }, { kind: "stop" }, { kind: "stop", fade: 2 }, { kind: "stinger", songId: "s", when: "bar", duckTo: 1 }, { kind: "stinger", songId: "s", when: "bar", duckTo: 0.5 }]);
     expect(out[3].actions).toHaveLength(MAX_ACTIONS);
     expect(readSignals({})).toEqual([]);
+  });
+
+  it("keep a stinger song's hit point and tempo", () => {
+    const read = (extra: object) => parseDocument(serializeDocument(singleSongDocument({ ...createDemoProject(), ...extra } as never))).songs[0].project;
+    expect(read({ hitTick: 1920, keepsTempo: true })).toMatchObject({ hitTick: 1920, keepsTempo: true });
+    const plain = read({ hitTick: -5, keepsTempo: "yes" });
+    expect("hitTick" in plain || "keepsTempo" in plain).toBe(false);
   });
 
   it("are saved with the project, without actions that point at nothing", () => {

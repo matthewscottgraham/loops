@@ -96,6 +96,11 @@ impl Engine {
         self.controller.play_song(model, song, tick, when, fade);
     }
 
+    /// Play a song once over the music, its tick `hit` landing on the `when` point.
+    pub fn play_stinger(&self, model: PlaybackModel, hit: f64, when: JumpWhen, duck_to: f32, own_tempo: bool) {
+        self.controller.play_stinger(model, hit, when, duck_to, own_tempo);
+    }
+
     /// Stop after fading out over `seconds` (0: at once).
     pub fn stop(&self, seconds: f32) {
         self.controller.stop(seconds);

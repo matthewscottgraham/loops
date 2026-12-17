@@ -716,6 +716,25 @@ impl CompiledSong {
         self.tempo_map[idx].bpm
     }
 
+    /// Seconds from the start to `tick`, at the song's own tempo.
+    pub fn seconds_at(&self, tick: f64) -> f64 {
+        let mut seconds = 0.0;
+        for (i, t) in self.tempo_map.iter().enumerate() {
+            let from = t.tick as f64;
+            if from >= tick {
+                break;
+            }
+            let to = self.tempo_map.get(i + 1).map_or(tick, |n| (n.tick as f64).min(tick));
+            seconds += (to - from) / self.ppq * 60.0 / t.bpm;
+        }
+        seconds
+    }
+
+    /// The first tempo change after `tick`.
+    pub fn tempo_change_after(&self, tick: f64) -> Option<f64> {
+        self.tempo_map.get(self.tempo_map.partition_point(|t| (t.tick as f64) <= tick)).map(|t| t.tick as f64)
+    }
+
     /// The time signature in effect at `tick`: (beats per bar, beat unit).
     pub fn meter_at(&self, tick: f64) -> (u32, u32) {
         let m = self.meter_segment(tick);

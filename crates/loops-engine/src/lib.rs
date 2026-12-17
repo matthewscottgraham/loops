@@ -14,6 +14,7 @@ pub mod player;
 pub mod render;
 pub mod sequencer;
 pub mod soundfont;
+pub mod stinger;
 
 /// The SoundFont the Loops app bundles, for tests.
 #[cfg(test)]

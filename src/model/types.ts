@@ -195,6 +195,10 @@ export interface Project {
   sections: Section[];
   /** What the project's parameters move in this song. Absent: nothing. */
   paramMappings?: ParamMapping[];
+  /** Played as a stinger: the tick that lands on the beat or bar asked for. Absent: its start. */
+  hitTick?: number;
+  /** Played as a stinger: keep this song's tempo rather than follow the music's. */
+  keepsTempo?: boolean;
   /** How the project was left on screen: saved with it, but not undo steps. */
   view?: ProjectView;
   /** The drum sounds every drum loop's step grid shows (MIDI notes; model/drumKit.ts). Absent: the rock kit. */
@@ -236,6 +240,8 @@ export type SignalAction =
   | { kind: "playSong"; songId: Id; when: JumpTiming; fade?: number }
   /** Go to a section, of this song or another, crossing over in `fade` seconds (absent: a cut). */
   | { kind: "goToSection"; songId: Id; sectionId: Id; when: JumpTiming; fade?: number }
+  /** Play a song once over the music, its hit point landing at `when`, with the music at `duckTo` (0–1) of its level. */
+  | { kind: "stinger"; songId: Id; when: JumpTiming; duckTo: number }
   /** Glide a parameter to a value over some seconds (absent: the short default). */
   | { kind: "setParameter"; parameterId: Id; value: number; seconds?: number }
   /** Stop, after fading out over `fade` seconds (absent: at once). */

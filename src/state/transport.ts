@@ -35,6 +35,8 @@ interface TransportState {
   pendingJump: [number, number] | null;
   /** The song waiting to start: pendingJump then says when, and where in that song. */
   pendingSongId: string | null;
+  /** The stinger waiting or playing. */
+  stinger: { songId: string; waiting: boolean } | null;
 }
 
 export const useTransport = create<TransportState>()(() => ({
@@ -48,6 +50,7 @@ export const useTransport = create<TransportState>()(() => ({
   countIn: 0,
   pendingJump: null,
   pendingSongId: null,
+  stinger: null,
 }));
 
 const set = useTransport.setState;
@@ -82,10 +85,14 @@ export async function play() {
 
 /**
  * Stop, returning to the cursor. Stopping while stopped returns to the start.
- * With a loop playing on its own, that's what stops; the cursor stays put.
+ * With a loop or stinger playing on its own, that's what stops; the cursor stays put.
  */
 export async function stop() {
   if (get().auditionClipId) return stopAudition();
+  if (!get().playing && get().stinger) {
+    set({ stinger: null });
+    return engine.stop();
+  }
   lastLocalCommandAt = performance.now();
   const wasPlaying = get().playing;
   const cursorTick = wasPlaying ? get().cursorTick : 0;
@@ -163,6 +170,20 @@ export async function playSong(songId: string, project: Project, tick: number, w
   }
   await engine.playSong(model, number, tick, when, fade);
   if (starting) startAnimation();
+}
+
+/** The last stinger asked for. */
+let stingerSongId: string | null = null;
+
+/**
+ * Play a song once over the music, its hit point landing at `when`, with the
+ * music at `duckTo` (0–1) of its level. The editor stays where it is.
+ */
+export async function playStinger(songId: string, project: Project, when: JumpWhen, duckTo: number) {
+  if (get().status.state !== "ready") return;
+  await stopAudition();
+  stingerSongId = songId;
+  await engine.playStinger(compileSong(project, useSongs.getState().parameters), project.hitTick ?? 0, when, duckTo, project.keepsTempo === true);
 }
 
 /** The song waiting has started: show it, at the engine's `tick`. */
@@ -356,6 +377,9 @@ export function initTransport() {
     }
     const pendingSongId = cue && e.pendingSong === cue.number ? cue.songId : null;
     if (pendingSongId !== get().pendingSongId) set({ pendingSongId });
+    const s = get().stinger;
+    const next = e.stinger && stingerSongId ? { songId: stingerSongId, waiting: e.stinger === "waiting" } : null;
+    if (s?.songId !== next?.songId || s?.waiting !== next?.waiting) set({ stinger: next });
     if (e.countIn !== get().countIn) set({ countIn: e.countIn });
     const pj = e.pendingJump ?? null;
     const was = get().pendingJump;
@@ -367,7 +391,7 @@ export function initTransport() {
       lastAuditionTick = e.auditionTick;
       lastAuditionAt = performance.now();
     }
-    const active = e.playing || e.auditioning;
+    const active = e.playing || e.auditioning || !!e.stinger;
     set((s) => ({ level: active ? Math.max(e.peak, s.level * LEVEL_DECAY) : 0 }));
     const recentLocal = performance.now() - lastLocalCommandAt < STALE_MS;
     if (recentLocal) return;

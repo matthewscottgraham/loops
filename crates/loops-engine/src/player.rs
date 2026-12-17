@@ -1,4 +1,5 @@
-//! The live player: two decks (one song fading into another), the audition
+//! The live player: two decks (one song fading into another), a third for
+//! stingers, the audition
 //! sequencer, the metronome click and the master bus, rendered on whatever thread the host
 //! calls [`Player::render`] from (an audio device callback in the app, an
 //! engine's audio thread in a game). Other threads drive it through a
@@ -8,7 +9,7 @@
 //! on a channel, and old songs, mixes and synths go back on a bounded one to
 //! be freed by the controller.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crossbeam_channel::{Receiver, Sender};
@@ -18,7 +19,8 @@ use crate::deck::{Deck, SongSink, HUSH_SECONDS};
 use crate::master::MasterBus;
 use crate::metronome::{Click, MetronomeSettings};
 use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
-use crate::sequencer::{Beat, MidiSink, Sequencer};
+use crate::sequencer::{Beat, Lead, MidiSink, Sequencer};
+use crate::stinger::{Stinger, StingerCue, StingerState};
 
 /// Frames rendered per sequencer step; bounds event timing jitter
 /// (~1.3 ms at 48 kHz).
@@ -34,13 +36,14 @@ pub const MAX_FADE_SECONDS: f32 = 60.0;
 /// Old songs/mixes/synths waiting to be freed off the audio thread.
 const GARBAGE_CAPACITY: usize = 256;
 
-/// The decks' synths.
-pub type Synths = [Synthesizer; 2];
+/// The synths for the two decks and the stinger.
+pub type Synths = [Synthesizer; 3];
 
 /// A synth for each deck, sharing `soundfont`.
 pub fn synths(soundfont: &Arc<SoundFont>, sample_rate: u32) -> Result<Synths, SynthesizerError> {
     let settings = SynthesizerSettings::new(sample_rate as i32);
-    Ok([Synthesizer::new(soundfont, &settings)?, Synthesizer::new(soundfont, &settings)?])
+    let synth = || Synthesizer::new(soundfont, &settings);
+    Ok([synth()?, synth()?, synth()?])
 }
 
 /// A song waiting to start on the idle deck.
@@ -70,6 +73,8 @@ pub enum Command {
     SetMix(u32, Arc<ResolvedMix>),
     /// Start a song at the moment its cue says, fading from the one playing.
     PlaySong(Cue),
+    /// Play a short song once over the music.
+    PlayStinger(StingerCue),
     Play,
     Stop,
     /// Fade the song playing out over some seconds, then stop.
@@ -116,6 +121,8 @@ pub struct Shared {
     song: AtomicU32,
     /// The number of the song waiting to start (0: none).
     pending_song: AtomicU32,
+    /// A `StingerState`.
+    stinger: AtomicU8,
     /// A requested jump waiting to happen: at this tick, to that one (NaN: none).
     pending_at_bits: AtomicU64,
     pending_to_bits: AtomicU64,
@@ -132,6 +139,7 @@ impl Shared {
             count_in: AtomicU32::new(0),
             song: AtomicU32::new(0),
             pending_song: AtomicU32::new(0),
+            stinger: AtomicU8::new(0),
             pending_at_bits: AtomicU64::new(f64::NAN.to_bits()),
             pending_to_bits: AtomicU64::new(f64::NAN.to_bits()),
         }
@@ -147,6 +155,15 @@ impl Shared {
     /// when, and where in that song.
     pub fn pending_song(&self) -> Option<u32> {
         Some(self.pending_song.load(Ordering::Relaxed)).filter(|&n| n != 0)
+    }
+
+    /// Whether a stinger is waiting or playing.
+    pub fn stinger(&self) -> StingerState {
+        match self.stinger.load(Ordering::Relaxed) {
+            1 => StingerState::Waiting,
+            2 => StingerState::Playing,
+            _ => StingerState::None,
+        }
     }
 
     /// The requested jump waiting to happen, if any: (at tick, to tick).
@@ -247,7 +264,26 @@ impl Controller {
         self.send(Command::PlaySong(Cue { number, song, mix, tick, when, fade: clean_fade(fade) }));
     }
 
-    /// Stop after fading out over `seconds` (0: at once).
+    /// Play a song once over the music, so that its tick `hit` lands on the
+    /// `when` point. If there's no time for what comes before the hit, it
+    /// lands on the next one. It follows the music's tempo unless
+    /// `own_tempo`. The music goes to `duck_to` (0–1) of its level meanwhile.
+    /// `Now`, or with nothing playing, it starts at once.
+    pub fn play_stinger(&self, mut model: PlaybackModel, hit: f64, when: JumpWhen, duck_to: f32, own_tempo: bool) {
+        if model.end_tick == 0 {
+            return;
+        }
+        // Once through, whatever the song does on its own.
+        model.loop_region = None;
+        model.sections.clear();
+        let (song, mix) = CompiledSong::compile(&model);
+        let hit = if hit.is_finite() { hit.clamp(0.0, song.end_tick as f64) } else { 0.0 };
+        let lead = if own_tempo { Lead::Seconds(song.seconds_at(hit)) } else { Lead::Beats(hit / song.ppq) };
+        let duck_to = if duck_to.is_finite() { duck_to.clamp(0.0, 1.0) } else { 1.0 };
+        self.send(Command::PlayStinger(StingerCue { song: Arc::new(song), mix: Arc::new(mix), when, lead, duck_to }));
+    }
+
+    /// Stop after fading out over `seconds` (0: at once, with any stinger).
     pub fn stop(&self, seconds: f32) {
         let fade = clean_fade(seconds);
         self.send(if fade > 0.0 { Command::FadeOut(fade) } else { Command::Stop });
@@ -333,6 +369,8 @@ pub struct Player {
     decks: [Deck; 2],
     /// The deck with the song the host sees playing; the other is idle or fading out.
     front: usize,
+    /// The short song playing over the music, or waiting to.
+    stinger: Stinger,
     /// The next song, waiting for its moment.
     waiting: Option<Waiting>,
     /// Loops one clip on the front deck while the song is paused.
@@ -363,8 +401,10 @@ impl Player {
     /// A player rendering with `synths` at `sample_rate`, listening on `endpoint`.
     pub fn new(endpoint: Endpoint, synths: Synths, sample_rate: u32, metronome: MetronomeSettings) -> Player {
         let Endpoint { rx, garbage_tx, shared } = endpoint;
+        let [a, b, over] = synths;
         Player {
-            decks: synths.map(|synth| Deck::new(synth, sample_rate as f32)),
+            decks: [Deck::new(a, sample_rate as f32), Deck::new(b, sample_rate as f32)],
+            stinger: Stinger::new(over, sample_rate as f32),
             front: 0,
             waiting: None,
             audition: Sequencer::new(),
@@ -433,8 +473,20 @@ impl Player {
                 self.adopt_parameters(&cue.song.parameter_values);
                 return self.cue(cue);
             }
+            Command::PlayStinger(cue) => {
+                self.adopt_parameters(&cue.song.parameter_values);
+                if let Some(old) = self.stinger.cue(cue) {
+                    self.discard(old);
+                }
+                return;
+            }
             Command::Stop | Command::FadeOut(_) | Command::Seek(_) | Command::Jump(..) | Command::AuditionStart(..) => {
                 self.drop_waiting();
+                if matches!(cmd, Command::Stop | Command::AuditionStart(..))
+                    && let Some(old) = self.stinger.stop()
+                {
+                    self.discard(old);
+                }
                 cmd
             }
             cmd => cmd,
@@ -442,7 +494,7 @@ impl Player {
         let deck = &mut self.decks[self.front];
         let mut sink = SongSink { synth: &mut deck.synth, filters: &mut deck.targets };
         match cmd {
-            Command::SetSong(..) | Command::SetMix(..) | Command::PlaySong(_) => {}
+            Command::SetSong(..) | Command::SetMix(..) | Command::PlaySong(_) | Command::PlayStinger(_) => {}
             Command::Play => {
                 if self.audition.is_playing() {
                     self.audition.stop(&mut sink);
@@ -492,7 +544,7 @@ impl Player {
             }
             Command::SetSynths(mut synths) => {
                 // Swap through the box they came in, so nothing is allocated here.
-                for (deck, synth) in self.decks.iter_mut().zip(synths.iter_mut()) {
+                for (deck, synth) in self.decks.iter_mut().chain([&mut self.stinger.deck]).zip(synths.iter_mut()) {
                     std::mem::swap(&mut deck.synth, synth);
                     // The new synth starts blank: restore instruments and mixer settings.
                     deck.seq.resync(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
@@ -587,7 +639,7 @@ impl Player {
 
     /// Hand the parameters' values now to the decks.
     fn apply_parameters(&mut self) {
-        for deck in &mut self.decks {
+        for deck in self.decks.iter_mut().chain([&mut self.stinger.deck]) {
             deck.set_parameters(&self.param_now);
         }
     }
@@ -618,6 +670,10 @@ impl Player {
             if self.glide_parameters(n) {
                 self.apply_parameters();
             }
+            // The stinger first: it can land where the next song starts.
+            if let Some(old) = self.stinger.start_if_due(&self.decks[self.front].seq, n, &self.param_now) {
+                self.discard(old);
+            }
             self.start_waiting(n);
             let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
             l.fill(0.0);
@@ -633,6 +689,7 @@ impl Player {
             deck.seq.advance(n, self.sample_rate, &mut sink);
             self.audition.advance(n, self.sample_rate, &mut sink);
             deck.mix_into(l, r);
+            self.stinger.mix_into(&deck.seq, l, r);
             // The level meter reads what comes out of the limiter.
             peak = peak.max(self.master.process(l, r, 1.0));
             // The click, at its own volume and outside the level meter.
@@ -665,6 +722,7 @@ impl Player {
             None => seq.pending_jump().unwrap_or((f64::NAN, f64::NAN)),
         };
         self.shared.pending_song.store(self.waiting.as_ref().map_or(0, |w| w.cue.number), Ordering::Relaxed);
+        self.shared.stinger.store(self.stinger.state() as u8, Ordering::Relaxed);
         self.shared.pending_at_bits.store(at.to_bits(), Ordering::Relaxed);
         self.shared.pending_to_bits.store(to.to_bits(), Ordering::Relaxed);
     }
@@ -986,5 +1044,130 @@ mod tests {
         hear(&mut player, 0.5);
         let (again, _) = hear(&mut player, 0.5);
         assert!((again / before - 1.0).abs() < 0.2, "{again} against {before}");
+    }
+
+    /// A short song of one held note: a pickup of `hit` ticks, then as long again.
+    fn fanfare(hit: u64) -> PlaybackModel {
+        let mut m = drone(72);
+        m.end_tick = hit + 960;
+        m.tracks[0].notes[0].duration = hit + 960;
+        // Its own loop is ignored: it plays once.
+        m.loop_region = Some(LoopRegion { start_tick: 0, end_tick: 480 });
+        m
+    }
+
+    /// Render in small steps until the stinger is in `state`; returns the music's tick then.
+    fn until(player: &mut Player, shared: &Shared, state: StingerState) -> f64 {
+        for _ in 0..20_000 {
+            player.render(SUB_BLOCK, |_, _, _| {});
+            if shared.stinger() == state {
+                return shared.tick();
+            }
+        }
+        panic!("never {state:?}");
+    }
+
+    /// The pickup starts early, so the hit lands on the bar; if it no longer fits, on the next bar.
+    #[test]
+    fn a_stingers_hit_lands_on_the_bar() {
+        let (controller, mut player) = player();
+        let shared = controller.shared().clone();
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        hear(&mut player, 0.25);
+        controller.play_stinger(fanfare(1920), 1920.0, JumpWhen::Bar, 0.5, false);
+        assert!((until(&mut player, &shared, StingerState::Playing) - 1920.0).abs() < 6.0);
+        // It lasts 2880 ticks, once, and the music plays on.
+        assert!((until(&mut player, &shared, StingerState::None) - 4800.0).abs() < 6.0);
+        assert!(shared.playing.load(Ordering::Relaxed));
+        // At 4800, two beats before bar 3 is 5760, but at 6000 that has passed.
+        hear(&mut player, 1200.0 / 1920.0);
+        controller.play_stinger(fanfare(1920), 1920.0, JumpWhen::Bar, 0.5, false);
+        assert!((until(&mut player, &shared, StingerState::Playing) - 9600.0).abs() < 6.0);
+    }
+
+    /// Following the music it takes as many beats; keeping its own tempo, as many seconds.
+    #[test]
+    fn a_stinger_follows_the_tempo_unless_told_not_to() {
+        for (own, start, end) in [(false, 1920.0, 4800.0), (true, 0.0, 5760.0)] {
+            let (controller, mut player) = player();
+            let shared = controller.shared().clone();
+            controller.set_playback_model(&drone(60), 1);
+            controller.send(Command::Play);
+            let mut slow = fanfare(1920);
+            slow.tempo_map[0].bpm = 60.0;
+            controller.play_stinger(slow, 1920.0, JumpWhen::Bar, 1.0, own);
+            let at = until(&mut player, &shared, StingerState::Playing);
+            assert!((at - start).abs() < 6.0, "own {own}: starts at {at}");
+            let at = until(&mut player, &shared, StingerState::None);
+            assert!((at - end).abs() < 8.0, "own {own}: ends at {at}");
+        }
+    }
+
+    /// In a loop shorter than its pickup, the hit still lands on the loop's start.
+    #[test]
+    fn a_stingers_pickup_can_go_round_a_loop() {
+        let (controller, mut player) = player();
+        let shared = controller.shared().clone();
+        let mut m = drone(60);
+        m.loop_region = Some(LoopRegion { start_tick: 0, end_tick: 3840 });
+        controller.set_playback_model(&m, 1);
+        controller.send(Command::Play);
+        hear(&mut player, 0.1);
+        controller.play_stinger(fanfare(4800), 4800.0, JumpWhen::Bar, 1.0, false);
+        // A bar and a beat before a bar line: at the last beat.
+        assert!((until(&mut player, &shared, StingerState::Playing) - 2880.0).abs() < 6.0);
+    }
+
+    /// The music goes down under a stinger and comes back.
+    #[test]
+    fn a_stinger_ducks_the_music() {
+        let (controller, mut player) = player();
+        controller.set_playback_model(&drone(60), 1);
+        controller.send(Command::Play);
+        hear(&mut player, 1.0);
+        let (before, _) = hear(&mut player, 0.2);
+        let mut quiet = fanfare(1920);
+        quiet.tracks[0].notes.clear();
+        controller.play_stinger(quiet, 0.0, JumpWhen::Now, 0.25, false);
+        hear(&mut player, 0.5);
+        let (under, step) = hear(&mut player, 0.2);
+        assert!((under / before - 0.25).abs() < 0.08, "{under} against {before}");
+        assert!(step < 0.1);
+        hear(&mut player, 2.0);
+        let (after, _) = hear(&mut player, 0.2);
+        assert!((after / before - 1.0).abs() < 0.2, "{after} against {before}");
+    }
+
+    /// Stopped, it plays by itself; a newer one takes over; Stop ends it, but fading the music out doesn't.
+    #[test]
+    fn stingers_start_and_stop() {
+        let (controller, mut player) = player();
+        let shared = controller.shared().clone();
+        controller.set_playback_model(&drone(60), 1);
+        controller.play_stinger(fanfare(1920), 1920.0, JumpWhen::Bar, 0.5, false);
+        assert!(hear(&mut player, 0.1).0 > 1e-3);
+        assert_eq!(shared.stinger(), StingerState::Playing);
+        assert!(!shared.playing.load(Ordering::Relaxed));
+        controller.play_stinger(fanfare(3840), 0.0, JumpWhen::Now, 0.5, false);
+        hear(&mut player, 0.1);
+        assert_eq!(shared.stinger(), StingerState::Playing);
+        controller.stop(0.0);
+        hear(&mut player, 0.1);
+        assert_eq!(shared.stinger(), StingerState::None);
+        controller.send(Command::Play);
+        hear(&mut player, 0.1);
+        controller.play_stinger(fanfare(3840), 0.0, JumpWhen::Now, 0.5, false);
+        controller.stop(0.5);
+        hear(&mut player, 1.0);
+        assert_eq!(shared.stinger(), StingerState::Playing);
+        assert!(!shared.playing.load(Ordering::Relaxed));
+        // An empty song is no stinger.
+        let mut empty = fanfare(0);
+        empty.end_tick = 0;
+        controller.stop(0.0);
+        controller.play_stinger(empty, 0.0, JumpWhen::Now, 0.5, false);
+        hear(&mut player, 0.1);
+        assert_eq!(shared.stinger(), StingerState::None);
     }
 }

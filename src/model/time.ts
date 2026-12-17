@@ -100,6 +100,21 @@ export function snapToBar(ppq: number, meterMap: MeterChange[], tick: number): n
   return tick - a < b - tick ? a : b;
 }
 
+/** The first `max` beats before `endTick`, from the start. */
+export function beatLines(ppq: number, meterMap: MeterChange[], endTick: number, max: number): number[] {
+  const out: number[] = [];
+  for (let bar = 0; out.length < max; bar++) {
+    const start = barToTick(ppq, meterMap, bar);
+    const { num, den } = meterAtBar(meterMap, bar);
+    for (let b = 0; b < num && out.length < max; b++) {
+      const tick = start + b * beatTicks(ppq, den);
+      if (tick >= endTick) return out;
+      out.push(tick);
+    }
+  }
+  return out;
+}
+
 /** Bar lines (with meter) covering [0, endTick]. */
 export function barLines(ppq: number, meterMap: MeterChange[], endTick: number) {
   const out: { bar: number; tick: number; meter: Meter }[] = [];

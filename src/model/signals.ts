@@ -1,6 +1,6 @@
 // Signals: named triggers a game fires (Combat starts, Player died…), shared
-// by every song, each running its actions in order: play a song, go to a
-// section, set a parameter, or stop. Here are the edits and the checks on reading files;
+// by every song, each running its actions in order: play a song or a
+// stinger, go to a section, set a parameter, or stop. Here are the edits and the checks on reading files;
 // state/signals.ts fires them.
 
 import { newId, type JumpTiming, type LoopsDocument, type Signal, type SignalAction } from "./types";
@@ -9,6 +9,8 @@ export const MAX_SIGNALS = 128;
 export const MAX_ACTIONS = 16;
 export const MAX_GLIDE_SECONDS = 60;
 export const MAX_FADE_SECONDS = 60;
+/** The music's level under a new stinger. */
+export const DEFAULT_DUCK = 0.5;
 export const JUMP_TIMINGS: JumpTiming[] = ["now", "beat", "bar", "sectionEnd"];
 
 /** A signal name not taken yet ("Signal 1", "Signal 2"…). */
@@ -34,6 +36,7 @@ function readAction(v: unknown): SignalAction | null {
   const fading = fade ? { fade } : {};
   if (v.kind === "stop") return { kind: "stop", ...fading };
   if (v.kind === "playSong" && goodId(v.songId)) return { kind: "playSong", songId: v.songId, when: timing(v.when), ...fading };
+  if (v.kind === "stinger" && goodId(v.songId)) return { kind: "stinger", songId: v.songId, when: timing(v.when), duckTo: typeof v.duckTo === "number" ? unit(v.duckTo) : DEFAULT_DUCK };
   if (v.kind === "goToSection" && goodId(v.songId) && goodId(v.sectionId)) {
     return { kind: "goToSection", songId: v.songId, sectionId: v.sectionId, when: timing(v.when), ...fading };
   }
@@ -60,7 +63,7 @@ export function readSignals(v: unknown): Signal[] {
 
 /** Whether an action still points at something: its song and section, or its parameter. */
 export function actionIsLive(a: SignalAction, doc: Pick<LoopsDocument, "songs" | "parameters">): boolean {
-  if (a.kind === "playSong") return doc.songs.some((s) => s.id === a.songId);
+  if (a.kind === "playSong" || a.kind === "stinger") return doc.songs.some((s) => s.id === a.songId);
   if (a.kind === "goToSection") return doc.songs.some((s) => s.id === a.songId && s.project.sections.some((x) => x.id === a.sectionId));
   if (a.kind === "setParameter") return (doc.parameters ?? []).some((p) => p.id === a.parameterId);
   return true;

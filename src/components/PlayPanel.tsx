@@ -5,20 +5,22 @@
 // (state/signals.ts, state/parameters.ts).
 
 import { useState } from "react";
-import { JUMP_TIMINGS, MAX_ACTIONS, MAX_FADE_SECONDS, MAX_GLIDE_SECONDS, MAX_SIGNALS } from "../model/signals";
-import { tickToBar } from "../model/time";
+import { setHitTick, setKeepsTempo } from "../model/arrange";
+import { songEndTick } from "../model/compile";
+import { DEFAULT_DUCK, JUMP_TIMINGS, MAX_ACTIONS, MAX_FADE_SECONDS, MAX_GLIDE_SECONDS, MAX_SIGNALS } from "../model/signals";
+import { beatLines, tickToBar, tickToPosition } from "../model/time";
 import type { JumpTiming, Project, Signal, SignalAction } from "../model/types";
 import { setParameterValue, useParameterValues } from "../state/parameters";
 import { useProject } from "../state/project";
 import { actionProblem, addAction, addSignal, fireSignal, removeAction, removeSignal, renameSignal, setAction } from "../state/signals";
-import { useSongs } from "../state/songs";
+import { editSong, useSongs } from "../state/songs";
 import { useTransport } from "../state/transport";
 import { togglePlayPanel } from "../state/view";
 import { CloseIcon } from "./Icons";
 import { levelFill } from "./rangeFill";
 
 const WHEN_LABEL: Record<JumpTiming, string> = { now: "Now", beat: "Next beat", bar: "Next bar", sectionEnd: "Section end" };
-const ACTION_LABEL: Record<SignalAction["kind"], string> = { playSong: "Play song", goToSection: "Go to", setParameter: "Set", stop: "Stop" };
+const ACTION_LABEL: Record<SignalAction["kind"], string> = { playSong: "Play song", stinger: "Stinger", goToSection: "Go to", setParameter: "Set", stop: "Stop" };
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 /** The section at `tick`, if any. */
@@ -73,6 +75,8 @@ function NowPlaying() {
   const playing = useTransport((s) => s.playing);
   const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
   const pending = useTransport((s) => s.pendingJump);
+  const stinger = useTransport((s) => s.stinger);
+  const hasStingers = useSongs((s) => s.signals.some((x) => x.actions.some((a) => a.kind === "stinger")));
   const pendingSongId = useTransport((s) => s.pendingSongId);
   const song = entries.find((e) => e.id === activeId)?.name ?? "";
   // Another song waiting is named; the jump's target is a place in it.
@@ -90,6 +94,12 @@ function NowPlaying() {
       {/* Always there, so the signals below don't move when a jump is waiting. */}
       <dt>Next</dt>
       <dd>{playing && pending ? `${next} at bar ${bar(pending[0])}` : "—"}</dd>
+      {hasStingers && (
+        <>
+          <dt>Stinger</dt>
+          <dd>{stinger ? `${entries.find((e) => e.id === stinger.songId)?.name ?? "—"}${stinger.waiting ? ", waiting" : ""}` : "—"}</dd>
+        </>
+      )}
     </dl>
   );
 }
@@ -114,6 +124,7 @@ function SignalEditor({ signal }: { signal: Signal }) {
   const [name, setName] = useState(signal.name);
   const parameters = useSongs((s) => s.parameters);
   const activeId = useSongs((s) => s.activeId);
+  const otherId = useSongs((s) => s.entries.find((e) => e.id !== s.activeId)?.id ?? s.activeId);
   const project = useProject((s) => s.project);
   const firstSection = project.sections[0];
   return (
@@ -140,6 +151,7 @@ function SignalEditor({ signal }: { signal: Signal }) {
         onChange={(e) => {
           const kind = e.target.value;
           if (kind === "playSong") addAction(signal.id, { kind, songId: activeId, when: "bar" });
+          else if (kind === "stinger") addAction(signal.id, { kind, songId: otherId, when: "bar", duckTo: DEFAULT_DUCK });
           else if (kind === "goToSection" && firstSection) addAction(signal.id, { kind, songId: activeId, sectionId: firstSection.id, when: "bar" });
           else if (kind === "setParameter" && parameters[0]) addAction(signal.id, { kind, parameterId: parameters[0].id, value: 1 });
           else if (kind === "stop") addAction(signal.id, { kind });
@@ -147,6 +159,7 @@ function SignalEditor({ signal }: { signal: Signal }) {
       >
         <option value="">+ Add…</option>
         <option value="playSong">Play song</option>
+        <option value="stinger">Play stinger</option>
         <option value="goToSection" disabled={!firstSection}>
           Go to section
         </option>
@@ -173,27 +186,88 @@ function ActionRow({ action, onChange, onRemove }: { action: SignalAction; onCha
         </button>
       </div>
       {action.kind === "playSong" && <PlaySongFields action={action} onChange={onChange} />}
+      {action.kind === "stinger" && <StingerFields action={action} onChange={onChange} />}
       {action.kind === "goToSection" && <GoToFields action={action} onChange={onChange} />}
       {action.kind === "setParameter" && <SetParameterFields action={action} onChange={onChange} />}
-      {action.kind !== "setParameter" && <FadeField action={action} onChange={onChange} />}
+      {action.kind !== "setParameter" && action.kind !== "stinger" && <FadeField action={action} onChange={onChange} />}
       {problem && <p className="signal-problem">{problem}</p>}
     </li>
   );
 }
 
 function PlaySongFields({ action, onChange }: { action: Extract<SignalAction, { kind: "playSong" }>; onChange: (a: SignalAction) => void }) {
-  const songs = useSongs((s) => s.entries);
   return (
     <>
-      <select aria-label="Song" value={action.songId} onChange={(e) => onChange({ ...action, songId: e.target.value })}>
-        {!songs.some((s) => s.id === action.songId) && <option value={action.songId}>Missing</option>}
-        {songs.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </select>
+      <SongSelect value={action.songId} onChange={(songId) => onChange({ ...action, songId })} />
       <WhenSelect value={action.when} onChange={(when) => onChange({ ...action, when })} />
+    </>
+  );
+}
+
+function SongSelect({ value, onChange }: { value: string; onChange: (songId: string) => void }) {
+  const songs = useSongs((s) => s.entries);
+  return (
+    <select aria-label="Song" value={value} onChange={(e) => onChange(e.target.value)}>
+      {!songs.some((s) => s.id === value) && <option value={value}>Missing</option>}
+      {songs.map((s) => (
+        <option key={s.id} value={s.id}>
+          {s.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Beats offered as a stinger's hit point: plenty for a pickup. */
+const HIT_BEATS = 32;
+
+/**
+ * A stinger: which song, when its hit lands, and the music's level under it.
+ * The hit point and tempo are the song's own, so they're the same wherever
+ * it's played, and undone in that song.
+ */
+function StingerFields({ action, onChange }: { action: Extract<SignalAction, { kind: "stinger" }>; onChange: (a: SignalAction) => void }) {
+  const live = useProject((s) => s.project);
+  const song = useSongs((s) => (s.activeId === action.songId ? null : s.entries.find((e) => e.id === action.songId)?.project));
+  const project = song === null ? live : song;
+  return (
+    <>
+      <SongSelect value={action.songId} onChange={(songId) => onChange({ ...action, songId })} />
+      <WhenSelect value={action.when} onChange={(when) => onChange({ ...action, when })} />
+      {project && <HitPoint songId={action.songId} project={project} />}
+      <label className="mapping-end">
+        <span>Music</span>
+        <input type="range" min={0} max={1} step={0.01} value={action.duckTo} aria-label="Music level under it" aria-valuetext={percent(action.duckTo)} style={levelFill(action.duckTo)} onChange={(e) => onChange({ ...action, duckTo: Number(e.target.value) })} />
+        <span className="parameter-value">{percent(action.duckTo)}</span>
+      </label>
+    </>
+  );
+}
+
+function HitPoint({ songId, project }: { songId: string; project: Project }) {
+  const hit = project.hitTick ?? 0;
+  const ticks = beatLines(project.ppq, project.meterMap, songEndTick(project), HIT_BEATS);
+  const label = (t: number) => {
+    const at = tickToPosition(project.ppq, project.meterMap, t);
+    return t === 0 ? "Its start" : `Bar ${at.bar + 1}, beat ${at.beat + 1}`;
+  };
+  return (
+    <>
+      <label className="mapping-end">
+        <span>Hit</span>
+        <select aria-label="Hit point" title="The beat of the stinger that lands on time" value={hit} onChange={(e) => editSong(songId, "Set hit point", (d) => setHitTick(d, Number(e.target.value)))}>
+          {!ticks.includes(hit) && <option value={hit}>{label(hit)}</option>}
+          {ticks.map((t) => (
+            <option key={t} value={t}>
+              {label(t)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="signal-check">
+        <input type="checkbox" checked={project.keepsTempo === true} onChange={(e) => editSong(songId, "Stinger tempo", (d) => setKeepsTempo(d, e.target.checked))} />
+        Keep its own tempo
+      </label>
     </>
   );
 }
@@ -211,7 +285,7 @@ function WhenSelect({ value, onChange }: { value: JumpTiming; onChange: (when: J
 }
 
 /** How long the music takes to cross over, or to fade out (0: a cut). */
-function FadeField({ action, onChange }: { action: Exclude<SignalAction, { kind: "setParameter" }>; onChange: (a: SignalAction) => void }) {
+function FadeField({ action, onChange }: { action: Exclude<SignalAction, { kind: "setParameter" | "stinger" }>; onChange: (a: SignalAction) => void }) {
   return (
     <SecondsField
       text="Fade"

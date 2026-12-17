@@ -92,6 +92,18 @@ function cutAt(p: Project, a: number, b: number) {
   splitClips(p, p.clips.map((c) => c.id), b);
 }
 
+/** Where the song's hit lands when it's played as a stinger (0: its start). */
+export function setHitTick(p: Project, tick: number) {
+  if (tick > 0) p.hitTick = Math.round(tick);
+  else delete p.hitTick;
+}
+
+/** Whether the song keeps its own tempo as a stinger. */
+export function setKeepsTempo(p: Project, on: boolean) {
+  if (on) p.keepsTempo = true;
+  else delete p.keepsTempo;
+}
+
 /**
  * Insert a linked copy of a section's bars straight after it, pushing the
  * rest of the song later. Tempo and time-signature changes inside the
@@ -138,6 +150,7 @@ export function duplicateSection(p: Project, id: string, newSectionId = newId("s
   duplicateKeyRange(p, s, e, L);
 
   for (const x of p.sections) if (x.tick >= e) x.tick += L;
+  if (p.hitTick !== undefined && p.hitTick >= e) p.hitTick += L;
   p.sections.push({ id: newSectionId, tick: e, name: copyName(p, sec.name) });
   sortSections(p);
 
@@ -193,6 +206,7 @@ export function deleteSection(p: Project, id: string) {
   for (const x of p.sections) if (x.tick >= e) x.tick -= L;
 
   const close = (t: number) => (t < s ? t : t < e ? s : t - L);
+  if (p.hitTick !== undefined) setHitTick(p, close(p.hitTick));
   const lr = p.loopRegion;
   if (lr) {
     lr.startTick = close(lr.startTick);
