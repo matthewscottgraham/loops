@@ -209,6 +209,32 @@ fn filter(kind: &str) -> (&'static str, &'static [&'static str]) {
     }
 }
 
+/// A dialog to pick a file of this kind. Projects can be packages too, which
+/// the Mac's dialog knows. The iOS plugin can only filter for files, so there
+/// anything can be picked (and is checked by project_at). Elsewhere a package
+/// is an ordinary folder, picked by its project.json.
+fn picker(app: &AppHandle, kind: &str) -> tauri_plugin_dialog::FileDialogBuilder<tauri::Wry> {
+    let dialog = app.dialog().file();
+    let (name, exts) = filter(kind);
+    match kind {
+        "project" if cfg!(target_os = "ios") => dialog,
+        "project" if !cfg!(target_os = "macos") => dialog.add_filter(name, &[exts, &["json"]].concat()),
+        _ => dialog.add_filter(name, exts),
+    }
+}
+
+/// The project meant by picking `path`: itself, or the package whose project.json it is.
+fn project_at(path: PathBuf) -> Result<PathBuf, String> {
+    if is_project(&path) {
+        return Ok(path);
+    }
+    match path.parent() {
+        Some(dir) if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("project.json")) && is_project(dir) => Ok(dir.to_path_buf()),
+        _ if cfg!(any(target_os = "macos", target_os = "ios")) => Err("That isn’t a Crusty Loops project.".into()),
+        _ => Err("That isn’t a Crusty Loops project. Choose a .loops file, or the project.json in a .loops folder.".into()),
+    }
+}
+
 fn to_path(p: FilePath) -> Result<PathBuf, String> {
     p.into_path().map_err(|e| e.to_string())
 }
@@ -216,11 +242,13 @@ fn to_path(p: FilePath) -> Result<PathBuf, String> {
 /// Ask for a file to open and return its contents (None if cancelled).
 #[tauri::command]
 pub async fn open_file(app: AppHandle, files: State<'_, Files>, kind: String) -> Result<Response, String> {
-    let (name, exts) = filter(&kind);
-    let Some(picked) = answer(|done| app.dialog().file().add_filter(name, exts).pick_file(done)).await.flatten() else {
+    let Some(picked) = answer(|done| picker(&app, &kind).pick_file(done)).await.flatten() else {
         return reply::<OpenedFile>(None);
     };
-    let path = to_path(picked)?;
+    let mut path = to_path(picked)?;
+    if kind == "project" {
+        path = project_at(path)?;
+    }
     #[cfg(target_os = "ios")]
     let path = if kind == "project" { ios_adopt(&app, path)? } else { path };
     if kind == "project" {
@@ -240,19 +268,20 @@ fn ios_adopt(app: &AppHandle, picked: PathBuf) -> Result<PathBuf, String> {
     if picked.starts_with(&dir) {
         return Ok(picked);
     }
-    let bytes = std::fs::read(&picked).map_err(|e| format!("Couldn't read {}: {e}", picked.display()))?;
+    let found = contents(&picked)?;
     let name = picked.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let same = dir.join(&name);
-    let target = if std::fs::read(&same).is_ok_and(|b| b == bytes) {
+    let target = if contents(&same).is_ok_and(|c| c.package == found.package && c.version == found.version) {
         same
     } else {
         let t = ios_save_target(app, "project", &name)?;
-        crate::atomic::write(&t, &bytes).map_err(|e| format!("Couldn't copy {name} to Crusty Loops: {e}"))?;
+        if found.package { package::write(&t, &package::read(&picked)?) } else { crate::atomic::write(&t, &found.bytes) }
+            .map_err(|e| format!("Couldn't copy {name} to Crusty Loops: {e}"))?;
         t
     };
     // The temporary copy isn't needed any more.
     if picked.parent().and_then(|d| d.file_name()).is_some_and(|d| d.to_string_lossy().ends_with("-Inbox")) {
-        let _ = std::fs::remove_file(&picked);
+        let _ = if found.package { std::fs::remove_dir_all(&picked) } else { std::fs::remove_file(&picked) };
     }
     Ok(target)
 }
@@ -346,6 +375,8 @@ pub async fn save_package(app: AppHandle, files: State<'_, Files>, request: Requ
     let (SavePackageRequest { path, suggested_name, replaces }, bytes) = frame::unpack(frame::request_body(&request)?)?;
     let parts: package::Files = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
     let known = path.filter(|p| is_project(p) && files.approved.lock().unwrap().contains(p));
+    #[cfg(target_os = "ios")]
+    let known = known.filter(|p| app.path().document_dir().is_ok_and(|d| p.starts_with(d))); // as in save_file
     if let (Some(p), Some(v)) = (&known, &replaces)
         && has_changed(p, v)?
     {
@@ -601,6 +632,16 @@ mod tests {
         let f = read_opened(&Files::default(), PathBuf::from(format!("{}/", dir.display()))).unwrap();
         assert_eq!((f.name.as_str(), f.path, f.package), ("Game", dir.to_string_lossy().into_owned(), true));
         assert_eq!(f.bytes, br#"{"project.json":"{}"}"#);
+    }
+
+    #[test]
+    fn a_packages_project_json_opens_the_package() {
+        let at = |p: &str| project_at(PathBuf::from(p));
+        assert_eq!(at("/a/Game.loops/project.json"), Ok("/a/Game.loops".into()));
+        assert_eq!(at("/a/Game.loops"), Ok("/a/Game.loops".into()));
+        assert!(at("/a/Game/project.json").is_err(), "not a project's folder");
+        assert!(at("/a/Game.loops/view.json").is_err());
+        assert!(at("/a/photo.png").is_err(), "iOS lets anything be picked");
     }
 
     #[test]

@@ -1,4 +1,41 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Loops"
+  "productName": "Loops",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "loops"
+        ],
+        "name": "Crusty Loops Project",
+        "role": "Editor",
+        "rank": "Owner"
+      },
+      {
+        "ext": [
+          "17t"
+        ],
+        "name": "Crusty Loops Project (old)",
+        "role": "Editor",
+        "rank": "Owner"
+      },
+      {
+        "ext": [
+          "mid",
+          "midi"
+        ],
+        "name": "MIDI File",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "tg"
+        ],
+        "name": "TuxGuitar File",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
 }

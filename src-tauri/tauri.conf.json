@@ -53,6 +53,21 @@
         "ext": [
           "loops"
         ],
+        "name": "Crusty Loops Project Package",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.matthewscottgraham.loops.package",
+          "conformsTo": [
+            "com.apple.package",
+            "public.composite-content"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "loops"
+        ],
         "name": "Crusty Loops Project",
         "role": "Editor",
         "rank": "Owner",

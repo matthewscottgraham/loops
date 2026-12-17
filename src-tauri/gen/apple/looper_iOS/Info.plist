@@ -49,6 +49,22 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.matthewscottgraham.loops.package</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>com.apple.package</string>
+				<string>public.composite-content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>loops</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.matthewscottgraham.loops.project</string>
 			<key>UTTypeConformsTo</key>
 			<array>
@@ -65,6 +81,22 @@
 	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>loops</string>
+			</array>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.matthewscottgraham.loops.package</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Crusty Loops Project Package</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+		</dict>
 		<dict>
 			<key>CFBundleTypeExtensions</key>
 			<array>
