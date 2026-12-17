@@ -1,0 +1,61 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "fileAssociations": [
+      {
+        "ext": [
+          "loops"
+        ],
+        "name": "Crusty Loops Project Package",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.matthewscottgraham.loops.package",
+          "conformsTo": [
+            "com.apple.package",
+            "public.composite-content"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "loops"
+        ],
+        "name": "Crusty Loops Project",
+        "role": "Editor",
+        "rank": "Owner",
+        "exportedType": {
+          "identifier": "com.matthewscottgraham.loops.project",
+          "conformsTo": [
+            "public.json"
+          ]
+        }
+      },
+      {
+        "ext": [
+          "17t"
+        ],
+        "name": "Crusty Loops Project (old)",
+        "role": "Editor",
+        "rank": "Owner"
+      },
+      {
+        "ext": [
+          "mid",
+          "midi"
+        ],
+        "name": "MIDI File",
+        "role": "Viewer",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "tg"
+        ],
+        "name": "TuxGuitar File",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
+  }
+}

@@ -363,6 +363,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "export-audio", "Export Audio…", true, Some("CmdOrCtrl+Alt+E"))?,
             &MenuItem::with_id(app, "export-loop-audio", "Export Selected Loop as Audio…", true, None::<&str>)?,
             &MenuItem::with_id(app, "export-region-audio", "Export Loop Region as Audio…", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "export-project", "Export as Single File…", true, None::<&str>)?,
         ],
     )?;
     let song_menu = Submenu::with_items(

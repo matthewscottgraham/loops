@@ -79,7 +79,7 @@ export function FileMenuButton() {
                 : page === "appearance"
                   ? APPEARANCE_ITEMS.map(({ value, label }) => ({ label, checked: currentAppearance() === value, onSelect: () => setAppearance(value) }))
                   : [
-                    { label: "Project (.loops)", onSelect: fileCommands.shareProject, title: "Opens in Crusty Loops on the Mac" },
+                    { label: "Project (.loops)", onSelect: fileCommands.exportProject, title: "Opens in Crusty Loops on the Mac" },
                     "separator",
                     { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
                     { label: "Selected loop as MIDI", onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },

@@ -28,7 +28,7 @@ export const shareInsteadOfSave =
 const native: FileIO = isTauri() ? tauriFileIO : browserFileIO;
 export const fileIO: FileIO = shareInsteadOfSave ? withInAppQuestions(native) : native;
 
-const MIME: Record<FileKind, string> = { project: "application/json", midi: "audio/midi", tuxguitar: "application/octet-stream", audio: "audio/wav" };
+const MIME: Record<FileKind, string> = { project: "application/json", projectCopy: "application/json", midi: "audio/midi", tuxguitar: "application/octet-stream", audio: "audio/wav" };
 
 /**
  * Hand a file to the system share sheet. Call it straight from a tap: iOS only

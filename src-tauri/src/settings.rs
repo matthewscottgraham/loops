@@ -26,7 +26,8 @@ impl Settings {
     /// Put `path` at the top of the recent list.
     pub fn add_recent(&mut self, path: &Path) {
         self.recent.retain(|p| p != path);
-        self.recent.insert(0, path.to_path_buf());
+        // Rebuilt from its parts: Finder ends a package's path with a slash.
+        self.recent.insert(0, path.components().collect());
         self.recent.truncate(MAX_RECENT);
     }
 }
@@ -72,6 +73,8 @@ mod tests {
         assert_eq!(s.recent[0], PathBuf::from("/p/11.loops"));
         s.add_recent(Path::new("/p/5.loops"));
         assert_eq!(s.recent[0], PathBuf::from("/p/5.loops"));
+        s.add_recent(Path::new("/p/5.loops/"));
+        assert_eq!(s.recent[0].as_os_str(), "/p/5.loops");
         assert_eq!(s.recent.iter().filter(|p| p.ends_with("5.loops")).count(), 1);
         assert_eq!(s.recent.len(), MAX_RECENT);
     }

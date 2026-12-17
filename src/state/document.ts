@@ -125,6 +125,21 @@ const encode = (doc: LoopsDocument) => new TextEncoder().encode(serializeDocumen
 const fileNameOf = (path: string) => path.split("/").pop()!.replace(/\.(loops|17t)$/i, "");
 
 /**
+ * Write `doc` where it's kept, as what it is there: a package or a single
+ * file. With no path it asks where, and the Mac makes a package. Null if cancelled.
+ */
+async function writeDocument(doc: LoopsDocument, name: string, at: SavedAt): Promise<(SavedAt & { path: string }) | null> {
+  const fileName = `${safeName(name)}.loops`;
+  if (at.path ? at.songFiles : fileIO.makesPackages) {
+    const { files, songFiles } = packageFiles(doc, at.songFiles ?? {});
+    const saved = await fileIO.savePackage(at.path, fileName, files, at.version);
+    return saved && { path: saved.path, version: saved.version, songFiles };
+  }
+  const saved = await fileIO.saveFile("project", at.path, fileName, encode(doc), at.version);
+  return saved && { path: saved.path, version: saved.version, songFiles: null };
+}
+
+/**
  * Write the project. `path` null asks where (on iPhone/iPad, for a name)
  * unless `ask` is false: autosave keeps the current name. A file changed
  * outside the app isn't written over without asking; loading it instead also
@@ -138,10 +153,8 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     name = safeName(picked);
   }
   const doc = currentDocument();
-  // Save As makes a single file, whichever the project is now.
-  const pkg = path && useDocument.getState().songFiles ? packageFiles(doc, useDocument.getState().songFiles!) : null;
-  const write = (replaces: string | null) =>
-    pkg ? fileIO.savePackage(path!, pkg.files, replaces) : fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(doc), replaces);
+  const { songFiles } = useDocument.getState();
+  const write = (replaces: string | null) => writeDocument(doc, name, { path, version: replaces, songFiles });
   let written;
   try {
     written = await write(useDocument.getState().version);
@@ -157,7 +170,7 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     return false;
   }
   // The name follows the file; it isn't an undoable edit.
-  useDocument.setState({ path: written.path, version: written.version, songFiles: pkg?.songFiles ?? null, name: fileNameOf(written.path), saved: doc });
+  useDocument.setState({ ...written, name: fileNameOf(written.path), saved: doc });
   return true;
 }
 
@@ -402,9 +415,8 @@ export const fileCommands = {
       // The browser preview has nowhere to write; its Save downloads a copy.
       const doc = singleSongDocument(project, FIRST_SONG);
       if (!fileIO.canSaveInPlace) return replaceDocument(doc, name);
-      const file = await fileIO.saveFile("project", null, `${name}.loops`, encode(doc));
-      if (!file) return;
-      await replaceDocument(doc, fileNameOf(file.path), { path: file.path, version: file.version, songFiles: null });
+      const at = await writeDocument(doc, name, NOWHERE);
+      if (at) await replaceDocument(doc, fileNameOf(at.path), at);
     }),
 
   open: () =>
@@ -445,11 +457,12 @@ export const fileCommands = {
       beginProjectImport(source, f.name);
     }),
 
-  /** Send a copy of the project (a .loops file) through the share sheet, e.g. AirDrop it to the Mac. */
-  shareProject: () =>
+  /** A copy of the project as one .loops file, to send: through the share sheet on iPhone/iPad (e.g. AirDrop it to the Mac), saved elsewhere. */
+  exportProject: () =>
     exclusive(async () => {
       const { name } = useDocument.getState();
-      await exportFile("project", `${safeName(name)}.loops`, encode(currentDocument()));
+      // On the Mac, not the name of the package it's likely to be saved beside.
+      await exportFile("projectCopy", `${safeName(name)}${fileIO.makesPackages ? " (single file)" : ""}.loops`, encode(currentDocument()));
     }),
 
   exportMidi: () =>

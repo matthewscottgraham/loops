@@ -293,21 +293,14 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
     }
     let target = match known {
         Some(p) => p,
-        #[cfg(target_os = "ios")]
-        None => ios_save_target(&app, &kind, &suggested_name)?,
-        #[cfg(not(target_os = "ios"))]
-        None => {
-            let (name, exts) = filter(&kind);
-            let Some(picked) = answer(|done| app.dialog().file().add_filter(name, exts).set_file_name(suggested_name).save_file(done)).await.flatten() else {
-                return Ok(None);
-            };
-            let mut p = to_path(picked)?;
-            if p.extension().is_none() {
-                p.set_extension(exts[0]);
-            }
-            p
-        }
+        None => match ask_where(&app, &kind, suggested_name).await? {
+            Some(p) => p,
+            None => return Ok(None),
+        },
     };
+    if target.is_dir() {
+        return Err(format!("“{}” is a project package. Choose another name.", target.file_stem().unwrap_or_default().to_string_lossy()));
+    }
     // All at once, so a failed save never truncates the original.
     crate::atomic::write(&target, bytes).map_err(|e| format!("Couldn't save {}: {e}", target.display()))?;
     files.approved.lock().unwrap().insert(target.clone());
@@ -317,29 +310,58 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
     Ok(Some(SaveResult::Saved { path: target.to_string_lossy().into_owned(), version: version(bytes) }))
 }
 
+/// Where to save something new: asked in a save dialog (None if cancelled),
+/// except on iOS, which puts it in the app's folder.
+#[cfg_attr(target_os = "ios", allow(clippy::unused_async))]
+async fn ask_where(app: &AppHandle, kind: &str, suggested_name: String) -> Result<Option<PathBuf>, String> {
+    #[cfg(target_os = "ios")]
+    return ios_save_target(app, kind, &suggested_name).map(Some);
+    #[cfg(not(target_os = "ios"))]
+    {
+        let (name, exts) = filter(kind);
+        let Some(picked) = answer(|done| app.dialog().file().add_filter(name, exts).set_file_name(suggested_name).save_file(done)).await.flatten() else {
+            return Ok(None);
+        };
+        let mut path = to_path(picked)?;
+        if path.extension().is_none() {
+            path.set_extension(exts[0]);
+        }
+        Ok(Some(path))
+    }
+}
+
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SavePackageRequest {
-    path: PathBuf,
+    path: Option<PathBuf>,
+    suggested_name: String,
     replaces: Option<String>,
 }
 
-/// Save the open project's package. The call's body is a frame of a
-/// SavePackageRequest and the files as JSON (text by name).
+/// Save a project as a package: to `path` if it's the open project's,
+/// otherwise ask where. The call's body is a frame of a SavePackageRequest
+/// and the files as JSON (text by name). Returns None if cancelled.
 #[tauri::command]
-pub fn save_package(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<SaveResult, String> {
-    let (SavePackageRequest { path, replaces }, bytes) = frame::unpack(frame::request_body(&request)?)?;
-    if !is_project(&path) || !files.approved.lock().unwrap().contains(&path) {
-        return Err("That project isn't open.".into());
-    }
+pub async fn save_package(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<Option<SaveResult>, String> {
+    let (SavePackageRequest { path, suggested_name, replaces }, bytes) = frame::unpack(frame::request_body(&request)?)?;
     let parts: package::Files = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
-    if let Some(v) = &replaces
-        && has_changed(&path, v)?
+    let known = path.filter(|p| is_project(p) && files.approved.lock().unwrap().contains(p));
+    if let (Some(p), Some(v)) = (&known, &replaces)
+        && has_changed(p, v)?
     {
-        return Ok(SaveResult::Changed);
+        return Ok(Some(SaveResult::Changed));
     }
+    let path = match known {
+        Some(p) => p,
+        None => match ask_where(&app, "project", suggested_name).await? {
+            Some(p) => p,
+            None => return Ok(None),
+        },
+    };
     package::write(&path, &parts).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    files.approved.lock().unwrap().insert(path.clone());
     remember(Some(&app), &path);
-    Ok(SaveResult::Saved { path: path.to_string_lossy().into_owned(), version: package::version(&parts) })
+    Ok(Some(SaveResult::Saved { path: path.to_string_lossy().into_owned(), version: package::version(&parts) }))
 }
 
 /// iOS has no save dialog worth the name (the system one can only export a
@@ -596,5 +618,7 @@ mod tests {
         assert!(!trusted_recovery_path(std::path::Path::new("song.loops")), "relative");
         std::fs::create_dir_all(dir.join("folder.loops")).unwrap();
         assert!(!trusted_recovery_path(&dir.join("folder.loops")), "a folder");
+        std::fs::write(dir.join("folder.loops/project.json"), "{}").unwrap();
+        assert!(trusted_recovery_path(&dir.join("folder.loops")), "a package");
     }
 }

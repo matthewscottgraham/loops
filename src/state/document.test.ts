@@ -8,6 +8,7 @@ const io = vi.hoisted(() => ({
   /** The project's file as it is on disk. */
   disk: { version: "v1", text: "" },
   reload: true,
+  exported: [] as string[],
 }));
 /** Fires the window's focus event: coming back to the app. */
 let focus = async () => {};
@@ -15,7 +16,7 @@ vi.stubGlobal("window", { addEventListener: (_: string, f: () => Promise<void>) 
 vi.mock("../files/io", async () => ({
   ChangedOutsideError: (await import("../files/io/types")).ChangedOutsideError,
   shareInsteadOfSave: false, // the Mac
-  exportFile: async () => {},
+  exportFile: async (kind: string, name: string) => void io.exported.push(`${kind} ${name}`),
   fileIO: {
     canSaveInPlace: true,
     saveFile: async (_kind: string, path: string | null, _name: string, _bytes: Uint8Array, replaces?: string | null) => {
@@ -24,7 +25,9 @@ vi.mock("../files/io", async () => ({
       if (io.fail) throw new Error("Disk full");
       return { path, version: io.disk.version };
     },
-    savePackage: async (path: string, files: Record<string, string>) => {
+    makesPackages: true,
+    savePackage: async (asked: string | null, name: string, files: Record<string, string>) => {
+      const path = asked ?? `/${name}`;
       io.log.push(`save ${path}: ${Object.keys(files).filter((n) => n.startsWith("songs/"))}`);
       io.disk.text = JSON.stringify(files);
       return { path, version: io.disk.version };
@@ -174,6 +177,26 @@ describe("autosave", () => {
     expect(io.log).toEqual(["save /song.loops: songs/old-name.json"]);
     expect(io.disk.text).toContain("Kit");
     expect(isDirty()).toBe(false);
+  });
+
+  it("makes new projects and Save As copies packages", async () => {
+    await fileCommands.newProject();
+    expect(io.log).toEqual(["save /Untitled.loops: songs/song-1.json"]);
+    expect(useDocument.getState()).toMatchObject({ path: "/Untitled.loops", name: "Untitled", songFiles: expect.anything() });
+    io.log.length = 0;
+    loadDocument(singleSongDocument(createDemoProject(), "Old", "s1"));
+    useDocument.setState({ path: "/old.loops", songFiles: null, name: "old", saved: currentDocument() });
+    await fileCommands.save();
+    await fileCommands.saveAs();
+    expect(io.log).toEqual(["save /old.loops", "save /old.loops: songs/old.json"]);
+    expect(useDocument.getState().songFiles).toEqual({ s1: "old" });
+  });
+
+  it("exports a package as one file, and stays in the package", async () => {
+    const before = useDocument.getState();
+    await fileCommands.exportProject();
+    expect(io.exported).toEqual(["projectCopy old (single file).loops"]);
+    expect(useDocument.getState()).toEqual(before);
   });
 
   it("leaves a project with no file to Save, keeping a recovery copy", async () => {

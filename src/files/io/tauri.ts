@@ -10,21 +10,20 @@ const opened = async (cmd: string, args?: Record<string, unknown>) =>
   unpack<Omit<OpenedFile, "bytes">>(await invoke<ArrayBuffer>(cmd, args));
 
 type SaveResult = ({ status: "saved" } & SavedFile) | { status: "changed" };
-function settled(result: SaveResult): SavedFile {
-  if (result.status === "changed") throw new ChangedOutsideError();
+function settled(result: SaveResult | null): SavedFile | null {
+  if (result?.status === "changed") throw new ChangedOutsideError();
   return result;
 }
 
 export const tauriFileIO: FileIO = {
   canSaveInPlace: true,
+  makesPackages: /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints <= 1, // iPads say Macintosh too
   openFile: (kind) => opened("open_file", { kind }),
   takeOpenedFile: () => opened("take_opened_file"),
-  saveFile: async (kind, path, suggestedName, bytes, replaces = null) => {
-    const result = await invoke<SaveResult | null>("save_file", pack({ kind, path, suggestedName, replaces }, bytes));
-    return result && settled(result);
-  },
-  savePackage: async (path, files, replaces = null) =>
-    settled(await invoke<SaveResult>("save_package", pack({ path, replaces }, new TextEncoder().encode(JSON.stringify(files))))),
+  saveFile: async (kind, path, suggestedName, bytes, replaces = null) =>
+    settled(await invoke<SaveResult | null>("save_file", pack({ kind, path, suggestedName, replaces }, bytes))),
+  savePackage: async (path, suggestedName, files, replaces = null) =>
+    settled(await invoke<SaveResult | null>("save_package", pack({ path, suggestedName, replaces }, new TextEncoder().encode(JSON.stringify(files))))),
   readIfChanged: (path, known) => opened("read_if_changed", { path, known }),
   openRecent: (index) => opened("open_recent", { index }),
   clearRecent: () => invoke<void>("clear_recent"),

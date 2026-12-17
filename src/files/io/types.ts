@@ -2,7 +2,8 @@
 // natively (Rust, via Tauri) in the app and with browser equivalents in the
 // browser preview; see ./index.ts for which one is used.
 
-export type FileKind = "project" | "midi" | "tuxguitar" | "audio";
+/** "projectCopy" is a project to send, not the one being worked on. */
+export type FileKind = "project" | "projectCopy" | "midi" | "tuxguitar" | "audio";
 
 export interface OpenedFile {
   /** Null in the browser preview, which can't write back to a file. */
@@ -48,6 +49,8 @@ export interface FileIO {
    * False in the browser preview, where every save downloads a new copy.
    */
   readonly canSaveInPlace: boolean;
+  /** Whether new projects are packages (the Mac, where Finder shows one as a single item). */
+  readonly makesPackages: boolean;
 
   /** Ask for a file to open; null if cancelled. */
   openFile(kind: FileKind): Promise<OpenedFile | null>;
@@ -59,8 +62,8 @@ export interface FileIO {
    * ChangedOutsideError rather than write over any other version.
    */
   saveFile(kind: FileKind, path: string | null, suggestedName: string, bytes: Uint8Array, replaces?: string | null): Promise<SavedFile | null>;
-  /** Save the open project's package: text by file name. `replaces` is as for saveFile. */
-  savePackage(path: string, files: Record<string, string>, replaces?: string | null): Promise<SavedFile>;
+  /** Save a project as a package: text by file name. Otherwise as saveFile. */
+  savePackage(path: string | null, suggestedName: string, files: Record<string, string>, replaces?: string | null): Promise<SavedFile | null>;
   /** The open project's file, if it's no longer version `known` (null too if it's gone). */
   readIfChanged(path: string, known: string): Promise<OpenedFile | null>;
   /** Open the `index`th entry of File → Open Recent (always null in the browser). */

@@ -4,11 +4,12 @@
 
 import type { FileIO, FileKind } from "./types";
 
-const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", midi: ".mid,.midi", tuxguitar: ".tg", audio: ".wav" };
+const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", projectCopy: ".loops", midi: ".mid,.midi", tuxguitar: ".tg", audio: ".wav" };
 const RECOVERY_KEY = "loops-recovery";
 
 export const browserFileIO: FileIO = {
   canSaveInPlace: false,
+  makesPackages: false,
   openFile: (kind) =>
     new Promise((resolve) => {
       const input = document.createElement("input");
