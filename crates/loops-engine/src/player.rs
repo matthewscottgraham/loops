@@ -7,12 +7,13 @@
 //!
 //! Nothing here allocates, locks or blocks while rendering: commands arrive
 //! on a channel, and old songs, mixes and synths go back on a bounded one to
-//! be freed by the controller.
+//! be freed by the controller. Parameters have slots of their own, so a host
+//! can set them as often as it likes.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
-use crossbeam_channel::{Receiver, Sender};
+use crossbeam_channel::{Receiver, Sender, TrySendError};
 use rustysynth::{SoundFont, Synthesizer, SynthesizerError, SynthesizerSettings};
 
 use crate::deck::{Deck, SongSink, HUSH_SECONDS};
@@ -94,9 +95,68 @@ pub enum Command {
     SetSynths(Box<Synths>),
     /// Metronome on/off, click volume and count-in, applied at once.
     SetMetronome(MetronomeSettings),
-    /// Glide a parameter (by index) to a value, 0–1, over some seconds
-    /// (none: the short default glide).
-    SetParameter(usize, f32, Option<f32>),
+    /// Go to a place in a song, if music is playing: by a jump when it's the
+    /// song playing and there's no fade, otherwise as [`Command::PlaySong`].
+    GoTo(Cue),
+    /// Report back ([`PlayerEvent::Reached`]) once everything sent before this has been done.
+    Report(u32),
+}
+
+/// Something the player did, for hosts that asked ([`link_bounded`]). Songs
+/// are the host's numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerEvent {
+    SongStarted { song: u32 },
+    /// It finished, faded out, was stopped or made way for another.
+    SongEnded { song: u32 },
+    /// Playback entered a section (by index), also each time it loops.
+    SectionStarted { song: u32, section: usize },
+    /// Bars and beats count from 1.
+    Beat { song: u32, bar: u32, beat: u32 },
+    /// The answer to a [`Command::Report`].
+    Reached(u32),
+}
+
+/// A song ready to play, compiled ahead so that starting it costs nothing.
+#[derive(Clone)]
+pub struct PreparedSong {
+    song: Arc<CompiledSong>,
+    mix: Arc<ResolvedMix>,
+}
+
+impl PreparedSong {
+    pub fn new(model: &PlaybackModel) -> PreparedSong {
+        let (song, mix) = CompiledSong::compile(model);
+        PreparedSong { song: Arc::new(song), mix: Arc::new(mix) }
+    }
+
+    pub fn song(&self) -> &CompiledSong {
+        &self.song
+    }
+}
+
+/// A song ready to play once over the music (see [`Controller::play_stinger`]).
+#[derive(Clone)]
+pub struct PreparedStinger {
+    song: PreparedSong,
+    lead: Lead,
+}
+
+impl PreparedStinger {
+    /// `hit` is the tick that lands on the moment asked for. None if the song is empty.
+    pub fn new(mut model: PlaybackModel, hit: f64, own_tempo: bool) -> Option<PreparedStinger> {
+        if model.end_tick == 0 {
+            return None;
+        }
+        // Once through, whatever the song does on its own.
+        model.loop_region = None;
+        model.sections.clear();
+        let prepared = PreparedSong::new(&model);
+        let song = &prepared.song;
+        let hit = if hit.is_finite() { hit.clamp(0.0, song.end_tick as f64) } else { 0.0 };
+        let lead = if own_tempo { Lead::Seconds(song.seconds_at(hit)) } else { Lead::Beats(hit / song.ppq) };
+        Some(PreparedStinger { song: prepared, lead })
+    }
 }
 
 /// Old values handed back by the audio thread so they're freed elsewhere.
@@ -128,6 +188,40 @@ pub struct Shared {
     /// A requested jump waiting to happen: at this tick, to that one (NaN: none).
     pending_at_bits: AtomicU64,
     pending_to_bits: AtomicU64,
+    parameters: ParameterSlots,
+}
+
+/// Values a host has set that the player hasn't picked up yet. Setting one
+/// again replaces it, so they never queue up.
+struct ParameterSlots {
+    /// One bit per parameter set since the player last looked.
+    set: AtomicU64,
+    /// The value's bits, then those of the glide's seconds (0: the short default).
+    slots: [AtomicU64; MAX_PARAMETERS],
+}
+
+const _: () = assert!(MAX_PARAMETERS <= 64, "one bit each");
+
+impl ParameterSlots {
+    fn new() -> ParameterSlots {
+        ParameterSlots { set: AtomicU64::new(0), slots: [const { AtomicU64::new(0) }; MAX_PARAMETERS] }
+    }
+
+    fn put(&self, index: usize, value: f32, seconds: f32) {
+        self.slots[index].store(u64::from(value.to_bits()) << 32 | u64::from(seconds.to_bits()), Ordering::Relaxed);
+        self.set.fetch_or(1 << index, Ordering::Release);
+    }
+
+    /// Hand each one set since the last call to `f(index, value, seconds)`.
+    fn take(&self, mut f: impl FnMut(usize, f32, f32)) {
+        let mut set = self.set.swap(0, Ordering::Acquire);
+        while set != 0 {
+            let i = set.trailing_zeros() as usize;
+            set &= set - 1;
+            let bits = self.slots[i].load(Ordering::Relaxed);
+            f(i, f32::from_bits((bits >> 32) as u32), f32::from_bits(bits as u32));
+        }
+    }
 }
 
 impl Shared {
@@ -145,6 +239,7 @@ impl Shared {
             stinger: AtomicU8::new(0),
             pending_at_bits: AtomicU64::new(f64::NAN.to_bits()),
             pending_to_bits: AtomicU64::new(f64::NAN.to_bits()),
+            parameters: ParameterSlots::new(),
         }
     }
 
@@ -206,12 +301,32 @@ pub struct Endpoint {
     rx: Receiver<Command>,
     garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
+    events: Option<EventQueue>,
+}
+
+/// Events on their way to the host. If it doesn't collect them, old ones make way.
+#[derive(Clone)]
+struct EventQueue {
+    tx: Sender<PlayerEvent>,
+    rx: Receiver<PlayerEvent>,
+}
+
+impl EventQueue {
+    fn push(&self, event: PlayerEvent) {
+        if self.tx.try_send(event).is_err() {
+            let _ = self.rx.try_recv();
+            let _ = self.tx.try_send(event);
+        }
+    }
 }
 
 /// Drives a [`Player`] from any thread. Cheap to call; compiling songs
 /// happens here, not on the audio thread.
 pub struct Controller {
     tx: Sender<Command>,
+    /// With a bounded queue, to drop the oldest command when it's full.
+    overflow: Option<Receiver<Command>>,
+    events: Option<EventQueue>,
     garbage_rx: Receiver<Garbage>,
     shared: Arc<Shared>,
     /// The songs the player has, by number, to resolve mixer updates against.
@@ -222,14 +337,27 @@ pub struct Controller {
 /// host can hand out the controller before the player exists (the app opens
 /// its audio device on another thread).
 pub fn link() -> (Controller, Endpoint) {
-    let (tx, rx) = crossbeam_channel::unbounded::<Command>();
+    link_with(crossbeam_channel::unbounded(), None, None)
+}
+
+/// A link for games: nothing is allocated or freed on the player's side, up
+/// to `commands` wait while it isn't rendering (then the oldest go), and
+/// the last `events` are kept for [`Controller::poll_event`].
+pub fn link_bounded(commands: usize, events: usize) -> (Controller, Endpoint) {
+    let channel = crossbeam_channel::bounded(commands.max(1));
+    let overflow = channel.1.clone();
+    let (tx, rx) = crossbeam_channel::bounded(events.max(1));
+    link_with(channel, Some(overflow), Some(EventQueue { tx, rx }))
+}
+
+fn link_with((tx, rx): (Sender<Command>, Receiver<Command>), overflow: Option<Receiver<Command>>, events: Option<EventQueue>) -> (Controller, Endpoint) {
     // Bounded so the audio thread never allocates to send (an unbounded
     // channel grows in blocks). It's drained before every command; if a
     // backlog ever overflows it, the extra is simply freed where it is.
     let (garbage_tx, garbage_rx) = crossbeam_channel::bounded(GARBAGE_CAPACITY);
     let shared = Arc::new(Shared::new());
-    let controller = Controller { tx, garbage_rx, shared: shared.clone(), songs: Mutex::new(Vec::new()) };
-    (controller, Endpoint { rx, garbage_tx, shared })
+    let controller = Controller { tx, overflow, events: events.clone(), garbage_rx, shared: shared.clone(), songs: Mutex::new(Vec::new()) };
+    (controller, Endpoint { rx, garbage_tx, shared, events })
 }
 
 impl Controller {
@@ -241,7 +369,20 @@ impl Controller {
     pub fn send(&self, cmd: Command) {
         // Old songs/mixes come back from the audio thread to be freed here.
         while self.garbage_rx.try_recv().is_ok() {}
-        let _ = self.tx.send(cmd);
+        let Some(overflow) = &self.overflow else {
+            let _ = self.tx.send(cmd);
+            return;
+        };
+        let mut cmd = cmd;
+        while let Err(TrySendError::Full(back)) = self.tx.try_send(cmd) {
+            drop(overflow.try_recv());
+            cmd = back;
+        }
+    }
+
+    /// The next thing the player did, if any (only with [`link_bounded`]).
+    pub fn poll_event(&self) -> Option<PlayerEvent> {
+        self.events.as_ref()?.rx.try_recv().ok()
     }
 
     /// Compile a song and remember it under `number`, forgetting the ones the player is done with.
@@ -268,8 +409,19 @@ impl Controller {
     /// once. `number` must be new (see [`Controller::set_playback_model`]).
     pub fn play_song(&self, model: &PlaybackModel, number: u32, tick: f64, when: JumpWhen, fade: f32) {
         let (song, mix) = self.compile(number, model);
-        let tick = if tick.is_finite() { tick.max(0.0) } else { 0.0 };
-        self.send(Command::PlaySong(Cue { number, song, mix, tick, when, fade: clean_fade(fade) }));
+        self.play_prepared(&PreparedSong { song, mix }, number, tick, when, fade);
+    }
+
+    /// [`Controller::play_song`] for one compiled ahead.
+    pub fn play_prepared(&self, song: &PreparedSong, number: u32, tick: f64, when: JumpWhen, fade: f32) {
+        self.send(Command::PlaySong(new_cue(song, number, tick, when, fade)));
+    }
+
+    /// Go to `tick` of a song if music is playing; stopped, nothing happens.
+    /// In the song playing (the same prepared one) with no fade it's a jump,
+    /// and `number` isn't used.
+    pub fn go_to(&self, song: &PreparedSong, number: u32, tick: f64, when: JumpWhen, fade: f32) {
+        self.send(Command::GoTo(new_cue(song, number, tick, when, fade)));
     }
 
     /// Play a song once over the music, so that its tick `hit` lands on the
@@ -277,18 +429,16 @@ impl Controller {
     /// lands on the next one. It follows the music's tempo unless
     /// `own_tempo`. The music goes to `duck_to` (0–1) of its level meanwhile.
     /// `Now`, or with nothing playing, it starts at once.
-    pub fn play_stinger(&self, mut model: PlaybackModel, hit: f64, when: JumpWhen, duck_to: f32, own_tempo: bool) {
-        if model.end_tick == 0 {
-            return;
+    pub fn play_stinger(&self, model: PlaybackModel, hit: f64, when: JumpWhen, duck_to: f32, own_tempo: bool) {
+        if let Some(stinger) = PreparedStinger::new(model, hit, own_tempo) {
+            self.play_prepared_stinger(&stinger, when, duck_to);
         }
-        // Once through, whatever the song does on its own.
-        model.loop_region = None;
-        model.sections.clear();
-        let (song, mix) = CompiledSong::compile(&model);
-        let hit = if hit.is_finite() { hit.clamp(0.0, song.end_tick as f64) } else { 0.0 };
-        let lead = if own_tempo { Lead::Seconds(song.seconds_at(hit)) } else { Lead::Beats(hit / song.ppq) };
+    }
+
+    pub fn play_prepared_stinger(&self, stinger: &PreparedStinger, when: JumpWhen, duck_to: f32) {
+        let PreparedSong { song, mix } = stinger.song.clone();
         let duck_to = if duck_to.is_finite() { duck_to.clamp(0.0, 1.0) } else { 1.0 };
-        self.send(Command::PlayStinger(StingerCue { song: Arc::new(song), mix: Arc::new(mix), when, lead, duck_to }));
+        self.send(Command::PlayStinger(StingerCue { song, mix, when, lead: stinger.lead, duck_to }));
     }
 
     /// Stop after fading out over `seconds` (0: at once, with any stinger).
@@ -322,8 +472,8 @@ impl Controller {
     /// the short default glide). Out-of-range indices are ignored.
     pub fn set_parameter(&self, index: usize, value: f32, seconds: Option<f32>) {
         if index < MAX_PARAMETERS && value.is_finite() {
-            let seconds = seconds.filter(|s| s.is_finite() && *s > 0.0).map(|s| s.min(MAX_GLIDE_SECONDS));
-            self.send(Command::SetParameter(index, value.clamp(0.0, 1.0), seconds));
+            let seconds = seconds.filter(|s| s.is_finite() && *s > 0.0).map_or(0.0, |s| s.min(MAX_GLIDE_SECONDS));
+            self.shared.parameters.put(index, value.clamp(0.0, 1.0), seconds);
         }
     }
 
@@ -334,6 +484,11 @@ impl Controller {
             self.send(Command::SetMix(number, Arc::new(mix)));
         }
     }
+}
+
+fn new_cue(song: &PreparedSong, number: u32, tick: f64, when: JumpWhen, fade: f32) -> Cue {
+    let PreparedSong { song, mix } = song.clone();
+    Cue { number, song, mix, tick: if tick.is_finite() { tick.max(0.0) } else { 0.0 }, when, fade: clean_fade(fade) }
 }
 
 /// A fade time in range (anything odd: a cut).
@@ -348,6 +503,9 @@ struct LiveSink<'a> {
     song: SongSink<'a>,
     click: &'a mut Click,
     metronome: MetronomeSettings,
+    /// The song's number, and where to report what it does.
+    number: u32,
+    events: Option<&'a EventQueue>,
 }
 
 impl MidiSink for LiveSink<'_> {
@@ -371,6 +529,16 @@ impl MidiSink for LiveSink<'_> {
             self.click.trigger(beat.accent);
         }
     }
+    fn song_beat(&mut self, bar: u32, beat: u32) {
+        if let Some(events) = self.events {
+            events.push(PlayerEvent::Beat { song: self.number, bar, beat });
+        }
+    }
+    fn section(&mut self, section: usize) {
+        if let Some(events) = self.events {
+            events.push(PlayerEvent::SectionStarted { song: self.number, section });
+        }
+    }
 }
 
 pub struct Player {
@@ -386,6 +554,9 @@ pub struct Player {
     rx: Receiver<Command>,
     garbage_tx: Sender<Garbage>,
     shared: Arc<Shared>,
+    events: Option<EventQueue>,
+    /// The song last reported as playing.
+    reported: Option<u32>,
     sample_rate: f64,
     left: Vec<f32>,
     right: Vec<f32>,
@@ -408,7 +579,7 @@ pub struct Player {
 impl Player {
     /// A player rendering with `synths` at `sample_rate`, listening on `endpoint`.
     pub fn new(endpoint: Endpoint, synths: Synths, sample_rate: u32, metronome: MetronomeSettings) -> Player {
-        let Endpoint { rx, garbage_tx, shared } = endpoint;
+        let Endpoint { rx, garbage_tx, shared, events } = endpoint;
         let [a, b, over] = synths;
         Player {
             decks: [Deck::new(a, sample_rate as f32), Deck::new(b, sample_rate as f32)],
@@ -419,6 +590,8 @@ impl Player {
             rx,
             garbage_tx,
             shared,
+            events,
+            reported: None,
             sample_rate: sample_rate as f64,
             left: vec![0.0; SUB_BLOCK],
             right: vec![0.0; SUB_BLOCK],
@@ -432,6 +605,12 @@ impl Player {
             param_rate: [DEFAULT_RATE; MAX_PARAMETERS],
             params_known: 0,
         }
+    }
+
+    /// Start the parameters at `values`, rather than where the first song puts them.
+    pub fn start_parameters(&mut self, values: &[f32]) {
+        self.adopt_parameters(values);
+        self.apply_parameters();
     }
 
     /// Hand an old song and mix back to be freed off the audio thread.
@@ -467,6 +646,19 @@ impl Player {
         while let Ok(cmd) = self.rx.try_recv() {
             self.handle(cmd);
         }
+        // After the songs: one may carry an older value of the same parameter.
+        let shared = self.shared.clone();
+        shared.parameters.take(|i, value, seconds| self.set_parameter(i, value, seconds));
+    }
+
+    fn set_parameter(&mut self, i: usize, value: f32, seconds: f32) {
+        self.param_target[i] = value;
+        self.param_rate[i] = if seconds > 0.0 { ((value - self.param_now[i]).abs() / seconds).max(f32::MIN_POSITIVE) } else { DEFAULT_RATE };
+        if i >= self.params_known {
+            self.param_now[i] = value;
+            self.params_known = i + 1;
+            self.apply_parameters();
+        }
     }
 
     fn handle(&mut self, cmd: Command) {
@@ -481,6 +673,20 @@ impl Player {
                 self.adopt_parameters(&cue.song.parameter_values);
                 return self.cue(cue);
             }
+            Command::GoTo(cue) => return self.go_to(cue),
+            Command::Report(id) => {
+                if let Some(events) = &self.events {
+                    events.push(PlayerEvent::Reached(id));
+                }
+                return;
+            }
+            // A song about to start, with nothing playing: start it there instead.
+            Command::Seek(tick) | Command::Jump(tick, _) if self.is_starting() => {
+                if let Some(w) = &mut self.waiting {
+                    w.cue.tick = tick.max(0.0);
+                }
+                return;
+            }
             Command::PlayStinger(cue) => {
                 self.adopt_parameters(&cue.song.parameter_values);
                 if let Some(old) = self.stinger.cue(cue) {
@@ -490,7 +696,9 @@ impl Player {
             }
             Command::Stop | Command::FadeOut(_) | Command::Seek(_) | Command::Jump(..) | Command::AuditionStart(..) => {
                 self.drop_waiting();
-                if matches!(cmd, Command::Stop | Command::AuditionStart(..))
+                // With no music to fade, fading out is stopping.
+                let alone = !self.decks[self.front].seq.is_playing();
+                if (matches!(cmd, Command::Stop | Command::AuditionStart(..)) || alone && matches!(cmd, Command::FadeOut(_)))
                     && let Some(old) = self.stinger.stop()
                 {
                     self.discard(old);
@@ -502,7 +710,7 @@ impl Player {
         let deck = &mut self.decks[self.front];
         let mut sink = SongSink { synth: &mut deck.synth, filters: &mut deck.targets };
         match cmd {
-            Command::SetSong(..) | Command::SetMix(..) | Command::PlaySong(_) | Command::PlayStinger(_) => {}
+            Command::SetSong(..) | Command::SetMix(..) | Command::PlaySong(_) | Command::PlayStinger(_) | Command::GoTo(_) | Command::Report(_) => {}
             Command::Play => {
                 if self.audition.is_playing() {
                     self.audition.stop(&mut sink);
@@ -566,15 +774,6 @@ impl Player {
             Command::NoteOn { channel, key, velocity } => sink.note_on(channel, key, velocity),
             Command::NoteOff { channel, key } => sink.note_off(channel, key),
             Command::SetMetronome(m) => self.metronome = m,
-            Command::SetParameter(i, v, seconds) => {
-                self.param_target[i] = v;
-                self.param_rate[i] = seconds.map_or(DEFAULT_RATE, |s| ((v - self.param_now[i]).abs() / s).max(f32::MIN_POSITIVE));
-                if i >= self.params_known {
-                    self.param_now[i] = v;
-                    self.params_known = i + 1;
-                    self.apply_parameters();
-                }
-            }
         }
     }
 
@@ -605,6 +804,41 @@ impl Player {
             mix
         };
         let _ = self.garbage_tx.try_send(Garbage::Mix(old));
+    }
+
+    /// A song has been asked for with nothing playing: it starts in the next block.
+    fn is_starting(&self) -> bool {
+        self.waiting.is_some() && !self.decks[self.front].seq.is_playing()
+    }
+
+    fn go_to(&mut self, cue: Cue) {
+        let deck = &mut self.decks[self.front];
+        let playing = deck.seq.is_playing();
+        if playing && cue.fade == 0.0 && Arc::ptr_eq(deck.seq.song(), &cue.song) {
+            deck.seq.jump(cue.tick, cue.when, &mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+            self.drop_waiting();
+            self.discard((cue.song, cue.mix));
+        } else if playing || self.waiting.is_some() {
+            self.cue(cue);
+        } else {
+            self.discard((cue.song, cue.mix));
+        }
+    }
+
+    /// Report a song starting or ending since the last call.
+    fn report_song(&mut self) {
+        let Some(events) = &self.events else { return };
+        let deck = &self.decks[self.front];
+        let now = deck.seq.is_playing().then_some(deck.song);
+        if now != self.reported {
+            if let Some(song) = self.reported {
+                events.push(PlayerEvent::SongEnded { song });
+            }
+            if let Some(song) = now {
+                events.push(PlayerEvent::SongStarted { song });
+            }
+            self.reported = now;
+        }
     }
 
     /// Have a song wait for its moment, in place of any other request.
@@ -683,6 +917,7 @@ impl Player {
                 self.discard(old);
             }
             self.start_waiting(n);
+            self.report_song();
             let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
             l.fill(0.0);
             r.fill(0.0);
@@ -693,7 +928,7 @@ impl Player {
             }
             // The front deck is always rendered: previews play on it too. Only it clicks.
             let deck = &mut self.decks[self.front];
-            let mut sink = LiveSink { song: SongSink { synth: &mut deck.synth, filters: &mut deck.targets }, click: &mut self.click, metronome: self.metronome };
+            let mut sink = LiveSink { song: SongSink { synth: &mut deck.synth, filters: &mut deck.targets }, click: &mut self.click, metronome: self.metronome, number: deck.song, events: self.events.as_ref() };
             deck.seq.advance(n, self.sample_rate, &mut sink);
             self.audition.advance(n, self.sample_rate, &mut sink);
             deck.mix_into(l, r);
@@ -708,6 +943,7 @@ impl Player {
             for i in 0..n {
                 write(done + i, l[i] + cl[i], r[i] + cr[i]);
             }
+            self.report_song();
             done += n;
         }
         self.shared.peak_bits.fetch_max(peak.to_bits(), Ordering::Relaxed);
@@ -1236,5 +1472,94 @@ mod tests {
             let at = until(&mut player, &shared, StingerState::Playing);
             assert!((at - start).abs() < 6.0, "own {own}: starts at {at}");
         }
+    }
+
+    /// Stopped, a song asked for and then a place in it: it starts there.
+    /// (A signal that plays a song, then goes to one of its sections.)
+    #[test]
+    fn a_seek_moves_a_song_about_to_start() {
+        for jump in [Command::Seek(3840.0), Command::Jump(3840.0, JumpWhen::Bar)] {
+            let (controller, mut player) = player();
+            controller.play_song(&drone(60), 1, 0.0, JumpWhen::Now, 0.0);
+            controller.send(jump);
+            hear(&mut player, 0.01);
+            let shared = controller.shared();
+            assert!(shared.playing.load(Ordering::Relaxed));
+            assert!((3840.0..3900.0).contains(&shared.tick()), "{}", shared.tick());
+        }
+    }
+
+    fn quiet_player(commands: usize, events: usize) -> (Controller, Player) {
+        let (controller, endpoint) = link_bounded(commands, events);
+        (controller, Player::new(endpoint, synth(RATE), RATE, MetronomeSettings::default()))
+    }
+
+    fn events(controller: &Controller) -> Vec<PlayerEvent> {
+        std::iter::from_fn(|| controller.poll_event()).collect()
+    }
+
+    #[test]
+    fn reports_songs_sections_and_beats() {
+        use PlayerEvent::*;
+        let (controller, mut player) = quiet_player(16, 256);
+        let mut m = drone(60);
+        // A bar of 3/4, then 4/4; the second section loops.
+        m.meter_map = vec![MeterPoint { tick: 0, num: 3, den: 4 }, MeterPoint { tick: 2880, num: 4, den: 4 }];
+        m.sections = vec![SectionSpan { start: 0, end: 2880, next: None }, SectionSpan { start: 2880, end: 4800, next: Some(2880) }];
+        let song = PreparedSong::new(&m);
+        controller.play_prepared(&song, 7, 0.0, JumpWhen::Bar, 0.0);
+        hear(&mut player, 3.1);
+        let beat = |bar, beat| Beat { song: 7, bar, beat };
+        let section = |section| SectionStarted { song: 7, section };
+        let expected = [SongStarted { song: 7 }, section(0), beat(1, 1), beat(1, 2), beat(1, 3), section(1), beat(2, 1), beat(2, 2), section(1), beat(2, 1)];
+        assert_eq!(events(&controller)[..expected.len()], expected);
+        controller.play_prepared(&PreparedSong::new(&drone(67)), 8, 0.0, JumpWhen::Now, 0.5);
+        hear(&mut player, 0.1);
+        assert_eq!(events(&controller), [SongEnded { song: 7 }, SongStarted { song: 8 }, Beat { song: 8, bar: 1, beat: 1 }]);
+        controller.stop(0.0);
+        hear(&mut player, 0.1);
+        assert_eq!(events(&controller), [SongEnded { song: 8 }]);
+    }
+
+    #[test]
+    fn going_somewhere_needs_music() {
+        let (controller, mut player) = quiet_player(16, 256);
+        let shared = controller.shared().clone();
+        let (a, b) = (PreparedSong::new(&drone(60)), PreparedSong::new(&drone(67)));
+        controller.go_to(&a, 1, 3840.0, JumpWhen::Now, 0.0);
+        hear(&mut player, 0.01);
+        assert!(!shared.playing.load(Ordering::Relaxed));
+        // Straight after a song is asked for, it starts there.
+        controller.play_prepared(&a, 2, 0.0, JumpWhen::Now, 0.0);
+        controller.go_to(&a, 3, 3840.0, JumpWhen::Bar, 0.0);
+        hear(&mut player, 0.01);
+        assert!((3840.0..3900.0).contains(&shared.tick()), "{}", shared.tick());
+        // In the song playing it jumps, and the song is still the same one.
+        controller.go_to(&a, 4, 960.0, JumpWhen::Now, 0.0);
+        hear(&mut player, 0.01);
+        assert_eq!(shared.song(), 3);
+        assert!((960.0..1020.0).contains(&shared.tick()), "{}", shared.tick());
+        controller.go_to(&b, 5, 1920.0, JumpWhen::Now, 0.0);
+        hear(&mut player, 0.1); // the idle deck may still be ringing out
+        assert_eq!(shared.song(), 5);
+    }
+
+    /// A host that isn't rendering (a paused game) can't pile anything up.
+    #[test]
+    fn nothing_piles_up_while_not_rendering() {
+        let (controller, mut player) = quiet_player(4, 8);
+        let shared = controller.shared().clone();
+        let mut m = drone(60);
+        m.mappings = vec![tempo_mapping(0.0, 1.0)];
+        let song = PreparedSong::new(&m);
+        for n in 1..=100 {
+            controller.play_prepared(&song, n, 0.0, JumpWhen::Now, 0.0);
+            controller.set_parameter(0, n as f32 / 100.0, None);
+        }
+        hear(&mut player, 4.0);
+        // The newest win: the last song asked for, and the last value.
+        assert_eq!(shared.song(), 100);
+        assert!((shared.bpm() - 240.0).abs() < 0.01, "{}", shared.bpm());
+        assert_eq!(events(&controller).len(), 8);
     }
 }

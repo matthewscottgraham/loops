@@ -791,10 +791,32 @@ impl CompiledSong {
         at
     }
 
+    /// The bar and beat at `tick`, both counted from 1.
+    pub fn bar_and_beat(&self, tick: f64) -> (u32, u32) {
+        let mut bars = 0.0;
+        for (i, m) in self.meter_map.iter().enumerate() {
+            let beat = beat_ticks(self.ppq, m.den);
+            let bar = beat * f64::from(m.num);
+            let next = self.meter_map.get(i + 1).map_or(f64::INFINITY, |n| n.tick as f64);
+            if tick < next {
+                // A hair over, so a tick on the line never counts as just before it.
+                let into = (tick - m.tick as f64).max(0.0) + 1e-6;
+                return ((bars + (into / bar).floor()) as u32 + 1, ((into % bar) / beat) as u32 + 1);
+            }
+            bars += ((next - m.tick as f64) / bar - 1e-6).ceil();
+        }
+        (1, 1)
+    }
+
     /// The section playing at `tick`, if any.
     pub fn section_at(&self, tick: f64) -> Option<&SectionSpan> {
         let idx = self.sections.partition_point(|s| (s.start as f64) <= tick).checked_sub(1)?;
         self.sections.get(idx).filter(|s| tick < s.end as f64)
+    }
+
+    /// The section at `tick`, or the first after it, by index.
+    pub fn section_from(&self, tick: f64) -> usize {
+        self.sections.partition_point(|s| s.end as f64 <= tick)
     }
 
     /// The first section end after `tick` that jumps somewhere, as (end, target).

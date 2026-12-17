@@ -2,7 +2,7 @@
 # (crates/loops-engine, MIT), built together with one lock file and one
 # target directory.
 [workspace]
-members = ["src-tauri", "crates/loops-engine"]
+members = ["src-tauri", "crates/loops-engine", "crates/loops-runtime"]
 resolver = "3"
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

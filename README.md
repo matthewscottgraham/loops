@@ -44,7 +44,7 @@ npm run tauri dev
 
 ### Releases and updates
 
-Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml`, `crates/loops-engine/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Crusty Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
+Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml`, `crates/loops-engine/Cargo.toml`, `crates/loops-runtime/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Crusty Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
 
 Updates are signed. The private key lives outside the repo, in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; its public half is in `tauri.conf.json` (`plugins.updater.pubkey`), and the app refuses any update not signed with it. Losing the key means installed copies can't update again, so keep a backup. Without the secret, the workflow still builds installers but no update files.
 
@@ -105,12 +105,13 @@ The images above come from `npm run screenshots` (needs Google Chrome). It build
 | `src/components/` | The UI: transport, timeline, track headers, piano roll, step grid |
 | `src/files/` | The `.loops` format, MIDI and TuxGuitar reading and writing, export |
 | `crates/loops-engine/` | The audio engine (MIT): real-time sequencer, synth (rustysynth), master bus, offline rendering for WAV export. Owns no thread or device; the host's audio callback pulls frames |
+| `crates/loops-runtime/` | Plays exported banks in games (MIT): a C library ([header](crates/loops-runtime/include/loops.h)) and `loops-render`, which plays a bank to a WAV file |
 | `src-tauri/src/engine.rs` | The app's audio output: opens the device with cpal and drives the engine |
 | `src-tauri/src/` | File I/O and dialogs, settings, menus |
 
 ## Licence
 
-Loops is free software under the [GNU General Public License v3.0](LICENSE) or later, except its audio engine in `crates/loops-engine`, which is under the [MIT licence](crates/loops-engine/LICENSE) so other projects can embed it. The bundled GeneralUser GS SoundFont is © S. Christian Collins, under [its own licence](src-tauri/resources/GeneralUser-GS-LICENSE.txt).
+Loops is free software under the [GNU General Public License v3.0](LICENSE) or later, except its audio engine in `crates/loops-engine` and game runtime in `crates/loops-runtime`, which are under the [MIT licence](crates/loops-engine/LICENSE) so other projects can embed them. The bundled GeneralUser GS SoundFont is © S. Christian Collins, under [its own licence](src-tauri/resources/GeneralUser-GS-LICENSE.txt).
 
 The app also bundles the licence of every Rust crate and npm package it ships with, in [`THIRD-PARTY-LICENSES.txt`](src-tauri/resources/THIRD-PARTY-LICENSES.txt), and shows it under Crusty Loops → Acknowledgements (File → Acknowledgements on iPhone and iPad). After adding, removing or updating a dependency, regenerate it and commit the result; CI fails if it's out of date:
 

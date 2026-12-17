@@ -63,14 +63,14 @@ jobs:
         with:
           workspaces: . -> target
 
-      # The workspace: the app (src-tauri) and the engine crate (crates/loops-engine).
+      # The workspace: the app (src-tauri), the engine (crates/loops-engine) and the game runtime (crates/loops-runtime).
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Rust tests
         run: cargo test --workspace --locked
 
-      # The app bundles every dependency's licence; a dependency change must
-      # come with `npm run licenses` and the regenerated file.
+      # The app and the game runtime list every dependency's licence; a dependency change must
+      # come with `npm run licenses` and the regenerated files.
       - name: Third-party licences up to date
         run: npm run licenses -- --check

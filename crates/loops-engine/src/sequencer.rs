@@ -21,6 +21,11 @@ pub trait MidiSink {
     fn program_change(&mut self, channel: u8, program: u8);
     /// A beat passed (the metronome's cue). Most sinks ignore it.
     fn beat(&mut self, _beat: Beat) {}
+    /// A beat of the song passed, at this bar and beat (from 1), metronome or not.
+    fn song_beat(&mut self, _bar: u32, _beat: u32) {}
+    /// Playback entered a section, by index: from the one before, round its
+    /// loop, or by going there.
+    fn section(&mut self, _index: usize) {}
     /// A master filter moved to `value` (0–1): gliding there from a lane
     /// event, or with `jump` after a seek, loop wrap or new song. Sinks
     /// without filters ignore it.
@@ -77,6 +82,8 @@ pub struct Sequencer {
     send_gain: [[f32; 2]; NUM_CHANNELS],
     /// The next beat to report, and whether it starts a bar.
     next_beat: (f64, bool),
+    /// The next section to report.
+    next_section: usize,
     count_in: CountIn,
     /// A requested jump: at this tick, go to that one. It takes the place of
     /// a section's own end there.
@@ -116,6 +123,7 @@ impl Sequencer {
             sends: [[0.0; 2]; NUM_CHANNELS],
             send_gain: [[1.0; 2]; NUM_CHANNELS],
             next_beat: (0.0, true),
+            next_section: 0,
             count_in: CountIn::default(),
             pending: None,
             tempo_scale: 1.0,
@@ -136,7 +144,7 @@ impl Sequencer {
     }
 
     /// The song playing.
-    pub fn song(&self) -> &CompiledSong {
+    pub fn song(&self) -> &Arc<CompiledSong> {
         &self.song
     }
 
@@ -371,6 +379,7 @@ impl Sequencer {
         self.reset_unautomated(sink);
         self.chase(sink);
         self.next_beat = self.song.beat_at_or_after(self.tick);
+        self.next_section = self.song.section_from(self.tick);
         let old_mix = self.set_mix(mix, sink);
         (old_song, old_mix)
     }
@@ -449,6 +458,7 @@ impl Sequencer {
     pub fn play_with_count_in(&mut self, bars: u32) {
         self.playing = true;
         self.next_beat = self.song.beat_at_or_after(self.tick);
+        self.next_section = self.song.section_from(self.tick);
         self.count_in = CountIn::default();
         if bars > 0 {
             let (beats_per_bar, _) = self.song.meter_at(self.tick);
@@ -474,9 +484,15 @@ impl Sequencer {
     pub fn seek(&mut self, tick: f64, sink: &mut impl MidiSink) {
         self.pending = None;
         self.release_all(sink);
-        self.tick = tick.max(0.0);
-        self.cursor = self.song.event_index_at(self.tick);
-        self.next_beat = self.song.beat_at_or_after(self.tick);
+        self.go(tick.max(0.0), sink);
+    }
+
+    /// Carry on from `tick`.
+    fn go(&mut self, tick: f64, sink: &mut impl MidiSink) {
+        self.tick = tick;
+        self.cursor = self.song.event_index_at(tick);
+        self.next_beat = self.song.beat_at_or_after(tick);
+        self.next_section = self.song.section_from(tick);
         self.chase(sink);
     }
 
@@ -517,10 +533,7 @@ impl Sequencer {
                 self.fire_until(at, sink);
                 self.release_all(sink);
                 remaining = target - at;
-                self.tick = to;
-                self.cursor = self.song.event_index_at(self.tick);
-                self.next_beat = self.song.beat_at_or_after(self.tick);
-                self.chase(sink);
+                self.go(to, sink);
                 continue;
             }
 
@@ -531,19 +544,14 @@ impl Sequencer {
                     self.fire_until(end, sink);
                     self.release_all(sink);
                     remaining = target - end;
-                    self.tick = region.start_tick as f64;
-                    self.cursor = self.song.event_index_at(self.tick);
-                    self.next_beat = self.song.beat_at_or_after(self.tick);
-                    self.chase(sink);
+                    self.go(region.start_tick as f64, sink);
                     continue;
                 }
             } else if self.song.end_tick > 0 && target >= self.song.end_tick as f64 {
                 self.beats_until(self.song.end_tick as f64, sink);
                 self.fire_until(self.song.end_tick as f64, sink);
                 self.stop(sink);
-                self.tick = 0.0;
-                self.cursor = 0;
-                self.chase(sink);
+                self.go(0.0, sink);
                 return;
             }
 
@@ -573,14 +581,20 @@ impl Sequencer {
         ticks - used
     }
 
-    /// Report the song's beats before `end`.
+    /// Report the song's sections and beats before `end`.
     fn beats_until(&mut self, end: f64, sink: &mut impl MidiSink) {
+        while self.song.sections.get(self.next_section).is_some_and(|s| (s.start as f64) < end) {
+            sink.section(self.next_section);
+            self.next_section += 1;
+        }
         // Bounded: beats are at least a tick apart, and a block spans few.
         for _ in 0..256 {
             let (tick, accent) = self.next_beat;
             if tick >= end {
                 return;
             }
+            let (bar, beat) = self.song.bar_and_beat(tick);
+            sink.song_beat(bar, beat);
             if self.song.clicks {
                 sink.beat(Beat { accent, count_in: false });
             }
