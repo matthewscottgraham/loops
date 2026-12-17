@@ -68,9 +68,19 @@ async function exclusive(fn: () => Promise<void>) {
   }
 }
 
-/** Deal with unsaved changes before `action`. False means stop. */
+/** Whether the project can be written without asking where: it has a file, or (iPhone/iPad) gets one in the app's folder. */
+const savesItself = () => fileIO.canSaveInPlace && (useDocument.getState().path !== null || namesInApp());
+
+/** Deal with unsaved changes before `action`: save them if autosave would have, otherwise ask. False means stop. */
 async function settleUnsaved(action: string): Promise<boolean> {
   if (!isDirty()) return true;
+  if (savesItself()) {
+    try {
+      if (await saveTo(useDocument.getState().path, false)) return true;
+    } catch (e) {
+      console.warn("save failed", e); // ask instead: choosing Save says what's wrong
+    }
+  }
   const choice = await fileIO.askUnsaved(useDocument.getState().name, action);
   if (choice === "cancel") return false;
   if (choice === "save") return saveTo(useDocument.getState().path);
@@ -185,6 +195,9 @@ async function loadPending() {
   }
 }
 
+/** A recovery copy is on disk, to remove once nothing is unsaved. */
+let recoveryKept = false;
+
 /** If the last session didn't quit normally, offer its unsaved changes. */
 async function offerRecovery() {
   const r = await fileIO.takeRecovery();
@@ -199,8 +212,9 @@ async function offerRecovery() {
   if (recover) {
     try {
       await replaceDocument(parseDocument(new TextDecoder().decode(r.bytes), r.name), r.path, r.name);
-      // Still unsaved: Save writes it back to its file (or asks where).
+      // Still unsaved: autosave writes it back to its file, or Save asks where.
       useDocument.setState({ saved: NEVER_SAVED });
+      recoveryKept = true; // only now: loading it counts as saved for a moment
       return;
     } catch (e) {
       await fileIO.showMessage("Couldn't recover the project", e instanceof Error ? e.message : String(e), true);
@@ -224,6 +238,7 @@ function keepRecoveryCopy() {
     const text = serializeDocument(currentDocument());
     if (text === written) return;
     written = text;
+    recoveryKept = true;
     const { name, path } = useDocument.getState();
     fileIO.writeRecovery(name, path, new TextEncoder().encode(text)).catch((e) => console.warn("recovery copy failed", e));
   };
@@ -233,8 +248,9 @@ function keepRecoveryCopy() {
     } else {
       clearTimeout(timer);
       timer = undefined;
-      if (written) {
-        written = null;
+      written = null;
+      if (recoveryKept) {
+        recoveryKept = false;
         fileIO.clearRecovery().catch(() => {});
       }
     }
@@ -249,29 +265,33 @@ function keepRecoveryCopy() {
  * iPhone/iPad a project that has no file yet (imported, recovered) gets one
  * in the app's Documents folder under its name (a name already taken gets a
  * number, so nothing is overwritten). On the Mac that takes a save dialog, so
- * such a project waits for Save, with the recovery copy kept meanwhile.
+ * such a project waits for Save, with the recovery copy kept meanwhile. If a
+ * save fails it says so once, and tries again after each edit.
  */
 function autoSave() {
   const DELAY_MS = 1500;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const writable = () => fileIO.canSaveInPlace && (useDocument.getState().path !== null || namesInApp());
+  let failed = false;
   const write = async () => {
     timer = undefined;
-    if (!isDirty() || !writable()) return;
+    if (!isDirty() || !savesItself()) return;
     // A file dialog is open (or another save is running): try again after it.
     if (busy) return void (timer = setTimeout(write, DELAY_MS));
     busy = true;
     try {
       await saveTo(useDocument.getState().path, false);
+      failed = false;
     } catch (e) {
-      // The title keeps "Edited", and the next edit tries again.
+      // The title keeps "Edited", and the recovery copy has the changes.
       console.warn("autosave failed", e);
+      if (!failed) await fileIO.showMessage(`Couldn't save “${useDocument.getState().name}”`, e instanceof Error ? e.message : String(e), true);
+      failed = true;
     } finally {
       busy = false;
     }
   };
   const changed = () => {
-    if (isDirty() && writable()) timer ??= setTimeout(write, DELAY_MS);
+    if (isDirty() && savesItself()) timer ??= setTimeout(write, DELAY_MS);
   };
   useProject.subscribe(changed);
   useSongs.subscribe(changed);
