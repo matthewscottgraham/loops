@@ -36,7 +36,14 @@ pub struct Engine {
     pub status: Arc<Mutex<EngineStatus>>,
     pub presets: Arc<Mutex<Vec<PresetInfo>>>,
     /// The SoundFont being played, for rendering to a file.
-    soundfont: Arc<Mutex<Option<Arc<SoundFont>>>>,
+    soundfont: Arc<Mutex<Option<Loaded>>>,
+}
+
+/// A SoundFont in use and the file it came from.
+#[derive(Clone)]
+struct Loaded {
+    soundfont: Arc<SoundFont>,
+    path: PathBuf,
 }
 
 impl Engine {
@@ -126,7 +133,7 @@ impl Engine {
         let synths = player::synths(&soundfont, sample_rate)
             .map_err(|e| format!("This SoundFont can't be used: {e:?}"))?;
         *self.presets.lock().unwrap() = list;
-        *self.soundfont.lock().unwrap() = Some(soundfont);
+        *self.soundfont.lock().unwrap() = Some(Loaded { soundfont, path: path.to_path_buf() });
         if let EngineStatus::Ready { soundfont, .. } = &mut *self.status.lock().unwrap() {
             *soundfont = soundfont_name(path);
         }
@@ -136,7 +143,12 @@ impl Engine {
 
     /// The SoundFont being played (None until the engine has started).
     pub fn soundfont(&self) -> Option<Arc<SoundFont>> {
-        self.soundfont.lock().unwrap().clone()
+        self.soundfont.lock().unwrap().as_ref().map(|l| l.soundfont.clone())
+    }
+
+    /// The file it came from.
+    pub fn soundfont_path(&self) -> Option<PathBuf> {
+        self.soundfont.lock().unwrap().as_ref().map(|l| l.path.clone())
     }
 
     /// Metronome on/off, click volume and count-in (the next Play counts in).
@@ -168,7 +180,7 @@ struct StreamSetup<'a> {
     soundfonts: &'a [PathBuf],
     endpoint: Endpoint,
     presets: Arc<Mutex<Vec<PresetInfo>>>,
-    current_soundfont: Arc<Mutex<Option<Arc<SoundFont>>>>,
+    current_soundfont: Arc<Mutex<Option<Loaded>>>,
     metronome: MetronomeSettings,
 }
 
@@ -191,16 +203,17 @@ fn open_stream(setup: StreamSetup) -> Result<(cpal::Stream, u32, String, String)
 
     let mut loaded = Err("no SoundFont given".to_string());
     for path in soundfonts {
-        loaded = read_soundfont(path).map(|(sf, list)| (sf, list, soundfont_name(path)));
+        loaded = read_soundfont(path).map(|(soundfont, list)| (Loaded { soundfont, path: path.clone() }, list));
         match &loaded {
             Ok(_) => break,
             Err(e) => eprintln!("{e}"),
         }
     }
-    let (soundfont, list, soundfont_label) = loaded?;
+    let (loaded, list) = loaded?;
+    let soundfont_label = soundfont_name(&loaded.path);
     *presets.lock().unwrap() = list;
-    let synths = player::synths(&soundfont, sample_rate).map_err(|e| format!("synth init failed: {e:?}"))?;
-    *current_soundfont.lock().unwrap() = Some(soundfont);
+    let synths = player::synths(&loaded.soundfont, sample_rate).map_err(|e| format!("synth init failed: {e:?}"))?;
+    *current_soundfont.lock().unwrap() = Some(loaded);
 
     let player = Player::new(endpoint, synths, sample_rate, metronome);
     let stream = match sample_format {

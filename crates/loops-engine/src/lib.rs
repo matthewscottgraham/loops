@@ -5,6 +5,7 @@
 //! [`player::Player::render`] from its own audio callback. The Loops editor
 //! opens a device with cpal; a game engine would call it from its audio thread.
 
+pub mod bank;
 mod deck;
 pub mod filter;
 pub mod master;
@@ -13,6 +14,7 @@ pub mod model;
 pub mod player;
 pub mod render;
 pub mod sequencer;
+pub mod sf2;
 pub mod soundfont;
 pub mod stinger;
 

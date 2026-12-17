@@ -2,7 +2,7 @@
 //! the sequencer plays, and the mixer state that can change live without
 //! recompiling the song.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The synth has 16 MIDI channels; channel 10 (index 9) is percussion.
 pub const NUM_CHANNELS: usize = 16;
@@ -11,14 +11,14 @@ pub const NUM_CHANNELS: usize = 16;
 pub const MAX_TRACKS: usize = u16::MAX as usize + 1;
 
 /// A tempo change at an absolute tick.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TempoPoint {
     pub tick: u64,
     pub bpm: f64,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LoopRegion {
     pub start_tick: u64,
@@ -27,7 +27,7 @@ pub struct LoopRegion {
 
 /// A time signature from `tick` on (the UI puts them on bar lines).
 /// Numbers are checked when compiled: a bad one is skipped, not trusted.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MeterPoint {
     pub tick: u64,
@@ -39,7 +39,7 @@ pub struct MeterPoint {
 pub const MAX_BEATS_PER_BAR: u32 = 32;
 
 /// A note in absolute song ticks (clips/patterns are already flattened by the UI).
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteIn {
     pub tick: u64,
@@ -49,7 +49,7 @@ pub struct NoteIn {
 }
 
 /// A controller change from an automation lane, in absolute song ticks.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ControlIn {
     pub tick: u64,
@@ -66,7 +66,7 @@ pub const AUTOMATABLE: [u8; 5] = [1, 10, 11, 91, 93];
 pub const DRUM_CHANNEL: u8 = 9;
 
 /// A master filter an automation lane can drive.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum MasterParam {
     Lowpass,
@@ -107,7 +107,7 @@ impl MasterParam {
 }
 
 /// A master filter change from an automation lane, in absolute song ticks.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MasterControlIn {
     pub tick: u64,
@@ -121,7 +121,7 @@ pub struct MasterControlIn {
 pub const MASTER_STEPS: f32 = 65_535.0;
 
 /// Per-track mixer values; may change live.
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackMix {
     /// 0.0 - 1.0
@@ -145,7 +145,7 @@ fn default_reverb() -> f32 {
     DEFAULT_REVERB
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TrackIn {
     /// MIDI channel 0-15 (9 = drums).
@@ -162,7 +162,7 @@ pub struct TrackIn {
 /// A section of the song, from `start` to `end` (the next section or the
 /// song's end), and where playback goes at its end: `next` is the tick to
 /// jump to (its own start to loop it), or none to carry on.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SectionSpan {
     pub start: u64,
@@ -184,7 +184,7 @@ pub const MAX_CURVE_POINTS: usize = 32;
 /// filter's position (0–1, as in a filter lane), and the more closed of the
 /// two wins. Tempo runs from half (0) through as set (0.5) to double (1), even
 /// steps being even ratios.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ParamTarget {
     TrackVolume { track: u16 },
@@ -219,7 +219,7 @@ impl ParamTarget {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct CurvePoint {
     pub x: f32,
     pub y: f32,
@@ -227,7 +227,7 @@ pub struct CurvePoint {
 
 /// One parameter (by index) driving one target along a curve from the
 /// parameter's value (x, 0–1) to the target's (y, 0–1).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MappingIn {
     pub parameter: usize,
@@ -260,7 +260,7 @@ impl Mapping {
 }
 
 /// When a requested jump happens.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum JumpWhen {
     /// Straight away.
@@ -274,7 +274,7 @@ pub enum JumpWhen {
 }
 
 /// The wire format sent by the UI (`set_playback_model`).
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackModel {
     pub ppq: u32,

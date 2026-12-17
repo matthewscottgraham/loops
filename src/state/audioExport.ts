@@ -1,17 +1,17 @@
-// Exporting audio: render with the engine (which takes a few seconds, so its
+// Exporting audio and banks: render with the engine (which takes a few seconds, so its
 // progress is shown), then save the file, or on iPhone/iPad offer it to the
 // share sheet, which only opens from a fresh tap.
 
 import { create } from "zustand";
 import { engine } from "../engine/api";
-import type { PlaybackModel } from "../engine/types";
+import type { BankContent, PlaybackModel } from "../engine/types";
 import { exportFile, fileIO, shareFile, shareInsteadOfSave } from "../files/io";
 
 export type AudioExportState =
   | { phase: "idle" }
   | { phase: "rendering"; title: string; progress: number; cancelling: boolean }
-  /** Rendered, waiting for a tap on Share (iPhone/iPad). */
-  | { phase: "ready"; fileName: string; bytes: Uint8Array };
+  /** Made, waiting for a tap on Share (iPhone/iPad). */
+  | { phase: "ready"; kind: "audio" | "bank"; fileName: string; bytes: Uint8Array };
 
 export const useAudioExport = create<AudioExportState>()(() => ({ phase: "idle" }));
 
@@ -41,12 +41,26 @@ export async function renderAndExport(job: AudioJob): Promise<void> {
     return;
   }
   if (!bytes) return idle(); // cancelled
-  if (shareInsteadOfSave) {
-    useAudioExport.setState({ phase: "ready", fileName: job.fileName, bytes }, true);
+  idle();
+  await saveOrShare("audio", job.fileName, bytes);
+}
+
+/** Save it, or on iPhone/iPad wait for a tap to share it. */
+async function saveOrShare(kind: "audio" | "bank", fileName: string, bytes: Uint8Array) {
+  if (shareInsteadOfSave) useAudioExport.setState({ phase: "ready", kind, fileName, bytes }, true);
+  else await exportFile(kind, fileName, bytes);
+}
+
+/** Make a bank for games and save or share it. */
+export async function makeAndExportBank(content: BankContent, fileName: string): Promise<void> {
+  let bytes: Uint8Array;
+  try {
+    bytes = await engine.exportBank(content);
+  } catch (e) {
+    await fileIO.showMessage("Can't export the bank", e instanceof Error ? e.message : String(e), true);
     return;
   }
-  idle();
-  await exportFile("audio", job.fileName, bytes);
+  await saveOrShare("bank", fileName, bytes);
 }
 
 /** Stop the render under way; renderAndExport then returns without saving. */
@@ -63,7 +77,7 @@ export async function shareRenderedAudio() {
   const s = useAudioExport.getState();
   if (s.phase !== "ready") return;
   try {
-    if (await shareFile("audio", s.fileName, s.bytes)) idle();
+    if (await shareFile(s.kind, s.fileName, s.bytes)) idle();
   } catch (e) {
     await fileIO.showMessage("Can't share", e instanceof Error ? e.message : String(e), true);
   }

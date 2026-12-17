@@ -3,7 +3,7 @@
 // browser preview; see ./index.ts for which one is used.
 
 /** "projectCopy" is a project to send, not the one being worked on. */
-export type FileKind = "project" | "projectCopy" | "midi" | "tuxguitar" | "audio";
+export type FileKind = "project" | "projectCopy" | "midi" | "tuxguitar" | "audio" | "bank";
 
 export interface OpenedFile {
   /** Null in the browser preview, which can't write back to a file. */

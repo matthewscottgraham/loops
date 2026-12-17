@@ -26,6 +26,7 @@ export const COMMAND_IDS = [
   "song-import",
   "export-midi",
   "export-project",
+  "export-bank",
   "export-loop",
   "export-region",
   "export-audio",

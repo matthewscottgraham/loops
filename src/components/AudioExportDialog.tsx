@@ -38,7 +38,7 @@ export function AudioExportDialog() {
   return (
     <div className="overlay" onKeyDown={onKeyDown}>
       <div className="choice-dialog audio-export" role="dialog" aria-modal="true" aria-labelledby="audio-export-title" aria-describedby="audio-export-ready">
-        <h2 id="audio-export-title">Audio ready</h2>
+        <h2 id="audio-export-title">{state.kind === "bank" ? "Bank ready" : "Audio ready"}</h2>
         <p id="audio-export-ready">{state.fileName} is ready to share: send it to Files, AirDrop or another app.</p>
         <div className="name-dialog-buttons">
           <button type="button" onClick={discardRenderedAudio}>

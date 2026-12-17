@@ -102,6 +102,7 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   "song-import": () => void songCommands.importFromSong(),
   "export-midi": fileCommands.exportMidi,
   "export-project": fileCommands.exportProject,
+  "export-bank": fileCommands.exportBank,
   "export-loop": () => fileCommands.exportLoop(),
   "export-region": fileCommands.exportRegion,
   "export-audio": fileCommands.exportAudio,

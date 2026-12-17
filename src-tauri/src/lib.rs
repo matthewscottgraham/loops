@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use loops_engine::bank::{self, BankContent};
 use loops_engine::model::{JumpWhen, MixerModel, PlaybackModel};
 use loops_engine::metronome::MetronomeSettings;
 use loops_engine::soundfont::PresetInfo;
@@ -205,6 +206,20 @@ fn cancel_render(renders: State<Renders>) {
     renders.cancel.store(true, Ordering::Relaxed);
 }
 
+/// Make a `.loopsbank` for games: the project's songs, parameters and
+/// signals, with the sounds they use from the SoundFont in use.
+#[tauri::command]
+async fn export_bank(engine: State<'_, Engine>, content: BankContent) -> Result<Response, String> {
+    let path = engine.soundfont_path().ok_or("The audio engine isn't running, so there are no sounds to put in the bank.")?;
+    let made = tauri::async_runtime::spawn_blocking(move || {
+        let soundfont = std::fs::read(&path).map_err(|e| format!("Can't read the SoundFont {}: {e}", path.display()))?;
+        bank::write(content, Some(&soundfont)).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("The export stopped unexpectedly: {e}"))?;
+    made.map(Response::new)
+}
+
 /// The metronome as it was left.
 #[tauri::command]
 fn metronome(app: tauri::AppHandle) -> MetronomeSettings {
@@ -387,6 +402,7 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "export-loop-audio", "Export Selected Loop as Audio…", true, None::<&str>)?,
             &MenuItem::with_id(app, "export-region-audio", "Export Loop Region as Audio…", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "export-bank", "Export Bank for Games…", true, None::<&str>)?,
             &MenuItem::with_id(app, "export-project", "Export as Single File…", true, None::<&str>)?,
         ],
     )?;
@@ -659,6 +675,7 @@ pub fn run() {
             preview_note,
             render_audio,
             cancel_render,
+            export_bank,
             metronome,
             set_metronome,
             set_appearance_menu,

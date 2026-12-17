@@ -2,10 +2,11 @@
 // changes, autosave, and the File menu commands.
 
 import { create } from "zustand";
+import { bankContent } from "../files/bankExport";
 import { exportLoopMidi, exportMidi } from "../files/midiExport";
 import { exportModel } from "../files/exportModel";
 import { compileAudition } from "../model/compile";
-import { renderAndExport } from "./audioExport";
+import { makeAndExportBank, renderAndExport } from "./audioExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
@@ -534,6 +535,9 @@ export const fileCommands = {
       const name = safeName(useDocument.getState().name);
       await renderAndExport({ model: exportModel(p, region.range), loopPass: false, title: `Exporting ${region.bars}`, fileName: `${name} (${region.bars}).wav` });
     }),
+
+  /** Every song with the parameters, signals and sounds, as one file for games. */
+  exportBank: () => exclusive(() => makeAndExportBank(bankContent(currentDocument()), `${safeName(useDocument.getState().name)}.loopsbank`)),
 
   /** Cut the loop region out of the selected clips (or the selected track's) as new loops. */
   extractLoop: () =>

@@ -139,3 +139,32 @@ export interface MetronomeSettings {
   /** Bars counted in before playback starts, 0–2 (clicks even when not enabled). */
   countInBars: number;
 }
+
+/**
+ * What goes in a bank (.loopsbank) besides its sounds. Songs, sections and
+ * parameters are referred to by index; a game finds them by name.
+ */
+export interface BankContent {
+  songs: BankSong[];
+  parameters: { name: string; default: number }[];
+  signals: { name: string; actions: BankAction[] }[];
+}
+
+export interface BankSong {
+  name: string;
+  model: PlaybackModel;
+  /** The names of the model's sections, in order. */
+  sectionNames: string[];
+  /** As a stinger: the tick that lands on the moment asked for. */
+  hitTick: number;
+  /** As a stinger: keep its own tempo. */
+  keepsTempo: boolean;
+}
+
+/** Fades and glides are in seconds. */
+export type BankAction =
+  | { kind: "playSong"; song: number; when: JumpWhen; fade?: number }
+  | { kind: "goToSection"; song: number; section: number; when: JumpWhen; fade?: number }
+  | { kind: "stinger"; song: number; when: JumpWhen; duckTo: number }
+  | { kind: "setParameter"; parameter: number; value: number; seconds?: number }
+  | { kind: "stop"; fade?: number };

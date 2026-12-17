@@ -3,7 +3,7 @@
 
 import { GM_DRUM_KITS, GM_PROGRAMS } from "../model/gm";
 import { drivenTempo } from "../model/parameters";
-import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
+import type { BankContent, EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 let model: PlaybackModel | null = null;
 /** The number of the song loaded. */
@@ -171,6 +171,9 @@ export const mockEngine = {
     throw new Error("Audio export needs the Crusty Loops app: the browser preview has no synth.");
   },
   cancelRender: async () => {},
+  exportBank: async (_content: BankContent): Promise<Uint8Array> => {
+    throw new Error("Bank export needs the Crusty Loops app: the browser preview has no sounds.");
+  },
   // Kept for the session only; the preview makes no sound and doesn't count in.
   metronome: async (): Promise<MetronomeSettings> => ({ ...metronome }),
   setMetronome: async (s: MetronomeSettings): Promise<MetronomeSettings> => {

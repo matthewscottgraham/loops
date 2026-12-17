@@ -1,7 +1,7 @@
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { mockEngine } from "./mock";
-import type { EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
+import type { BankContent, EngineStatus, JumpWhen, MetronomeSettings, MixerModel, PlaybackModel, PresetInfo, TransportEvent } from "./types";
 
 const tauriEngine = {
   status: () => invoke<EngineStatus>("engine_status"),
@@ -35,7 +35,7 @@ const tauriEngine = {
   auditionStop: () => invoke<void>("audition_stop"),
   previewNote: (channel: number, key: number, velocity: number, on: boolean) =>
     invoke<void>("preview_note", { channel, key, velocity, on }),
-  /** Whether renderAudio works here (the browser preview has no synth). */
+  /** Whether renderAudio and exportBank work here (the browser preview has no synth). */
   canRenderAudio: true as boolean,
   /**
    * Render to a WAV file with the loaded SoundFont: `loopPass` for one pass of
@@ -49,6 +49,8 @@ const tauriEngine = {
     return bytes.length ? bytes : null;
   },
   cancelRender: () => invoke<void>("cancel_render"),
+  /** Make a bank for games, with the sounds its songs use. Rejects with a message if it can't. */
+  exportBank: async (content: BankContent): Promise<Uint8Array> => new Uint8Array(await invoke<ArrayBuffer>("export_bank", { content })),
   /** The metronome as it was left. */
   metronome: () => invoke<MetronomeSettings>("metronome"),
   /** Change the metronome now and remember it; resolves to the settings as applied. */

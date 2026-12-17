@@ -90,6 +90,8 @@ export function FileMenuButton() {
                           { label: "Song as audio", onSelect: fileCommands.exportAudio, disabled: !hasClips, title: "A WAV file of what you hear" },
                           { label: "Selected loop as audio", onSelect: () => fileCommands.exportLoopAudio(), disabled: !hasLoop, title: "One pass, ready to repeat" },
                           { label: "Loop region as audio", onSelect: fileCommands.exportRegionAudio, disabled: !hasRegion || !hasClips },
+                          "separator" as const,
+                          { label: "Bank for games (.loopsbank)", onSelect: fileCommands.exportBank, title: "Every song, with its signals and sounds" },
                         ]
                       : []),
                   ]
