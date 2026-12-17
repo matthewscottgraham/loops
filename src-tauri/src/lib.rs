@@ -631,6 +631,7 @@ pub fn run() {
             third_party_licenses,
             files::open_file,
             files::save_file,
+            files::read_if_changed,
             files::ask_unsaved,
             files::show_message,
             files::set_document,

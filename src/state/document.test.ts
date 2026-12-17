@@ -5,21 +5,35 @@ const io = vi.hoisted(() => ({
   log: [] as string[],
   fail: false,
   recovered: null as Recovered | null,
+  /** The project's file as it is on disk. */
+  disk: { version: "v1", text: "" },
+  reload: true,
 }));
-vi.mock("../files/io", () => ({
+/** Fires the window's focus event: coming back to the app. */
+let focus = async () => {};
+vi.stubGlobal("window", { addEventListener: (_: string, f: () => Promise<void>) => void (focus = f) });
+vi.mock("../files/io", async () => ({
+  ChangedOutsideError: (await import("../files/io/types")).ChangedOutsideError,
   shareInsteadOfSave: false, // the Mac
   exportFile: async () => {},
   fileIO: {
     canSaveInPlace: true,
-    saveFile: async (_kind: string, path: string | null) => {
+    saveFile: async (_kind: string, path: string | null, _name: string, _bytes: Uint8Array, replaces?: string | null) => {
+      if (replaces && replaces !== io.disk.version) throw new (await import("../files/io/types")).ChangedOutsideError();
       io.log.push(`save ${path}`);
       if (io.fail) throw new Error("Disk full");
-      return path;
+      return { path, version: io.disk.version };
     },
+    readIfChanged: async (path: string, known: string) =>
+      known === io.disk.version ? null : { path, name: "song", version: io.disk.version, bytes: new TextEncoder().encode(io.disk.text) },
     takeOpenedFile: async () => null,
     askUnsaved: async () => (io.log.push("ask"), "cancel"),
     showMessage: async (title: string, message: string) => void io.log.push(`${title}: ${message}`),
-    ask: async () => true,
+    ask: async (title: string) => {
+      if (!title.includes("outside")) return true;
+      io.log.push("reload?");
+      return !io.reload; // the question is whether to save over it
+    },
     setDocument: async () => {},
     exitApp: async () => void io.log.push("quit"),
     writeRecovery: async () => void io.log.push("keep copy"),
@@ -41,7 +55,7 @@ const rename = (name: string) => useProject.getState().edit("Rename", (d) => voi
 describe("autosave", () => {
   vi.useFakeTimers();
   // The last session crashed with changes to a project that has a file.
-  io.recovered = { name: "Song", path: "/song.loops", savedAt: 0, bytes: new TextEncoder().encode(serializeDocument(singleSongDocument(createDemoProject(), "A"))) };
+  io.recovered = { name: "Song", path: "/song.loops", version: "v1", savedAt: 0, bytes: new TextEncoder().encode(serializeDocument(singleSongDocument(createDemoProject(), "A"))) };
   initDocument();
 
   beforeEach(() => void (io.fail = false));
@@ -80,6 +94,63 @@ describe("autosave", () => {
     io.log.length = 0;
     await fileCommands.quit();
     expect(io.log).toEqual(["save /song.loops", "ask"]);
+  });
+
+  describe("when git changes the file", () => {
+    const track = () => useProject.getState().project.tracks[0].name;
+    /** The file now has this first track name, under a new version. */
+    const changeOutside = (version: string, name: string) => {
+      const p = structuredClone(createDemoProject());
+      p.tracks[0].name = name;
+      io.disk = { version, text: serializeDocument(singleSongDocument(p, "A")) };
+    };
+    beforeEach(async () => {
+      useDocument.setState({ version: io.disk.version });
+      rename("Saved");
+      await vi.runAllTimersAsync();
+      io.log.length = 0;
+    });
+
+    it("reloads on coming back to the app", async () => {
+      changeOutside("v2", "Theirs");
+      await focus();
+      expect(track()).toBe("Theirs");
+      expect(isDirty()).toBe(false);
+      expect(io.log).toEqual([]);
+    });
+
+    it("asks before saving over it, and can reload instead", async () => {
+      io.reload = true;
+      changeOutside("v3", "Theirs");
+      rename("Mine");
+      await vi.runAllTimersAsync();
+      expect(io.log).toEqual(["reload?"]);
+      expect(track()).toBe("Theirs");
+      expect(isDirty()).toBe(false);
+    });
+
+    it("saves over it when told to, and then doesn't ask again", async () => {
+      io.reload = false;
+      changeOutside("v4", "Theirs");
+      rename("Mine");
+      await vi.runAllTimersAsync();
+      rename("Mine too");
+      await vi.runAllTimersAsync();
+      expect(io.log).toEqual(["reload?", "save /song.loops", "save /song.loops"]);
+      expect(track()).toBe("Mine too");
+    });
+
+    it("keeps the project when the file can't be read, until it can", async () => {
+      io.disk = { version: "v5", text: "<<<<<<< HEAD" };
+      await focus();
+      expect(track()).toBe("Saved");
+      io.reload = true;
+      rename("Mine");
+      await vi.runAllTimersAsync();
+      expect(io.log).toEqual(["reload?", expect.stringContaining("Couldn't reload the project"), "keep copy"]);
+      expect(track()).toBe("Mine");
+      expect(isDirty()).toBe(true);
+    });
   });
 
   it("leaves a project with no file to Save, keeping a recovery copy", async () => {

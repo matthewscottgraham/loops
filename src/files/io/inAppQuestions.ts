@@ -21,13 +21,13 @@ export function withInAppQuestions(io: FileIO): FileIO {
     showMessage: async (title, message) => {
       await askChoice(title, message, [{ label: "OK", value: undefined, primary: true }], undefined);
     },
-    ask: (title, message, ok, cancel) =>
+    ask: (title, message, ok, cancel, destructive = false) =>
       askChoice(
         title,
         message,
         [
-          { label: cancel, value: false },
-          { label: ok, value: true, primary: true },
+          { label: cancel, value: false, primary: destructive },
+          { label: ok, value: true, primary: !destructive, danger: destructive },
         ],
         false,
       ),

@@ -9,7 +9,21 @@ export interface OpenedFile {
   path: string | null;
   /** File name without extension. */
   name: string;
+  /** Fingerprint of the contents, to notice changes made outside the app (null in the browser preview). */
+  version: string | null;
   bytes: Uint8Array;
+}
+
+export interface SavedFile {
+  path: string;
+  version: string;
+}
+
+/** A save was refused: the file was changed outside the app since it was read or written. */
+export class ChangedOutsideError extends Error {
+  constructor() {
+    super("The file was changed outside Crusty Loops.");
+  }
 }
 
 export type UnsavedChoice = "save" | "discard" | "cancel";
@@ -19,6 +33,8 @@ export interface Recovered {
   name: string;
   /** The project's file, if it had one. */
   path: string | null;
+  /** The version of that file the changes were made to, if known. */
+  version: string | null;
   /** When the copy was made (ms since 1970). */
   savedAt: number;
   bytes: Uint8Array;
@@ -35,8 +51,14 @@ export interface FileIO {
   openFile(kind: FileKind): Promise<OpenedFile | null>;
   /** The next file opened from Finder, if any (always null in the browser). */
   takeOpenedFile(): Promise<OpenedFile | null>;
-  /** Save to `path` if known, otherwise ask where. Returns the path, or null if cancelled (or not known, in the browser). */
-  saveFile(kind: FileKind, path: string | null, suggestedName: string, bytes: Uint8Array): Promise<string | null>;
+  /**
+   * Save to `path` if known, otherwise ask where. Returns null if cancelled
+   * (or not known, in the browser). With `replaces`, throws
+   * ChangedOutsideError rather than write over any other version.
+   */
+  saveFile(kind: FileKind, path: string | null, suggestedName: string, bytes: Uint8Array, replaces?: string | null): Promise<SavedFile | null>;
+  /** The open project's file, if it's no longer version `known` (null too if it's gone). */
+  readIfChanged(path: string, known: string): Promise<OpenedFile | null>;
   /** Open the `index`th entry of File → Open Recent (always null in the browser). */
   openRecent(index: number): Promise<OpenedFile | null>;
   clearRecent(): Promise<void>;
@@ -56,7 +78,7 @@ export interface FileIO {
   exitApp(): Promise<void>;
 
   // Crash recovery.
-  writeRecovery(name: string, path: string | null, bytes: Uint8Array): Promise<void>;
+  writeRecovery(name: string, path: string | null, version: string | null, bytes: Uint8Array): Promise<void>;
   clearRecovery(): Promise<void>;
   /** The copy left by a session that didn't end normally, if any. */
   takeRecovery(): Promise<Recovered | null>;

@@ -10,7 +10,7 @@ import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
-import { exportFile, fileIO, shareInsteadOfSave } from "../files/io";
+import { ChangedOutsideError, exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
 import { newProject, parseDocument, serializeDocument } from "../files/projectFile";
 import { extractLoop } from "../model/clips";
@@ -30,6 +30,8 @@ import { resetParameterValues } from "./parameters";
 interface DocumentState {
   /** File the project was opened from or saved to (null: never saved). */
   path: string | null;
+  /** The version of that file last read or written, to notice changes made outside the app. */
+  version: string | null;
   name: string;
   /** The songs as last saved or opened; anything else is unsaved. */
   saved: LoopsDocument;
@@ -37,6 +39,7 @@ interface DocumentState {
 
 export const useDocument = create<DocumentState>()(() => ({
   path: null,
+  version: null,
   name: "Untitled",
   saved: currentDocument(),
 }));
@@ -88,7 +91,7 @@ async function settleUnsaved(action: string): Promise<boolean> {
 }
 
 /** Replace every song, named `name` (clears undo history and selections, stops playback). */
-async function replaceDocument(doc: LoopsDocument, path: string | null, name: string) {
+async function replaceDocument(doc: LoopsDocument, path: string | null, name: string, version: string | null = null) {
   await stopAudition();
   if (useTransport.getState().playing) await stop();
   closeRoll();
@@ -97,7 +100,7 @@ async function replaceDocument(doc: LoopsDocument, path: string | null, name: st
   const active = doc.songs.find((s) => s.id === doc.activeSongId) ?? doc.songs[0];
   useView.setState({ selectedTrackId: active.project.tracks[0]?.id ?? null });
   loadDocument(doc);
-  useDocument.setState({ path, name, saved: currentDocument() });
+  useDocument.setState({ path, version, name, saved: currentDocument() });
   await seek(0);
 }
 
@@ -112,7 +115,9 @@ const fileNameOf = (path: string) => path.split("/").pop()!.replace(/\.(loops|17
 
 /**
  * Write the project. `path` null asks where (on iPhone/iPad, for a name)
- * unless `ask` is false: autosave keeps the current name. Returns false if cancelled.
+ * unless `ask` is false: autosave keeps the current name. A file changed
+ * outside the app isn't written over without asking; loading it instead also
+ * settles what was unsaved. Returns false if cancelled.
  */
 async function saveTo(path: string | null, ask = true): Promise<boolean> {
   let { name } = useDocument.getState();
@@ -122,15 +127,65 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     name = safeName(picked);
   }
   const doc = currentDocument();
-  const written = await fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(doc));
+  const write = (replaces: string | null) => fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(doc), replaces);
+  let written;
+  try {
+    written = await write(useDocument.getState().version);
+  } catch (e) {
+    if (!(e instanceof ChangedOutsideError)) throw e;
+    const replace = await fileIO.ask(`“${name}” was changed outside Crusty Loops`, "Reload it and lose your unsaved changes, or save over it?", "Save Over It", "Reload", true);
+    if (!replace) return reloadChanged();
+    written = await write(null);
+  }
   if (!written) {
     // The browser preview downloads a copy; count that as saved.
     if (!path && !fileIO.canSaveInPlace) useDocument.setState({ saved: doc });
     return false;
   }
   // The name follows the file; it isn't an undoable edit.
-  useDocument.setState({ path: written, name: fileNameOf(written), saved: doc });
+  useDocument.setState({ path: written.path, version: written.version, name: fileNameOf(written.path), saved: doc });
   return true;
+}
+
+/** Load the project's file again if it was changed outside the app, staying on the same song. False if it can't be read. */
+async function reloadChanged(quiet = false): Promise<boolean> {
+  const { path, version } = useDocument.getState();
+  if (!path || !version) return false;
+  const f = await fileIO.readIfChanged(path, version);
+  if (!f) return !isDirty();
+  // Edited while the file was being read: the next save asks which to keep.
+  if (quiet && isDirty()) return false;
+  let doc: LoopsDocument;
+  try {
+    doc = readDocument(f);
+  } catch (e) {
+    if (!quiet) await fileIO.showMessage("Couldn't reload the project", e instanceof Error ? e.message : String(e), true);
+    return false;
+  }
+  const { activeId } = useSongs.getState();
+  if (doc.songs.some((s) => s.id === activeId)) doc = { ...doc, activeSongId: activeId };
+  await replaceDocument(doc, path, f.name, f.version);
+  return true;
+}
+
+/**
+ * Back in the app: pick up changes made to the file outside it (git, another
+ * editor). With unsaved changes here, the next save asks instead. A file that
+ * can't be read (half-way through a merge, say) is left until it can.
+ */
+function watchFile() {
+  const check = async () => {
+    if (busy || isDirty()) return;
+    busy = true;
+    try {
+      await reloadChanged(true);
+    } catch (e) {
+      console.warn("couldn't check the project's file", e);
+    } finally {
+      busy = false;
+    }
+  };
+  window.addEventListener("focus", check);
 }
 
 const newProjectContent = (name: string): Project => newProject(name);
@@ -175,9 +230,9 @@ const importSong = (kind: FileKind, what: string, parse: Parser) =>
     if (f) await loadImported(f, what, parse);
   });
 
-async function loadProjectFile(f: OpenedFile) {
-  await replaceDocument(parseDocument(new TextDecoder().decode(f.bytes), f.name), f.path, f.name);
-}
+const readDocument = (f: { bytes: Uint8Array; name: string }) => parseDocument(new TextDecoder().decode(f.bytes), f.name);
+
+const loadProjectFile = (f: OpenedFile) => replaceDocument(readDocument(f), f.path, f.name, f.version);
 
 /** Files opened from Finder: projects open, MIDI and TuxGuitar files import. */
 const openPending = () => exclusive(loadPending);
@@ -211,7 +266,7 @@ async function offerRecovery() {
   );
   if (recover) {
     try {
-      await replaceDocument(parseDocument(new TextDecoder().decode(r.bytes), r.name), r.path, r.name);
+      await replaceDocument(readDocument(r), r.path, r.name, r.version);
       // Still unsaved: autosave writes it back to its file, or Save asks where.
       useDocument.setState({ saved: NEVER_SAVED });
       recoveryKept = true; // only now: loading it counts as saved for a moment
@@ -239,8 +294,8 @@ function keepRecoveryCopy() {
     if (text === written) return;
     written = text;
     recoveryKept = true;
-    const { name, path } = useDocument.getState();
-    fileIO.writeRecovery(name, path, new TextEncoder().encode(text)).catch((e) => console.warn("recovery copy failed", e));
+    const { name, path, version } = useDocument.getState();
+    fileIO.writeRecovery(name, path, version, new TextEncoder().encode(text)).catch((e) => console.warn("recovery copy failed", e));
   };
   const changed = () => {
     if (isDirty()) {
@@ -314,9 +369,9 @@ export const fileCommands = {
       // The browser preview has nowhere to write; its Save downloads a copy.
       const doc = singleSongDocument(project, FIRST_SONG);
       if (!fileIO.canSaveInPlace) return replaceDocument(doc, null, name);
-      const path = await fileIO.saveFile("project", null, `${name}.loops`, encode(doc));
-      if (!path) return;
-      await replaceDocument(doc, path, fileNameOf(path));
+      const file = await fileIO.saveFile("project", null, `${name}.loops`, encode(doc));
+      if (!file) return;
+      await replaceDocument(doc, file.path, fileNameOf(file.path), file.version);
     }),
 
   open: () =>
@@ -489,6 +544,7 @@ export function initDocument() {
   useDocument.subscribe(update);
   keepRecoveryCopy();
   autoSave();
+  watchFile();
   // Recover from a crash first; then a file double-clicked in Finder may have launched the app.
   exclusive(async () => {
     await offerRecovery();

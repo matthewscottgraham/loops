@@ -17,7 +17,7 @@ export const browserFileIO: FileIO = {
       input.onchange = async () => {
         const file = input.files?.[0];
         if (!file) return resolve(null);
-        resolve({ path: null, name: file.name.replace(/\.[^.]+$/, ""), bytes: new Uint8Array(await file.arrayBuffer()) });
+        resolve({ path: null, version: null, name: file.name.replace(/\.[^.]+$/, ""), bytes: new Uint8Array(await file.arrayBuffer()) });
       };
       input.oncancel = () => resolve(null);
       input.click();
@@ -32,6 +32,7 @@ export const browserFileIO: FileIO = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return null;
   },
+  readIfChanged: async () => null,
   openRecent: async () => null,
   clearRecent: async () => {},
 
@@ -44,7 +45,7 @@ export const browserFileIO: FileIO = {
   },
   exitApp: async () => {},
 
-  writeRecovery: async (name, _path, bytes) => {
+  writeRecovery: async (name, _path, _version, bytes) => {
     try {
       localStorage.setItem(RECOVERY_KEY, JSON.stringify({ name, path: null, savedAt: Date.now(), text: new TextDecoder().decode(bytes) }));
     } catch {
@@ -55,7 +56,7 @@ export const browserFileIO: FileIO = {
   takeRecovery: async () => {
     try {
       const r = JSON.parse(localStorage.getItem(RECOVERY_KEY) ?? "null");
-      return r && { name: r.name, path: null, savedAt: r.savedAt, bytes: new TextEncoder().encode(r.text) };
+      return r && { name: r.name, path: null, version: null, savedAt: r.savedAt, bytes: new TextEncoder().encode(r.text) };
     } catch {
       return null;
     }

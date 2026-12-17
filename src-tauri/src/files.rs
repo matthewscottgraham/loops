@@ -79,8 +79,39 @@ fn read_opened(files: &Files, path: PathBuf) -> Result<OpenedFile, String> {
     Ok(OpenedFile {
         name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         path: path.to_string_lossy().into_owned(),
+        version: version(&bytes),
         bytes,
     })
+}
+
+/// A fingerprint of a file's contents (64-bit FNV-1a, as hex), to notice
+/// changes made outside the app. It's kept in the recovery copy, so it must
+/// stay the same between versions of the app.
+fn version(bytes: &[u8]) -> String {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{hash:016x}")
+}
+
+/// The file's contents, if they're no longer `known`. A file that's gone
+/// counts as unchanged: there's nothing to load, and nothing to save over.
+fn changed_contents(path: &std::path::Path, known: &str) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok((version(&bytes) != known).then_some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
+    }
+}
+
+/// The open project's file, if its contents are no longer `known`.
+#[tauri::command]
+pub fn read_if_changed(files: State<'_, Files>, path: PathBuf, known: String) -> Result<Response, String> {
+    if !files.approved.lock().unwrap().contains(&path) {
+        return Err("That file isn't open.".into());
+    }
+    match changed_contents(&path, &known)? {
+        Some(_) => reply(Some(read_opened(&files, path)?)),
+        None => reply::<OpenedFile>(None),
+    }
 }
 
 fn is_project(path: &std::path::Path) -> bool {
@@ -125,6 +156,7 @@ pub fn clear_recent(app: AppHandle) -> Result<(), String> {
 pub struct OpenedFile {
     path: String,
     name: String,
+    version: String,
     #[serde(skip)]
     bytes: Vec<u8>,
 }
@@ -212,20 +244,34 @@ struct SaveRequest {
     kind: String,
     path: Option<String>,
     suggested_name: String,
+    /// The version of the file this save replaces; None replaces whatever's there.
+    replaces: Option<String>,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum SaveResult {
+    Saved { path: String, version: String },
+    /// Not written: the file was changed outside the app.
+    Changed,
 }
 
 /// Write the file's bytes to `path` if the user chose it earlier, otherwise
 /// ask where (suggesting `suggested_name`). The call's body is a frame (see
-/// frame.rs) of a SaveRequest and the bytes. Returns the path written, or
-/// None if cancelled.
+/// frame.rs) of a SaveRequest and the bytes. Returns None if cancelled.
 #[tauri::command]
-pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<Option<String>, String> {
-    let (SaveRequest { kind, path, suggested_name }, bytes) = frame::unpack(frame::request_body(&request)?)?;
+pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<Option<SaveResult>, String> {
+    let (SaveRequest { kind, path, suggested_name, replaces }, bytes) = frame::unpack(frame::request_body(&request)?)?;
     let known = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
     // iOS: only write back to files in the app's own Documents folder (picked
     // projects are moved there on opening; see ios_adopt).
     #[cfg(target_os = "ios")]
     let known = known.filter(|p| app.path().document_dir().is_ok_and(|d| p.starts_with(d)));
+    if let (Some(p), Some(v)) = (&known, &replaces)
+        && changed_contents(p, v)?.is_some()
+    {
+        return Ok(Some(SaveResult::Changed));
+    }
     let target = match known {
         Some(p) => p,
         #[cfg(target_os = "ios")]
@@ -249,7 +295,7 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
     if kind == "project" {
         remember(Some(&app), &target);
     }
-    Ok(Some(target.to_string_lossy().into_owned()))
+    Ok(Some(SaveResult::Saved { path: target.to_string_lossy().into_owned(), version: version(bytes) }))
 }
 
 /// iOS has no save dialog worth the name (the system one can only export a
@@ -359,6 +405,8 @@ struct RecoveryInfo {
     name: String,
     /// The project's file, if it had one (only ever a path the user chose).
     path: Option<PathBuf>,
+    /// The version of that file the changes were made to (missing in older copies).
+    version: Option<String>,
     /// When the copy was written, in milliseconds since 1970.
     saved_at: u64,
 }
@@ -368,6 +416,7 @@ struct RecoveryInfo {
 pub struct Recovered {
     name: String,
     path: Option<String>,
+    version: Option<String>,
     saved_at: u64,
     #[serde(skip)]
     bytes: Vec<u8>,
@@ -383,6 +432,7 @@ impl WithBytes for Recovered {
 struct RecoveryRequest {
     name: String,
     path: Option<String>,
+    version: Option<String>,
 }
 
 fn recovery_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -393,12 +443,12 @@ fn recovery_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// frame.rs) of a RecoveryRequest and the project's bytes.
 #[tauri::command]
 pub fn write_recovery(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<(), String> {
-    let (RecoveryRequest { name, path }, bytes) = frame::unpack(frame::request_body(&request)?)?;
+    let (RecoveryRequest { name, path, version }, bytes) = frame::unpack(frame::request_body(&request)?)?;
     let dir = recovery_dir(&app)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = path.map(PathBuf::from).filter(|p| files.approved.lock().unwrap().contains(p));
     let saved_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-    let info = serde_json::to_vec(&RecoveryInfo { name, path, saved_at }).map_err(|e| e.to_string())?;
+    let info = serde_json::to_vec(&RecoveryInfo { name, path, version, saved_at }).map_err(|e| e.to_string())?;
     // Project first, then the info that marks it complete.
     crate::atomic::write(&dir.join("project.loops"), bytes).map_err(|e| e.to_string())?;
     crate::atomic::write(&dir.join("info.json"), &info).map_err(|e| e.to_string())
@@ -431,7 +481,7 @@ fn load_recovery(app: &AppHandle, files: &Files) -> Option<Recovered> {
     if let Some(p) = &path {
         files.approved.lock().unwrap().insert(p.clone());
     }
-    Some(Recovered { name: info.name, path: path.map(|p| p.to_string_lossy().into_owned()), saved_at: info.saved_at, bytes })
+    Some(Recovered { name: info.name, path: path.map(|p| p.to_string_lossy().into_owned()), version: info.version, saved_at: info.saved_at, bytes })
 }
 
 /// A recovered project's file may be saved to again only if it's still an existing project file.
@@ -456,6 +506,25 @@ pub async fn ask(app: AppHandle, title: String, message: String, ok: String, can
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notices_contents_changed_outside_the_app() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/version-tests");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("song.loops");
+        std::fs::write(&file, b"ours").unwrap();
+        let ours = version(b"ours");
+        assert_eq!(changed_contents(&file, &ours), Ok(None));
+        std::fs::write(&file, b"ours").unwrap();
+        assert_eq!(changed_contents(&file, &ours), Ok(None), "touched, but the same");
+        std::fs::write(&file, b"theirs").unwrap();
+        assert_eq!(changed_contents(&file, &ours), Ok(Some(b"theirs".to_vec())));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(changed_contents(&file, &ours), Ok(None), "gone: nothing to save over");
+        // Kept in recovery copies: must never change. (FNV-1a's published test value.)
+        assert_eq!(version(b"a"), "af63dc4c8601ec8c");
+    }
 
     #[test]
     fn only_existing_project_files_are_trusted_after_a_crash() {

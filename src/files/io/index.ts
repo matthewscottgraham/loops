@@ -7,6 +7,7 @@ import { withInAppQuestions } from "./inAppQuestions";
 import { tauriFileIO } from "./tauri";
 import type { FileIO, FileKind } from "./types";
 
+export { ChangedOutsideError } from "./types";
 export type { FileIO, FileKind, OpenedFile, Recovered, UnsavedChoice } from "./types";
 
 /**
