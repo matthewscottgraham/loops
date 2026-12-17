@@ -11,6 +11,7 @@ use tauri::ipc::{Request, Response};
 use tauri::{AppHandle, Manager, State};
 
 use crate::frame;
+use crate::package;
 
 use crate::settings;
 use tauri_plugin_dialog::{DialogExt, FilePath, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
@@ -74,32 +75,48 @@ pub fn take_opened_file(files: State<'_, Files>) -> Result<Response, String> {
 /// Read a file the user picked (or opened from Finder or Open Recent) and
 /// allow it to be saved back.
 fn read_opened(files: &Files, path: PathBuf) -> Result<OpenedFile, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+    // Finder names folders (packages) with a slash at the end.
+    let path: PathBuf = path.components().collect();
+    let Contents { bytes, version, package } = contents(&path)?;
     files.approved.lock().unwrap().insert(path.clone());
     Ok(OpenedFile {
         name: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
         path: path.to_string_lossy().into_owned(),
-        version: version(&bytes),
+        version,
+        package,
         bytes,
     })
+}
+
+/// What's at a path: a file's bytes, or a project package's files as JSON (text by name).
+struct Contents {
+    bytes: Vec<u8>,
+    version: String,
+    package: bool,
+}
+
+fn contents(path: &std::path::Path) -> Result<Contents, String> {
+    if is_project(path) && path.is_dir() {
+        let files = package::read(path)?;
+        let bytes = serde_json::to_vec(&files).map_err(|e| e.to_string())?;
+        return Ok(Contents { bytes, version: package::version(&files), package: true });
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", path.display()))?;
+    Ok(Contents { version: version(&bytes), bytes, package: false })
 }
 
 /// A fingerprint of a file's contents (64-bit FNV-1a, as hex), to notice
 /// changes made outside the app. It's kept in the recovery copy, so it must
 /// stay the same between versions of the app.
-fn version(bytes: &[u8]) -> String {
+pub fn version(bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3));
     format!("{hash:016x}")
 }
 
-/// The file's contents, if they're no longer `known`. A file that's gone
+/// Whether the project at `path` is no longer `known`. One that's gone
 /// counts as unchanged: there's nothing to load, and nothing to save over.
-fn changed_contents(path: &std::path::Path, known: &str) -> Result<Option<Vec<u8>>, String> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok((version(&bytes) != known).then_some(bytes)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Couldn't read {}: {e}", path.display())),
-    }
+fn has_changed(path: &std::path::Path, known: &str) -> Result<bool, String> {
+    Ok(path.exists() && contents(path)?.version != known)
 }
 
 /// The open project's file, if its contents are no longer `known`.
@@ -108,10 +125,10 @@ pub fn read_if_changed(files: State<'_, Files>, path: PathBuf, known: String) ->
     if !files.approved.lock().unwrap().contains(&path) {
         return Err("That file isn't open.".into());
     }
-    match changed_contents(&path, &known)? {
-        Some(_) => reply(Some(read_opened(&files, path)?)),
-        None => reply::<OpenedFile>(None),
+    if !has_changed(&path, &known)? {
+        return reply::<OpenedFile>(None);
     }
+    reply(Some(read_opened(&files, path)?))
 }
 
 fn is_project(path: &std::path::Path) -> bool {
@@ -157,6 +174,8 @@ pub struct OpenedFile {
     path: String,
     name: String,
     version: String,
+    /// A project package: the bytes are its files as JSON (text by name).
+    package: bool,
     #[serde(skip)]
     bytes: Vec<u8>,
 }
@@ -268,7 +287,7 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
     #[cfg(target_os = "ios")]
     let known = known.filter(|p| app.path().document_dir().is_ok_and(|d| p.starts_with(d)));
     if let (Some(p), Some(v)) = (&known, &replaces)
-        && changed_contents(p, v)?.is_some()
+        && has_changed(p, v)?
     {
         return Ok(Some(SaveResult::Changed));
     }
@@ -296,6 +315,31 @@ pub async fn save_file(app: AppHandle, files: State<'_, Files>, request: Request
         remember(Some(&app), &target);
     }
     Ok(Some(SaveResult::Saved { path: target.to_string_lossy().into_owned(), version: version(bytes) }))
+}
+
+#[derive(Deserialize)]
+struct SavePackageRequest {
+    path: PathBuf,
+    replaces: Option<String>,
+}
+
+/// Save the open project's package. The call's body is a frame of a
+/// SavePackageRequest and the files as JSON (text by name).
+#[tauri::command]
+pub fn save_package(app: AppHandle, files: State<'_, Files>, request: Request<'_>) -> Result<SaveResult, String> {
+    let (SavePackageRequest { path, replaces }, bytes) = frame::unpack(frame::request_body(&request)?)?;
+    if !is_project(&path) || !files.approved.lock().unwrap().contains(&path) {
+        return Err("That project isn't open.".into());
+    }
+    let parts: package::Files = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+    if let Some(v) = &replaces
+        && has_changed(&path, v)?
+    {
+        return Ok(SaveResult::Changed);
+    }
+    package::write(&path, &parts).map_err(|e| format!("Couldn't save {}: {e}", path.display()))?;
+    remember(Some(&app), &path);
+    Ok(SaveResult::Saved { path: path.to_string_lossy().into_owned(), version: package::version(&parts) })
 }
 
 /// iOS has no save dialog worth the name (the system one can only export a
@@ -486,7 +530,7 @@ fn load_recovery(app: &AppHandle, files: &Files) -> Option<Recovered> {
 
 /// A recovered project's file may be saved to again only if it's still an existing project file.
 fn trusted_recovery_path(p: &std::path::Path) -> bool {
-    p.is_absolute() && is_project(p) && p.is_file()
+    p.is_absolute() && is_project(p) && (p.is_file() || p.join("project.json").is_file())
 }
 
 /// A two-button question. Returns true for `ok`. When `ok` is destructive,
@@ -515,15 +559,26 @@ mod tests {
         let file = dir.join("song.loops");
         std::fs::write(&file, b"ours").unwrap();
         let ours = version(b"ours");
-        assert_eq!(changed_contents(&file, &ours), Ok(None));
+        assert_eq!(has_changed(&file, &ours), Ok(false));
         std::fs::write(&file, b"ours").unwrap();
-        assert_eq!(changed_contents(&file, &ours), Ok(None), "touched, but the same");
+        assert_eq!(has_changed(&file, &ours), Ok(false), "touched, but the same");
         std::fs::write(&file, b"theirs").unwrap();
-        assert_eq!(changed_contents(&file, &ours), Ok(Some(b"theirs".to_vec())));
+        assert_eq!(has_changed(&file, &ours), Ok(true));
         std::fs::remove_file(&file).unwrap();
-        assert_eq!(changed_contents(&file, &ours), Ok(None), "gone: nothing to save over");
+        assert_eq!(has_changed(&file, &ours), Ok(false), "gone: nothing to save over");
         // Kept in recovery copies: must never change. (FNV-1a's published test value.)
         assert_eq!(version(b"a"), "af63dc4c8601ec8c");
+    }
+
+    #[test]
+    fn opens_a_package_named_with_a_slash_at_the_end() {
+        let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target/open-tests/Game.loops");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("project.json"), "{}").unwrap();
+        let f = read_opened(&Files::default(), PathBuf::from(format!("{}/", dir.display()))).unwrap();
+        assert_eq!((f.name.as_str(), f.path, f.package), ("Game", dir.to_string_lossy().into_owned(), true));
+        assert_eq!(f.bytes, br#"{"project.json":"{}"}"#);
     }
 
     #[test]

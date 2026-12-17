@@ -13,6 +13,7 @@ import type { FileKind, OpenedFile } from "../files/io";
 import { ChangedOutsideError, exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
 import { newProject, parseDocument, serializeDocument } from "../files/projectFile";
+import { packageFiles, parsePackage, type SongFiles } from "../files/projectPackage";
 import { extractLoop } from "../model/clips";
 import { singleSongDocument } from "../model/songs";
 import { tickToBar } from "../model/time";
@@ -32,6 +33,8 @@ interface DocumentState {
   path: string | null;
   /** The version of that file last read or written, to notice changes made outside the app. */
   version: string | null;
+  /** The project is a package (a folder), with these song files; null for a single file. */
+  songFiles: SongFiles | null;
   name: string;
   /** The songs as last saved or opened; anything else is unsaved. */
   saved: LoopsDocument;
@@ -40,6 +43,7 @@ interface DocumentState {
 export const useDocument = create<DocumentState>()(() => ({
   path: null,
   version: null,
+  songFiles: null,
   name: "Untitled",
   saved: currentDocument(),
 }));
@@ -90,8 +94,15 @@ async function settleUnsaved(action: string): Promise<boolean> {
   return true;
 }
 
+interface SavedAt {
+  path: string | null;
+  version: string | null;
+  songFiles: SongFiles | null;
+}
+const NOWHERE: SavedAt = { path: null, version: null, songFiles: null };
+
 /** Replace every song, named `name` (clears undo history and selections, stops playback). */
-async function replaceDocument(doc: LoopsDocument, path: string | null, name: string, version: string | null = null) {
+async function replaceDocument(doc: LoopsDocument, name: string, at: SavedAt = NOWHERE) {
   await stopAudition();
   if (useTransport.getState().playing) await stop();
   closeRoll();
@@ -100,12 +111,12 @@ async function replaceDocument(doc: LoopsDocument, path: string | null, name: st
   const active = doc.songs.find((s) => s.id === doc.activeSongId) ?? doc.songs[0];
   useView.setState({ selectedTrackId: active.project.tracks[0]?.id ?? null });
   loadDocument(doc);
-  useDocument.setState({ path, version, name, saved: currentDocument() });
+  useDocument.setState({ ...at, name, saved: currentDocument() });
   await seek(0);
 }
 
 /** One song as a whole new document. */
-const replaceProject = (project: Project, path: string | null) => replaceDocument(singleSongDocument(project), path, project.name);
+const replaceProject = (project: Project) => replaceDocument(singleSongDocument(project), project.name);
 
 /** The iOS app saves into its own Documents folder with no system dialog (files.rs), so names are asked for in the app. */
 const namesInApp = () => fileIO.canSaveInPlace && shareInsteadOfSave;
@@ -127,7 +138,10 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     name = safeName(picked);
   }
   const doc = currentDocument();
-  const write = (replaces: string | null) => fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(doc), replaces);
+  // Save As makes a single file, whichever the project is now.
+  const pkg = path && useDocument.getState().songFiles ? packageFiles(doc, useDocument.getState().songFiles!) : null;
+  const write = (replaces: string | null) =>
+    pkg ? fileIO.savePackage(path!, pkg.files, replaces) : fileIO.saveFile("project", path, `${safeName(name)}.loops`, encode(doc), replaces);
   let written;
   try {
     written = await write(useDocument.getState().version);
@@ -143,7 +157,7 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     return false;
   }
   // The name follows the file; it isn't an undoable edit.
-  useDocument.setState({ path: written.path, version: written.version, name: fileNameOf(written.path), saved: doc });
+  useDocument.setState({ path: written.path, version: written.version, songFiles: pkg?.songFiles ?? null, name: fileNameOf(written.path), saved: doc });
   return true;
 }
 
@@ -156,15 +170,16 @@ async function reloadChanged(quiet = false): Promise<boolean> {
   // Edited while the file was being read: the next save asks which to keep.
   if (quiet && isDirty()) return false;
   let doc: LoopsDocument;
+  let songFiles: SongFiles | null;
   try {
-    doc = readDocument(f);
+    ({ doc, songFiles } = readDocument(f));
   } catch (e) {
     if (!quiet) await fileIO.showMessage("Couldn't reload the project", e instanceof Error ? e.message : String(e), true);
     return false;
   }
   const { activeId } = useSongs.getState();
   if (doc.songs.some((s) => s.id === activeId)) doc = { ...doc, activeSongId: activeId };
-  await replaceDocument(doc, path, f.name, f.version);
+  await replaceDocument(doc, f.name, { path, version: f.version, songFiles });
   return true;
 }
 
@@ -217,7 +232,7 @@ async function loadImported(f: OpenedFile, what: string, parse: Parser) {
     await fileIO.showMessage(`Couldn't import ${what}`, e instanceof Error ? e.message : String(e), true);
     return;
   }
-  await replaceProject(result.project, null);
+  await replaceProject(result.project);
   useDocument.setState({ saved: NEVER_SAVED });
   if (result.warnings.length) await fileIO.showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
 }
@@ -230,9 +245,27 @@ const importSong = (kind: FileKind, what: string, parse: Parser) =>
     if (f) await loadImported(f, what, parse);
   });
 
-const readDocument = (f: { bytes: Uint8Array; name: string }) => parseDocument(new TextDecoder().decode(f.bytes), f.name);
+/** The songs in an opened file or package. */
+function readDocument(f: Pick<OpenedFile, "bytes" | "name" | "package">): { doc: LoopsDocument; songFiles: SongFiles | null } {
+  const text = new TextDecoder().decode(f.bytes);
+  return f.package ? parsePackage(JSON.parse(text), f.name) : { doc: parseDocument(text, f.name), songFiles: null };
+}
 
-const loadProjectFile = (f: OpenedFile) => replaceDocument(readDocument(f), f.path, f.name, f.version);
+async function loadProjectFile(f: OpenedFile) {
+  const { doc, songFiles } = readDocument(f);
+  await replaceDocument(doc, f.name, { path: f.path, version: f.version, songFiles });
+}
+
+/** The song files of the package a recovered project came from (the recovery copy is one file), or null if it wasn't a package. */
+async function songFilesAt(path: string | null): Promise<SongFiles | null> {
+  const f = path === null ? null : await fileIO.readIfChanged(path, "");
+  if (!f?.package) return null;
+  try {
+    return readDocument(f).songFiles;
+  } catch {
+    return {}; // Unreadable now: songs get files named after them.
+  }
+}
 
 /** Files opened from Finder: projects open, MIDI and TuxGuitar files import. */
 const openPending = () => exclusive(loadPending);
@@ -266,7 +299,7 @@ async function offerRecovery() {
   );
   if (recover) {
     try {
-      await replaceDocument(readDocument(r), r.path, r.name, r.version);
+      await replaceDocument(readDocument(r).doc, r.name, { path: r.path, version: r.version, songFiles: await songFilesAt(r.path) });
       // Still unsaved: autosave writes it back to its file, or Save asks where.
       useDocument.setState({ saved: NEVER_SAVED });
       recoveryKept = true; // only now: loading it counts as saved for a moment
@@ -368,10 +401,10 @@ export const fileCommands = {
       const project = newProjectContent(name);
       // The browser preview has nowhere to write; its Save downloads a copy.
       const doc = singleSongDocument(project, FIRST_SONG);
-      if (!fileIO.canSaveInPlace) return replaceDocument(doc, null, name);
+      if (!fileIO.canSaveInPlace) return replaceDocument(doc, name);
       const file = await fileIO.saveFile("project", null, `${name}.loops`, encode(doc));
       if (!file) return;
-      await replaceDocument(doc, file.path, fileNameOf(file.path), file.version);
+      await replaceDocument(doc, fileNameOf(file.path), { path: file.path, version: file.version, songFiles: null });
     }),
 
   open: () =>
@@ -404,7 +437,7 @@ export const fileCommands = {
       if (!f) return;
       let source: LoopsDocument;
       try {
-        source = parseDocument(new TextDecoder().decode(f.bytes), f.name);
+        source = readDocument(f).doc;
       } catch (e) {
         await fileIO.showMessage("Couldn't import from that project", e instanceof Error ? e.message : String(e), true);
         return;

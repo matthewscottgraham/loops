@@ -24,8 +24,13 @@ vi.mock("../files/io", async () => ({
       if (io.fail) throw new Error("Disk full");
       return { path, version: io.disk.version };
     },
+    savePackage: async (path: string, files: Record<string, string>) => {
+      io.log.push(`save ${path}: ${Object.keys(files).filter((n) => n.startsWith("songs/"))}`);
+      io.disk.text = JSON.stringify(files);
+      return { path, version: io.disk.version };
+    },
     readIfChanged: async (path: string, known: string) =>
-      known === io.disk.version ? null : { path, name: "song", version: io.disk.version, bytes: new TextEncoder().encode(io.disk.text) },
+      known === io.disk.version ? null : { path, name: "song", version: io.disk.version, package: io.disk.text.includes("project.json"), bytes: new TextEncoder().encode(io.disk.text) },
     takeOpenedFile: async () => null,
     askUnsaved: async () => (io.log.push("ask"), "cancel"),
     showMessage: async (title: string, message: string) => void io.log.push(`${title}: ${message}`),
@@ -49,6 +54,7 @@ const { useProject } = await import("./project");
 const { singleSongDocument } = await import("../model/songs");
 const { createDemoProject } = await import("../model/demoProject");
 const { serializeDocument } = await import("../files/projectFile");
+const { packageFiles } = await import("../files/projectPackage");
 
 const rename = (name: string) => useProject.getState().edit("Rename", (d) => void (d.tracks[0].name = name));
 
@@ -153,9 +159,26 @@ describe("autosave", () => {
     });
   });
 
+  it("saves a package as a package, with each song in the file it had", async () => {
+    const { files } = packageFiles(singleSongDocument(createDemoProject(), "Title", "s1"), {});
+    files["songs/old-name.json"] = files["songs/title.json"];
+    delete files["songs/title.json"];
+    files["project.json"] = files["project.json"].replace("title", "old-name");
+    io.disk = { version: "v9", text: JSON.stringify(files) };
+    useDocument.setState({ saved: currentDocument() });
+    await focus();
+    expect(useDocument.getState().songFiles).toEqual({ s1: "old-name" });
+    io.log.length = 0;
+    rename("Kit");
+    await vi.runAllTimersAsync();
+    expect(io.log).toEqual(["save /song.loops: songs/old-name.json"]);
+    expect(io.disk.text).toContain("Kit");
+    expect(isDirty()).toBe(false);
+  });
+
   it("leaves a project with no file to Save, keeping a recovery copy", async () => {
     loadDocument(singleSongDocument(createDemoProject(), "B"));
-    useDocument.setState({ path: null, name: "New", saved: currentDocument() });
+    useDocument.setState({ path: null, songFiles: null, name: "New", saved: currentDocument() });
     await vi.runAllTimersAsync();
     io.log.length = 0;
     rename("Three");

@@ -11,6 +11,8 @@ export interface OpenedFile {
   name: string;
   /** Fingerprint of the contents, to notice changes made outside the app (null in the browser preview). */
   version: string | null;
+  /** A project package: `bytes` are its files as JSON (projectPackage.ts PackageFiles). */
+  package?: boolean;
   bytes: Uint8Array;
 }
 
@@ -57,6 +59,8 @@ export interface FileIO {
    * ChangedOutsideError rather than write over any other version.
    */
   saveFile(kind: FileKind, path: string | null, suggestedName: string, bytes: Uint8Array, replaces?: string | null): Promise<SavedFile | null>;
+  /** Save the open project's package: text by file name. `replaces` is as for saveFile. */
+  savePackage(path: string, files: Record<string, string>, replaces?: string | null): Promise<SavedFile>;
   /** The open project's file, if it's no longer version `known` (null too if it's gone). */
   readIfChanged(path: string, known: string): Promise<OpenedFile | null>;
   /** Open the `index`th entry of File → Open Recent (always null in the browser). */

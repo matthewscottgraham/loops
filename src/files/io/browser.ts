@@ -32,6 +32,9 @@ export const browserFileIO: FileIO = {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     return null;
   },
+  savePackage: async () => {
+    throw new Error("The browser preview can't save packages.");
+  },
   readIfChanged: async () => null,
   openRecent: async () => null,
   clearRecent: async () => {},

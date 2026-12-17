@@ -32,8 +32,8 @@ const OLD_APP_NAMES = ["17t Looper"];
 
 export class ProjectFileError extends Error {}
 
-/** The document as file text: each song is its Project's fields with its own id and name. */
-export function serializeDocument(doc: LoopsDocument): string {
+/** The document as saved: each song is its Project's fields with its own id and name. */
+export function documentData(doc: LoopsDocument) {
   const parameters = doc.parameters ?? [];
   const songs = doc.songs.map((s) => {
     // Mappings of a removed parameter or track do nothing: leave them out.
@@ -42,12 +42,15 @@ export function serializeDocument(doc: LoopsDocument): string {
     return { ...rest, ...(paramMappings.length ? { paramMappings } : {}), id: s.id, name: s.name };
   });
   const signals = liveSignals(doc);
-  return JSON.stringify(
-    { app: APP, format: FILE_FORMAT, project: { songs, activeSong: doc.activeSongId, ...(parameters.length ? { parameters } : {}), ...(signals.length ? { signals } : {}) } },
-    null,
-    1,
-  );
+  return {
+    app: APP,
+    format: FILE_FORMAT,
+    project: { songs, activeSong: doc.activeSongId, ...(parameters.length ? { parameters } : {}), ...(signals.length ? { signals } : {}) },
+  };
 }
+
+/** The document as the text of a single file. */
+export const serializeDocument = (doc: LoopsDocument): string => JSON.stringify(documentData(doc), null, 1);
 
 /** A single song as a one-song file. */
 export const serializeProject = (project: Project): string => serializeDocument(singleSongDocument(project));
@@ -75,6 +78,11 @@ export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDoc
   } catch {
     throw new ProjectFileError("This file isn't a Crusty Loops project (it isn't valid JSON).");
   }
+  return readDocumentData(data, fallbackName);
+}
+
+/** Check a document's parsed contents, whether from one file or a package (projectPackage.ts). */
+export function readDocumentData(data: unknown, fallbackName: string): LoopsDocument {
   if (!isObj(data) || (data.app !== APP && !OLD_APP_NAMES.includes(data.app as string)) || !isObj(data.project)) {
     throw new ProjectFileError("This file isn't a Crusty Loops project.");
   }
