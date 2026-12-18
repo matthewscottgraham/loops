@@ -29,6 +29,8 @@ interface TransportState {
   presets: PresetInfo[];
   /** Clip whose loop is auditioning (looping alone) in the piano roll. */
   auditionClipId: string | null;
+  /** Song playing as a preview from the song picker, through the audition player; the editor stays put. */
+  previewSongId: string | null;
   /** Count-in beats still to play before the song starts (0 when not counting in). */
   countIn: number;
   /** A requested jump waiting to happen: [at tick, to tick], or null. */
@@ -49,6 +51,7 @@ export const useTransport = create<TransportState>()(() => ({
   level: 0,
   presets: [],
   auditionClipId: null,
+  previewSongId: null,
   countIn: 0,
   pendingJump: null,
   pendingSongId: null,
@@ -76,7 +79,7 @@ const LEVEL_DECAY = 0.8;
 
 export async function play() {
   if (get().playing || get().status.state !== "ready") return;
-  if (get().auditionClipId) set({ auditionClipId: null }); // the engine stops the audition itself
+  if (get().auditionClipId || get().previewSongId) set({ auditionClipId: null, previewSongId: null }); // the engine stops the audition itself
   lastLocalCommandAt = performance.now();
   lastEngineTick = get().cursorTick;
   lastEngineAt = performance.now();
@@ -92,6 +95,7 @@ export async function play() {
  */
 export async function stop() {
   if (get().auditionClipId) return stopAudition();
+  if (get().previewSongId) return stopSongPreview();
   if (!get().playing && get().stinger) {
     set({ stinger: null });
     return engine.stop();
@@ -168,7 +172,7 @@ export async function playSong(songId: string, project: Project, tick: number, w
   if (starting) {
     lastLocalCommandAt = performance.now();
     holdForCountIn = false;
-    set({ auditionClipId: null, playing: true });
+    set({ auditionClipId: null, previewSongId: null, playing: true });
     adoptCue(tick);
   }
   await engine.playSong(model, number, tick, when, fade);
@@ -272,7 +276,7 @@ export async function startAudition(clipId: string) {
   lastAuditionAt = performance.now();
   auditionSent = project;
   previewingInstrument = false;
-  set({ auditionClipId: clipId });
+  set({ auditionClipId: clipId, previewSongId: null });
   await engine.auditionStart(model);
 }
 
@@ -284,6 +288,25 @@ export async function stopAudition() {
 }
 
 
+// --- Song preview (song picker) --------------------------------------------
+
+/** Play `project` (song `songId`) from its start through the audition player, without switching to it. Stops the song. */
+export async function previewSong(songId: string, project: Project) {
+  if (get().status.state !== "ready") return;
+  if (get().playing) await stop();
+  lastLocalCommandAt = performance.now();
+  previewingInstrument = false;
+  set({ auditionClipId: null, previewSongId: songId });
+  await engine.auditionStart(compileSong(project, useSongs.getState().parameters));
+}
+
+export async function stopSongPreview() {
+  if (!get().previewSongId) return;
+  lastLocalCommandAt = performance.now();
+  set({ previewSongId: null });
+  await engine.auditionStop();
+}
+
 // --- Instrument preview (instrument card) ----------------------------------
 
 let previewingInstrument = false;
@@ -294,7 +317,7 @@ export async function previewInstrument(isDrum: boolean, program: number) {
   const { project } = useProject.getState();
   if (get().playing) await stop();
   lastLocalCommandAt = performance.now();
-  if (get().auditionClipId) set({ auditionClipId: null });
+  if (get().auditionClipId || get().previewSongId) set({ auditionClipId: null, previewSongId: null });
   previewingInstrument = true;
   await engine.auditionStart(instrumentPreviewModel(isDrum, program, { ppq: project.ppq, masterVolume: project.master.volume }));
 }
@@ -400,7 +423,7 @@ export function initTransport() {
     set((s) => ({ level: active ? Math.max(e.peak, s.level * LEVEL_DECAY) : 0 }));
     const recentLocal = performance.now() - lastLocalCommandAt < STALE_MS;
     if (recentLocal) return;
-    if (!e.auditioning && get().auditionClipId) set({ auditionClipId: null });
+    if (!e.auditioning && (get().auditionClipId || get().previewSongId)) set({ auditionClipId: null, previewSongId: null });
     if (!e.playing && get().playing) {
       // The engine stopped by itself (end of song).
       stop();

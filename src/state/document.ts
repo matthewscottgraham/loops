@@ -9,7 +9,6 @@ import { compileAudition } from "../model/compile";
 import { makeAndExportBank, renderAndExport } from "./audioExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
-import { importTuxGuitar } from "../files/tgImport";
 import type { FileKind, OpenedFile } from "../files/io";
 import { ChangedOutsideError, exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
@@ -281,7 +280,7 @@ async function songFilesAt(path: string | null): Promise<SongFiles | null> {
   }
 }
 
-/** Files opened from Finder: projects open, MIDI and TuxGuitar files import. */
+/** Files opened from Finder: projects open, MIDI files import. */
 const openPending = () => exclusive(loadPending);
 
 async function loadPending() {
@@ -289,8 +288,6 @@ async function loadPending() {
     const ext = (f.path ?? "").split(".").pop()?.toLowerCase();
     if (ext === "mid" || ext === "midi") {
       if (await settleUnsaved("import a MIDI file")) await loadImported(f, "a MIDI file", importMidi);
-    } else if (ext === "tg") {
-      if (await settleUnsaved("import a TuxGuitar file")) await loadImported(f, "a TuxGuitar file", importTuxGuitar);
     } else if (await settleUnsaved("open another project")) {
       await loadProjectFile(f);
     }
@@ -441,7 +438,6 @@ export const fileCommands = {
 
   openPending,
   importMidi: () => importSong("midi", "a MIDI file", importMidi),
-  importTuxGuitar: () => importSong("tuxguitar", "a TuxGuitar file", importTuxGuitar),
 
   /** Bring tracks and loops over from another project, into this one (ImportProjectDialog). */
   importFromProject: () =>
@@ -483,7 +479,7 @@ export const fileCommands = {
       const id = clipId ?? useRoll.getState().clipId ?? selectedClips()[0];
       const bytes = id ? exportLoopMidi(p, id) : null;
       if (!bytes) {
-        await fileIO.showMessage("Export loop", "Select a clip first: its loop is exported once through, at the tempo where the clip starts.");
+        await fileIO.showMessage("Export loop", "Select a clip first.");
         return;
       }
       const clip = p.clips.find((c) => c.id === id)!;
@@ -518,7 +514,7 @@ export const fileCommands = {
       const id = clipId ?? useRoll.getState().clipId ?? selectedClips()[0];
       const model = id ? compileAudition(p, id) : null;
       if (!model) {
-        await fileIO.showMessage("Export loop", "Select a clip first: its loop is exported once through, ready to repeat, at the tempo where the clip starts.");
+        await fileIO.showMessage("Export loop", "Select a clip first.");
         return;
       }
       const clip = p.clips.find((c) => c.id === id)!;

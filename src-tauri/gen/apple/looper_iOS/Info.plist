@@ -138,18 +138,6 @@
 			<key>LSHandlerRank</key>
 			<string>Alternate</string>
 		</dict>
-		<dict>
-			<key>CFBundleTypeExtensions</key>
-			<array>
-				<string>tg</string>
-			</array>
-			<key>CFBundleTypeName</key>
-			<string>TuxGuitar File</string>
-			<key>CFBundleTypeRole</key>
-			<string>Viewer</string>
-			<key>LSHandlerRank</key>
-			<string>Alternate</string>
-		</dict>
 	</array>
 </dict>
 </plist>

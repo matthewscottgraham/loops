@@ -67,8 +67,11 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
+      # The runtime's C test links its static library, which tests alone may not build.
       - name: Rust tests
-        run: cargo test --workspace --locked
+        run: |
+          cargo build --locked -p loops-runtime --lib
+          cargo test --workspace --locked
 
       # The app and the game runtime list every dependency's licence; a dependency change must
       # come with `npm run licenses` and the regenerated files.

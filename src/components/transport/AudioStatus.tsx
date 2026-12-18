@@ -57,7 +57,7 @@ export function AudioStatus() {
               </dl>
             )}
             {status.state === "error" && <p className="audio-error">{status.message}</p>}
-            {status.state === "loading" && <p className="audio-note">The SoundFont is loading; playback starts when it's ready.</p>}
+            {status.state === "loading" && <p className="audio-note">Playback starts once it's loaded.</p>}
             <div className="audio-actions">
               <button onClick={pick(soundfontCommands.choose)}>Choose SoundFont…</button>
               <button onClick={pick(soundfontCommands.useBundled)}>Use built-in</button>

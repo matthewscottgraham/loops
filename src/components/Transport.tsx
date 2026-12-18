@@ -12,6 +12,7 @@ import { ViewSwitch } from "./transport/ViewSwitch";
 import { MetronomeControl } from "./transport/MetronomeControl";
 import { ParametersControl } from "./transport/ParametersControl";
 import { SongSwitcher } from "./transport/SongSwitcher";
+import { AppButtons } from "./transport/AppButtons";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -73,6 +74,7 @@ export function Transport() {
       </label>
 
       <AudioStatus />
+      <AppButtons />
     </header>
   );
 }

@@ -1,4 +1,4 @@
-// Shared by the MIDI and TuxGuitar importers: turns a list of source tracks
+// Used by the MIDI importer: turns a list of source tracks
 // into a project with one track and one long clip each.
 
 import { MAX_MELODIC_TRACKS, TRACK_COLORS } from "../model/actions";

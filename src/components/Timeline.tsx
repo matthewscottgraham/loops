@@ -104,22 +104,22 @@ export function Timeline() {
           <Ruler project={project} bars={bars} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click the lane to mark a section (Intro, Verse…). Click a section for options; double-click to rename.">Sections</div>
+          <div className="row-header label" title="Double-click to mark a section; click one for options">Sections</div>
           <SectionLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click the lane to add a tempo change. Click a value to edit it; clear it to remove.">
+          <div className="row-header label" title="Double-click to add a tempo change; click one to edit">
             Tempo
             <TempoTap />
           </div>
           <TempoLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click the lane to add a time signature change. Click a value to edit it; clear it to remove.">Signature</div>
+          <div className="row-header label" title="Double-click to add a time signature change; click one to edit">Signature</div>
           <MeterLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="The song's key. Double-click the lane to change key from that bar; click a key to edit or remove it.">Key</div>
+          <div className="row-header label" title="Double-click to change key from that bar; click one to edit">Key</div>
           <KeyLane project={project} k={k} />
         </div>
 

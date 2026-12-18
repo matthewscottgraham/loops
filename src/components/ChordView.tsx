@@ -375,7 +375,7 @@ export function ChordView({ target }: { target: RollTarget }) {
           </div>
 
           <div className="cv-row cv-hits">
-            <div className="cv-label" title="When the chords are struck. With no hits, each chord is held for its whole length.">
+            <div className="cv-label" title="When chords are struck. With none, each chord holds its full length.">
               Rhythm
             </div>
             <div className="cv-lane" onPointerDown={onHitDown} onContextMenu={onHitMenu}>
@@ -457,7 +457,7 @@ export function ChordView({ target }: { target: RollTarget }) {
           Hold
         </button>
         <span className="cv-spacer" />
-        <button disabled={!pattern.chords?.length} onClick={chordEdits.toNotes} title="Write the chords out as notes to edit them one by one (the chord part is removed)">
+        <button disabled={!pattern.chords?.length} onClick={chordEdits.toNotes} title="Write the chords out as notes (removes the chord part)">
           To notes
         </button>
       </div>

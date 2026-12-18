@@ -63,7 +63,7 @@ export function DrumSoundsCard({ sounds, used, onHear }: Props) {
           </fieldset>
         ))}
       </div>
-      {used.size > 0 && <p className="roll-card-note">Sounds this loop plays stay on: clear their steps to hide them.</p>}
+      {used.size > 0 && <p className="roll-card-note">Sounds this loop plays stay shown.</p>}
     </div>
   );
 }

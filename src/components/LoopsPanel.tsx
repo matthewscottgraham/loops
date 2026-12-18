@@ -173,7 +173,7 @@ export function LoopsPanel() {
                     {
                       label: `Update from ${sources.get(menu.info.pattern.id)}`,
                       disabled: !loopSourceInfo(menu.info.pattern)?.changed,
-                      title: "Take the source loop's notes again. Edits made to this copy are replaced (undo brings them back).",
+                      title: "Take the source loop's notes again, replacing edits made here",
                       onSelect: () => updateLoopFromSource(menu.info.pattern.id),
                     },
                     { label: "Unlink from source", title: "Keep this loop as it is and stop offering updates", onSelect: () => unlinkLoop(menu.info.pattern.id) },

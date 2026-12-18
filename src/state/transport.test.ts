@@ -20,8 +20,8 @@ vi.mock("../engine/api", () => ({
     setMixer: (_m: unknown, song: number) => void sent.push(["mixer", song]),
     playStinger: async (_m: unknown, ...rest: unknown[]) => void sent.push(["stinger", ...rest]),
     playSong: async (_m: unknown, song: number, ...rest: unknown[]) => void sent.push(["play", song, ...rest]),
-    auditionStart: async () => {},
-    auditionStop: async () => {},
+    auditionStart: async () => void sent.push(["audition"]),
+    auditionStop: async () => void sent.push(["audition stop"]),
     auditionUpdate: () => {},
     setMetronome: async () => {},
   },
@@ -38,7 +38,7 @@ vi.stubGlobal("cancelAnimationFrame", () => {});
 let now = 0;
 vi.spyOn(performance, "now").mockImplementation(() => now);
 
-const { fadeOut, initTransport, play, playSong, playStinger, stop, useTransport } = await import("./transport");
+const { fadeOut, initTransport, play, playSong, playStinger, previewSong, stop, useTransport } = await import("./transport");
 const { useMetronome } = await import("./metronome");
 const { useProject } = await import("./project");
 const { useSongs } = await import("./songs");
@@ -53,6 +53,31 @@ describe("Stop", () => {
     expect(useTransport.getState()).toMatchObject({ auditionClipId: null, cursorTick: 960 });
     await stop();
     expect(useTransport.getState().cursorTick).toBe(0);
+  });
+});
+
+describe("previewing a song from the song picker", () => {
+  beforeEach(() => {
+    sent = [];
+    useTransport.setState({ status: { state: "ready" } as never, playing: false, auditionClipId: null, previewSongId: null, cursorTick: 480 });
+  });
+
+  it("plays it through the audition player, leaving the editor and cursor where they are", async () => {
+    const before = useSongs.getState().activeId;
+    await previewSong("other", useProject.getState().project);
+    expect(sent).toEqual([["audition"]]);
+    expect(useTransport.getState()).toMatchObject({ previewSongId: "other", playing: false, cursorTick: 480 });
+    expect(useSongs.getState().activeId).toBe(before);
+    await stop();
+    expect(sent.at(-1)).toEqual(["audition stop"]);
+    expect(useTransport.getState()).toMatchObject({ previewSongId: null, cursorTick: 480 });
+  });
+
+  it("ends when the song plays", async () => {
+    await previewSong("other", useProject.getState().project);
+    await play();
+    expect(useTransport.getState()).toMatchObject({ previewSongId: null, playing: true });
+    await stop();
   });
 });
 

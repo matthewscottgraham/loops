@@ -218,7 +218,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
           className={`roll-menu-button ${soundsCard ? "open" : ""}`}
           aria-haspopup="dialog"
           aria-expanded={!!soundsCard}
-          title="Choose the drum sounds every drum loop in the song shows, or a preset kit"
+          title="Drum sounds shown in every drum loop, or a preset kit"
           onClick={(e) => {
             if (soundsCard) return setSoundsCard(null);
             const r = e.currentTarget.getBoundingClientRect();

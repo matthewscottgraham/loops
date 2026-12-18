@@ -367,6 +367,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "acknowledgements", "Acknowledgements", true, None::<&str>)?,
             &MenuItem::with_id(app, "check-updates", "Check for Updates\u{2026}", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, "settings", "Settings\u{2026}", true, Some("CmdOrCtrl+,"))?,
+            &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "choose-soundfont", "Choose SoundFont…", true, None::<&str>)?,
             &MenuItem::with_id(app, "bundled-soundfont", "Use Built-in SoundFont", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
@@ -392,7 +394,6 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             &MenuItem::with_id(app, "save-as", "Save As…", true, Some("CmdOrCtrl+Shift+S"))?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(app, "import-midi", "Import MIDI…", true, Some("CmdOrCtrl+I"))?,
-            &MenuItem::with_id(app, "import-tuxguitar", "Import TuxGuitar…", true, Some("CmdOrCtrl+Shift+I"))?,
             &MenuItem::with_id(app, "import-from-project", "Import from Project…", true, None::<&str>)?,
             &MenuItem::with_id(app, "export-midi", "Export MIDI…", true, Some("CmdOrCtrl+Shift+E"))?,
             &MenuItem::with_id(app, "export-loop", "Export Selected Loop as MIDI…", true, None::<&str>)?,
@@ -463,7 +464,10 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         app,
         "Help",
         true,
-        &[&MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("CmdOrCtrl+/"))?],
+        &[
+            &MenuItem::with_id(app, "help", "Getting Started", true, None::<&str>)?,
+            &MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("CmdOrCtrl+/"))?,
+        ],
     )?;
     Menu::with_items(app, &[&app_menu, &file_menu, &song_menu, &edit_menu, &clip_menu, &window_menu, &help_menu])
 }

@@ -69,6 +69,8 @@ export interface MenuItem {
   shortcut?: string;
   /** For one-of-several choices: ticked when true. */
   checked?: boolean;
+  /** A small button at the row's end that acts without closing the menu (the song picker's preview). */
+  aside?: { label: string; icon: ReactNode; pressed: boolean; onSelect: () => void };
 }
 
 export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; onClose: () => void }) {
@@ -78,28 +80,43 @@ export function Menu({ items, onClose }: { items: (MenuItem | "separator")[]; on
         item === "separator" ? (
           <div key={i} className="menu-separator" />
         ) : (
-          <button
-            key={i}
-            role={item.checked === undefined ? "menuitem" : "menuitemradio"}
-            aria-checked={item.checked}
-            className={`menu-item ${item.danger ? "danger" : ""} ${item.checked === undefined ? "" : "checkable"}`}
-            disabled={item.disabled}
-            title={item.title}
-            onClick={() => {
-              onClose();
-              item.onSelect();
-            }}
-          >
-            {item.checked !== undefined && (
-              <span className="menu-check" aria-hidden="true">
-                {item.checked ? "✓" : ""}
-              </span>
-            )}
-            <span>{item.label}</span>
-            {item.shortcut && <span className="shortcut">{item.shortcut}</span>}
-          </button>
+          <MenuRow key={i} item={item} onClose={onClose} />
         ),
       )}
+    </div>
+  );
+}
+
+function MenuRow({ item, onClose }: { item: MenuItem; onClose: () => void }) {
+  const button = (
+    <button
+      role={item.checked === undefined ? "menuitem" : "menuitemradio"}
+      aria-checked={item.checked}
+      className={`menu-item ${item.danger ? "danger" : ""} ${item.checked === undefined ? "" : "checkable"}`}
+      disabled={item.disabled}
+      title={item.title}
+      onClick={() => {
+        onClose();
+        item.onSelect();
+      }}
+    >
+      {item.checked !== undefined && (
+        <span className="menu-check" aria-hidden="true">
+          {item.checked ? "✓" : ""}
+        </span>
+      )}
+      <span>{item.label}</span>
+      {item.shortcut && <span className="shortcut">{item.shortcut}</span>}
+    </button>
+  );
+  if (!item.aside) return button;
+  const { aside } = item;
+  return (
+    <div className="menu-row">
+      {button}
+      <button className={`icon ghost menu-aside ${aside.pressed ? "on" : ""}`} aria-label={aside.label} title={aside.label} aria-pressed={aside.pressed} onClick={aside.onSelect}>
+        {aside.icon}
+      </button>
     </div>
   );
 }

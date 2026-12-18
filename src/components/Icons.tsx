@@ -139,3 +139,18 @@ export const MenuIcon = (p: P) => (
     <path d="M2.5 4h11M2.5 8h11M2.5 12h11" strokeWidth={1.5} strokeLinecap="round" />
   </Icon>
 );
+export const HelpIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M6.3 6.3a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1v.4" />
+    <circle cx="8" cy="11.4" r=".4" fill="currentColor" />
+  </Icon>
+);
+export const SettingsIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" />
+    <circle cx="10.5" cy="4.5" r="1.5" fill="var(--panel)" />
+    <circle cx="5.5" cy="8" r="1.5" fill="var(--panel)" />
+    <circle cx="9" cy="11.5" r="1.5" fill="var(--panel)" />
+  </Icon>
+);

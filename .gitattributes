@@ -1,5 +1,4 @@
 *.sf2 filter=lfs diff=lfs merge=lfs -text
-*.tg filter=lfs diff=lfs merge=lfs -text
 *.mid filter=lfs diff=lfs merge=lfs -text
 *.midi filter=lfs diff=lfs merge=lfs -text
 *.png filter=lfs diff=lfs merge=lfs -text

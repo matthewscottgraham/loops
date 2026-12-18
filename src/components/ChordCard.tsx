@@ -318,7 +318,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
           className="primary chord-add"
           onPointerDown={(e) => drag(e, c)}
           onClick={add}
-          title={`Add at the dashed marker (the marker then moves past it, ready for the next chord), or ${dragHint}`}
+          title={`Add at the dashed marker, or ${dragHint}`}
         >
           Add {name}
         </button>

@@ -27,14 +27,6 @@
         "name": "MIDI File",
         "role": "Viewer",
         "rank": "Alternate"
-      },
-      {
-        "ext": [
-          "tg"
-        ],
-        "name": "TuxGuitar File",
-        "role": "Viewer",
-        "rank": "Alternate"
       }
     ]
   }

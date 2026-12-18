@@ -93,7 +93,7 @@ export function RollToolbar({ target }: { target: RollTarget }) {
       </span>
       {!phone && <EditorSwitch target={target} />}
       {!track.isDrum && (clip.transpose ?? 0) !== 0 && (
-        <span className="roll-group linked-note" title="The notes here are the loop's own; this clip plays them transposed (audition does too). Change it from the clip's menu in the sequence.">
+        <span className="roll-group linked-note" title="This clip plays the loop transposed. Change it from the clip's menu.">
           Plays {formatTranspose(clip.transpose!)}
           <span className="linked-word"> in this clip</span>
         </span>
@@ -215,7 +215,7 @@ function FindKeyCard({ notes, barTicks, songKey, fromBar, onUse }: { notes: Note
     return (
       <div className="roll-card key-card" role="dialog" aria-label="Find key">
         <div className="roll-card-title">Find key</div>
-        <p className="roll-card-note">Add a few more notes (at least three different ones), then look again.</p>
+        <p className="roll-card-note">Add at least three different notes first.</p>
       </div>
     );
   }

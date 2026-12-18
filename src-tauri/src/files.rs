@@ -202,7 +202,6 @@ fn reply<T: WithBytes>(item: Option<T>) -> Result<Response, String> {
 fn filter(kind: &str) -> (&'static str, &'static [&'static str]) {
     match kind {
         "midi" => ("MIDI file", &["mid", "midi"]),
-        "tuxguitar" => ("TuxGuitar file", &["tg"]),
         "audio" => ("WAV audio", &["wav"]),
         "bank" => ("Loops bank", &["loopsbank"]),
         // Saves use the first extension; .17t is the name before the rename.

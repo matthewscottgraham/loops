@@ -7,13 +7,17 @@ import { useRef, useState } from "react";
 import { useCompact } from "../../compact";
 import { MAX_SONGS } from "../../model/songs";
 import { songCommands } from "../../state/songCommands";
+import { previewSong, stopSongPreview, useTransport } from "../../state/transport";
 import { useView } from "../../state/view";
 import { addSong, duplicateSong, moveSong, switchSong, useSongs } from "../../state/songs";
+import { PlayIcon, StopIcon } from "../Icons";
 import { Menu, Popover, type MenuItem } from "../Popover";
 
 export function SongSwitcher() {
   const entries = useSongs((s) => s.entries);
   const activeId = useSongs((s) => s.activeId);
+  const previewId = useTransport((s) => s.previewSongId);
+  const ready = useTransport((s) => s.status.state === "ready");
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const active = entries.find((e) => e.id === activeId) ?? entries[0];
@@ -31,7 +35,18 @@ export function SongSwitcher() {
   if (phone && loopPage) return null;
 
   const items: (MenuItem | "separator")[] = [
-    ...entries.map((e) => ({ label: e.name, checked: e.id === activeId, onSelect: () => void switchSong(e.id) })),
+    ...entries.map((e) => ({
+      label: e.name,
+      checked: e.id === activeId,
+      onSelect: () => void switchSong(e.id),
+      // Hear another song without leaving this one.
+      aside:
+        e.id === activeId || !ready
+          ? undefined
+          : e.id === previewId
+            ? { label: `Stop “${e.name}”`, icon: <StopIcon size={11} />, pressed: true, onSelect: () => void stopSongPreview() }
+            : { label: `Preview “${e.name}”`, icon: <PlayIcon size={12} />, pressed: false, onSelect: () => void previewSong(e.id, e.project) },
+    })),
     "separator",
     { label: "New Song", onSelect: () => void addSong(), disabled: full, title: "An empty song at this song's tempo and key" },
     { label: `Duplicate “${active.name}”`, onSelect: () => void duplicateSong(active.id), disabled: full, title: "A copy of this song to try changes on" },

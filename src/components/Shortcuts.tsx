@@ -28,10 +28,10 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       ["A", "Show / hide the selected track's automation lanes"],
       ["Click · drag · double-click", "Automation: add a point · box-select (⇧ adds) · delete a point"],
       ["Drag points · ⇧-click", "Automation: move the selection (⇧ fine, ⌘ no snap) · add or remove a point"],
-      ["Drag a segment's middle", "Automation: bend it into a curve (or ⌥-drag the segment); double-click to straighten"],
+      ["Drag a segment's middle", "Automation: bend into a curve; double-click to straighten"],
       ["Follow button (beside Snap)", "Automation moves, copies and pastes with clips · or stays put"],
       ["⌘E", "Extract loop from the loop region"],
-      ["E or double-click", "Open the clip in the loop editor (E again closes it). While it's open, selecting a clip shows its loop"],
+      ["E or double-click", "Open the clip in the loop editor (E again closes it)"],
       ["⌘C ⌘X ⌘V", "Copy, cut, paste at the playhead"],
       ["⌫", "Delete"],
       ["⌘A · Esc", "Select all · clear selection"],
@@ -59,7 +59,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
     rows: [
       ["⌘N ⌘O", "New · open project"],
       ["⌘S ⇧⌘S", "Save · save as"],
-      ["⌘I · ⇧⌘I", "Import MIDI · TuxGuitar"],
+      ["⌘I", "Import MIDI"],
       ["⇧⌘E · ⌥⌘E", "Export MIDI · audio"],
       ["⌥⌘N", "New song"],
       ["⇧⌘] · ⇧⌘[", "Next · previous song"],
@@ -69,7 +69,8 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
   },
 ];
 
-export const toggleShortcuts = () => useView.setState((s) => ({ shortcutsOpen: !s.shortcutsOpen }));
+export const toggleShortcuts = () => useView.setState((s) => ({ shortcutsOpen: !s.shortcutsOpen, settingsOpen: false, helpOpen: false }));
+export const openShortcuts = () => useView.setState({ shortcutsOpen: true });
 const close = () => useView.setState({ shortcutsOpen: false });
 
 export function Shortcuts() {

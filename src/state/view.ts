@@ -11,6 +11,10 @@ interface ViewState {
   selectedClipIds: string[];
   snap: SnapMode;
   shortcutsOpen: boolean;
+  /** The Settings card. */
+  settingsOpen: boolean;
+  /** The Help card (a short tutorial). */
+  helpOpen: boolean;
   /** The Acknowledgements sheet (third-party licences). */
   acknowledgementsOpen: boolean;
   /** The Loops panel beside the timeline. */
@@ -29,6 +33,8 @@ export const useView = create<ViewState>()(() => ({
   selectedClipIds: [],
   snap: "bar",
   shortcutsOpen: false,
+  settingsOpen: false,
+  helpOpen: false,
   acknowledgementsOpen: false,
   loopsPanel: false,
   playPanel: false,

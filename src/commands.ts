@@ -7,6 +7,8 @@ import type { CommandId } from "./commandIds";
 import { automationEdits, automationFocused } from "./state/automation";
 import { openAcknowledgements } from "./components/Acknowledgements";
 import { toggleShortcuts } from "./components/Shortcuts";
+import { toggleHelp } from "./components/HelpCard";
+import { toggleSettings } from "./components/SettingsCard";
 import { clipEdits } from "./state/clipEdits";
 import { fileCommands } from "./state/document";
 import { useProject } from "./state/project";
@@ -91,7 +93,6 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   save: fileCommands.save,
   "save-as": fileCommands.saveAs,
   "import-midi": fileCommands.importMidi,
-  "import-tuxguitar": fileCommands.importTuxGuitar,
   "import-from-project": fileCommands.importFromProject,
   "song-new": songCommands.add,
   "song-duplicate": songCommands.duplicate,
@@ -117,6 +118,8 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   acknowledgements: openAcknowledgements,
   "check-updates": () => checkForUpdates(true),
   shortcuts: toggleShortcuts,
+  settings: toggleSettings,
+  help: toggleHelp,
   quit: fileCommands.quit,
   "close-requested": fileCommands.quit,
   "open-pending": fileCommands.openPending,

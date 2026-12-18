@@ -49,14 +49,42 @@ fn the_header_is_up_to_date() {
     assert!(current == generated(), "include/loops.h is out of date: run this test with UPDATE_HEADER=1");
 }
 
+/// The most recently built `libloops_runtime*.a` under `dir`, a few levels down.
+#[cfg(unix)]
+fn newest_static_library(dir: &Path) -> Option<PathBuf> {
+    fn walk(dir: &Path, depth: u32, found: &mut Vec<(std::time::SystemTime, PathBuf)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if path.is_dir() {
+                if depth > 0 {
+                    walk(&path, depth - 1, found);
+                }
+            } else if name.starts_with("libloops_runtime")
+                && name.ends_with(".a")
+                && let Ok(modified) = entry.metadata().and_then(|m| m.modified())
+            {
+                found.push((modified, path));
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(dir, 3, &mut found);
+    found.into_iter().max_by_key(|(modified, _)| *modified).map(|(_, path)| path)
+}
+
 /// Compile smoke.c against the header and the library, and run it.
 #[cfg(unix)]
 #[test]
 fn c_can_use_it() {
     use std::process::Command;
-    // This test is in target/<profile>/deps, and the library beside or above it.
+    // The newest static library in this profile's output (`cargo build` puts it
+    // in target/<profile>; tests leave it nearer the test, where Cargo's layout says).
     let deps: PathBuf = std::env::current_exe().unwrap().parent().unwrap().into();
-    let library = [deps.join("libloops_runtime.a"), deps.join("../libloops_runtime.a")].into_iter().find(|p| p.exists()).expect("the static library");
+    let profile = deps.parent().unwrap();
+    let library = newest_static_library(profile).expect("the static library: run `cargo build -p loops-runtime` first");
     let dir = deps.join(format!("loops-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (program, bank) = (dir.join("smoke"), dir.join("test.loopsbank"));

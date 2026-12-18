@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/matthewscottgraham/loops/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewscottgraham/loops/actions/workflows/ci.yml)
 
-Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (Crusty Loops → Choose SoundFont… on the Mac, or the audio status menu).
+Sketch songs from MIDI loops on macOS, Windows, iPhone and iPad, and make music that follows a game. Write a loop, place linked copies of it on the timeline, and arrange, mix and export the song. Give a project several songs, sections that loop or jump, parameters and signals, then export it as a bank for the Unity package. Sound comes from a built-in General MIDI SoundFont, or any `.sf2` you choose (in Settings).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/arrange-dark.png"><img alt="The arrangement: tracks of linked loops, with volume and pan automation lanes open" src="docs/screenshots/arrange-light.png"></picture>
 
@@ -11,8 +11,11 @@ Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place link
 - **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Drag loops in from the Loops panel, change a loop's length by dragging a clip's right edge, and split, transpose or mute single clips. Extract loop turns part of the song into a new loop. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo (with tap tempo), time signature and key can change during the song.
 - **Write loops:** a piano roll that snaps to the grid, shades notes outside the song's key and moves notes by steps of its scale, with a collapsible velocity lane and the other tracks drawn faintly behind. A Chords view builds a loop from chord blocks played as block chords or arpeggios. Drum loops open in a step grid.
 - **Mix:** volume, pan, mute, solo, and reverb and chorus sends per track, plus automation lanes for volume, pan, reverb, chorus and vibrato: box-select, move, copy and paste points, and bend segments into curves. Automation moves, copies and pastes with the clips above it (toggle beside Snap). The master has low-pass and high-pass filter lanes for sweeps across the whole mix. Up to 15 instrument tracks (one MIDI channel each) and any number of drum tracks. Play with the metronome on, with a count-in.
-- **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark (Crusty Loops → Appearance on the Mac, the File menu on iPhone and iPad).
-- **Files:** projects save as `.loops` files; on the Mac, new ones are packages with a file per song, made for git (File → Export as Single File… makes one to send). There is Open Recent and autosave, and crash recovery keeps a copy of changes not saved yet. Imports MIDI (controller changes become automation lanes) and TuxGuitar (`.tg` 0.9–1.1), and brings tracks and loops over from other Loops songs (File → Import from Project…). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
+- **Songs:** a project holds several songs, each with its own undo history. Switch, add, duplicate or reorder them from the song button in the top bar, and preview one there without leaving the song you're in. Copy tracks and loops between songs, and update a copy when its source changes.
+- **Interactive music:** a section can loop or go to another when it ends. Parameters (Intensity, Danger…) are 0–1 controls that move track volumes and sends, the master volume and filters, or the tempo. Signals start songs, jump to sections at the next beat, bar or section end (cut or crossfade), set parameters, fade out, or play stingers that land on their hit point. Play mode fires them as a game would.
+- **For games:** File → Export Bank for Games… writes every song with its parameters, signals and the sounds it uses as one `.loopsbank`. The runtime (`crates/loops-runtime`, MIT) plays it from C, and the Unity package wraps it (see [Unity](#unity)).
+- **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark in Settings (⌘, on the Mac, the button at the end of the top bar, or the File menu on iPhone and iPad).
+- **Files:** projects save as `.loops` files; on the Mac, new ones are packages with a file per song, made for git (File → Export as Single File… makes one to send). There is Open Recent and autosave, and crash recovery keeps a copy of changes not saved yet. Imports MIDI (controller changes become automation lanes) and brings tracks and loops over from other Loops songs (File → Import from Project…). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
 
 | Loop editor | Drum steps |
 |---|---|
@@ -20,7 +23,7 @@ Sketch songs from MIDI loops on macOS, iPhone and iPad. Write a loop, place link
 | **Master filters** | **Import from Project** |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/filters-dark.png"><img alt="Low-pass and high-pass automation lanes open under the Master row" src="docs/screenshots/filters-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/import-dark.png"><img alt="The Import from Project dialog, listing another song's tracks and loops" src="docs/screenshots/import-light.png"></picture> |
 
-Press **⌘/** (or **?**) in the app for every keyboard shortcut. [DESIGN.md](DESIGN.md) has the design, the file formats and how each feature works.
+Help → Getting Started (or the help button in the top bar) walks through the basics; press **⌘/** for every keyboard shortcut. [DESIGN.md](DESIGN.md) has the design, the file formats and how each feature works.
 
 ## Install
 
@@ -107,7 +110,7 @@ The images above come from `npm run screenshots` (needs Google Chrome). It build
 | `src/model/` | Project types, time maps, automation, the compiler to the engine's format, edit recipes, the undo store |
 | `src/state/` | App stores: project, transport and engine sync, view, piano roll |
 | `src/components/` | The UI: transport, timeline, track headers, piano roll, step grid |
-| `src/files/` | The `.loops` format, MIDI and TuxGuitar reading and writing, export |
+| `src/files/` | The `.loops` format, MIDI reading and writing, export |
 | `crates/loops-engine/` | The audio engine (MIT): real-time sequencer, synth (rustysynth), master bus, offline rendering for WAV export. Owns no thread or device; the host's audio callback pulls frames |
 | `crates/loops-runtime/` | Plays exported banks in games (MIT): a C library ([header](crates/loops-runtime/include/loops.h)) and `loops-render`, which plays a bank to a WAV file |
 | `integrations/unity/` | The Unity package (MIT): `LoopsPlayer`, the `.loopsbank` importer, an inspector and a sample |

@@ -15,7 +15,6 @@ export const COMMAND_IDS = [
   "save",
   "save-as",
   "import-midi",
-  "import-tuxguitar",
   "import-from-project",
   "song-new",
   "song-duplicate",
@@ -41,6 +40,8 @@ export const COMMAND_IDS = [
   "acknowledgements",
   "check-updates",
   "shortcuts",
+  "settings",
+  "help",
   "quit",
   // Sent by the Rust side, not a menu item.
   "close-requested",

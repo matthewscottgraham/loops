@@ -44,7 +44,7 @@ export function SectionLane({ project, k }: { project: Project; k: number }) {
     const setEnd = (label: string, end: SectionEnd | null) => edit(label, (d) => setSectionEnd(d, id, end));
     const ends: MenuItem[] = [
       { label: "Carry on at the end", checked: !current, title: "Play on into what follows", onSelect: () => setEnd(`“${name}” carries on`, null) },
-      { label: "Loop at the end", checked: current?.kind === "loop", title: "Play it again and again, until told to go elsewhere (the loop region, when on, wins)", onSelect: () => setEnd(`Loop “${name}”`, { kind: "loop" }) },
+      { label: "Loop at the end", checked: current?.kind === "loop", title: "Repeat until a jump or signal moves on", onSelect: () => setEnd(`Loop “${name}”`, { kind: "loop" }) },
       ...sections
         .filter((s) => s.id !== id)
         .map((s): MenuItem => ({
@@ -75,7 +75,7 @@ export function SectionLane({ project, k }: { project: Project; k: number }) {
       },
       { label: "Rename", onSelect: () => setRenaming(id) },
       "separator",
-      { label: "Duplicate section", title: "Insert a linked copy of these bars after it, moving the rest of the song later", onSelect: () => edit(`Duplicate “${name}”`, (d) => void duplicateSection(d, id)) },
+      { label: "Duplicate section", title: "Insert a linked copy after it; the rest moves later", onSelect: () => edit(`Duplicate “${name}”`, (d) => void duplicateSection(d, id)) },
       { label: "Remove marker", title: "Keep the music, drop the name", onSelect: () => edit("Remove section marker", (d) => removeSection(d, id)) },
       { label: "Delete section and its bars", danger: true, title: "Remove these bars and move the rest of the song up", onSelect: () => edit(`Delete “${name}”`, (d) => deleteSection(d, id)) },
     ];

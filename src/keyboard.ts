@@ -26,12 +26,12 @@ const META_COMMANDS: Record<string, CommandId> = {
   s: "save",
   i: "import-midi",
   "/": "shortcuts",
+  ",": "settings",
 };
 const SHIFT_META_COMMANDS: Record<string, CommandId> = {
   z: "redo",
   s: "save-as",
   e: "export-midi",
-  i: "import-tuxguitar",
   // ⇧⌘] and ⇧⌘[: the shifted keys read as braces on most layouts.
   "]": "song-next",
   "}": "song-next",

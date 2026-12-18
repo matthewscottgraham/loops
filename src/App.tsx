@@ -1,5 +1,7 @@
 import { Acknowledgements } from "./components/Acknowledgements";
 import { Shortcuts } from "./components/Shortcuts";
+import { HelpCard } from "./components/HelpCard";
+import { SettingsCard } from "./components/SettingsCard";
 import { AudioExportDialog } from "./components/AudioExportDialog";
 import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { SelectionBar } from "./components/CommandBar";
@@ -17,6 +19,8 @@ import "./styles.css";
 export default function App() {
   const shortcutsOpen = useView((s) => s.shortcutsOpen);
   const acknowledgementsOpen = useView((s) => s.acknowledgementsOpen);
+  const settingsOpen = useView((s) => s.settingsOpen);
+  const helpOpen = useView((s) => s.helpOpen);
 
   return (
     <div className="app">
@@ -26,6 +30,8 @@ export default function App() {
       {/* iPhone/iPad: no keyboard or right-click, so selections get an edit bar. */}
       {shareInsteadOfSave && <SelectionBar />}
       {shortcutsOpen && <Shortcuts />}
+      {settingsOpen && <SettingsCard />}
+      {helpOpen && <HelpCard />}
       {acknowledgementsOpen && <Acknowledgements />}
       <AudioExportDialog />
       <ImportProjectDialog />

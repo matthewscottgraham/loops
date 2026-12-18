@@ -11,24 +11,19 @@ import { useView } from "../state/view";
 import { useProject } from "../state/project";
 import { Menu, Popover } from "./Popover";
 import { engine } from "../engine/api";
-import { currentAppearance, setAppearance, type Appearance } from "../theme/applyTheme";
 import { openAcknowledgements } from "./Acknowledgements";
+import { toggleHelp } from "./HelpCard";
+import { toggleSettings } from "./SettingsCard";
 
 /**
  * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
  * is automatic (document.ts), so it has New, Open, Save As, Import from
  * Project and Share; Share
- * opens its own list (the project, or the song or a loop as MIDI or audio), and
- * Appearance picks light, dark or follow the system; Acknowledgements shows
- * the licences of what the app is built with.
+ * opens its own list (the project, or the song or a loop as MIDI or audio).
+ * Settings, Getting Started and Acknowledgements follow; on a phone the top
+ * bar has no room for its own Settings and Help buttons.
  */
-type Page = "file" | "share" | "appearance";
-
-const APPEARANCE_ITEMS: { value: Appearance; label: string }[] = [
-  { value: "system", label: "Match System" },
-  { value: "light", label: "Light" },
-  { value: "dark", label: "Dark" },
-];
+type Page = "file" | "share";
 
 export function FileMenuButton() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -54,7 +49,7 @@ export function FileMenuButton() {
         aria-label="File"
         aria-haspopup="menu"
         aria-expanded={!!at}
-        title="New, open, save as, share and appearance"
+        title="New, open, save as, share and settings"
         onClick={() => (at ? close() : open("file"))}
       >
         {phone ? <MenuIcon size={18} /> : "File"}
@@ -73,12 +68,11 @@ export function FileMenuButton() {
                     "separator",
                     { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
                     "separator",
-                    { label: "Appearance…", onSelect: () => open("appearance"), title: "Light, dark or follow the system" },
+                    { label: "Settings…", onSelect: toggleSettings },
+                    { label: "Getting Started", onSelect: toggleHelp },
                     { label: "Acknowledgements", onSelect: openAcknowledgements, title: "Licences of the sounds and libraries in Crusty Loops" },
                   ]
-                : page === "appearance"
-                  ? APPEARANCE_ITEMS.map(({ value, label }) => ({ label, checked: currentAppearance() === value, onSelect: () => setAppearance(value) }))
-                  : [
+                : [
                     { label: "Project (.loops)", onSelect: fileCommands.exportProject, title: "Opens in Crusty Loops on the Mac" },
                     "separator",
                     { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },

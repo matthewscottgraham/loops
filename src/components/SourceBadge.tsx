@@ -19,7 +19,7 @@ export function SourceBadge({ pattern, compact = false }: { pattern: Pattern; co
         e.stopPropagation();
         updateLoopFromSource(pattern.id);
       }}
-      title={`The loop it was copied from changed in “${info.songName}”. Update replaces this loop's notes with those (edits made here go; undo brings them back).`}
+      title={`Changed in “${info.songName}”. Update takes its notes again, replacing edits made here.`}
       aria-label={`Changed in ${info.songName}: update this loop`}
     >
       {compact ? "Update" : <>Changed in “{info.songName}” · <strong>Update</strong></>}

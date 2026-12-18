@@ -568,6 +568,10 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 }
 .menu-item .shortcut { color: var(--faint); font-size: 12px; }
 .menu-item.checkable { justify-content: flex-start; gap: 6px; }
+.menu-row { display: flex; align-items: center; gap: 2px; }
+.menu-row .menu-item { flex: 1; min-width: 0; }
+.menu-aside { flex-shrink: 0; color: var(--muted); }
+.menu-aside.on { color: var(--meter-ok); }
 .menu-check { width: 12px; flex-shrink: 0; color: var(--accent-text); }
 .menu-item:hover:not(:disabled) { background: var(--panel-3); }
 .menu-item.danger { color: var(--danger-text); }
@@ -700,6 +704,37 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .roll-scroll { position: relative; overflow: auto; min-height: 0; min-width: 0; }
 .roll-grid { position: sticky; top: 0; left: 0; display: block; }
 .roll-vel { display: block; border-top: 1px solid var(--line); cursor: ns-resize; }
+
+/* Settings and Help cards (SettingsCard.tsx, HelpCard.tsx) */
+.card {
+  width: min(460px, calc(100vw - 48px - var(--safe-left, 0px) - var(--safe-right, 0px)));
+  max-height: calc(100vh - 48px);
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  padding: 16px 22px 20px;
+}
+.card header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.card h2 { font-size: 15px; font-weight: 600; margin: 0; }
+.card section { padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.card section:last-child { border-bottom: none; padding-bottom: 0; }
+.card h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+.card .segmented.full button { height: 32px; }
+.settings-value { margin: 0 0 8px; overflow-wrap: anywhere; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.settings-actions button { height: 32px; }
+.help-card { width: min(520px, calc(100vw - 48px - var(--safe-left, 0px) - var(--safe-right, 0px))); }
+.help-steps { margin: 8px 0 0; padding-left: 20px; }
+.help-steps li { padding: 6px 0 6px 4px; }
+.help-steps li::marker { color: var(--muted); font-weight: 600; }
+.help-steps h3 { color: var(--text); font-size: 13px; margin: 0 0 2px; }
+.help-steps p { margin: 0; color: var(--muted); line-height: 1.45; }
+.help-card footer { margin-top: 12px; display: flex; justify-content: flex-end; }
+.help-card footer button { height: 32px; }
+.app-buttons { gap: 2px; }
+.app-version { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; margin-right: 4px; }
 
 /* Keyboard shortcuts sheet */
 .overlay {
@@ -895,7 +930,7 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   /* Transport: one row, nothing clipped. Drop the seconds readout, the Loop
      label, the Master label and meter, and the audio dot unless something's wrong. */
   .transport { gap: 8px; padding: 5px 8px; }
-  .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready { display: none; }
+  .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready, .transport .app-buttons { display: none; }
   .position { padding: 3px 8px; }
   .song-switcher { max-width: 120px; padding: 4px 8px; }
   .song-switcher .song-count { display: none; }
