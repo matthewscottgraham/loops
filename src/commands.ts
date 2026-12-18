@@ -15,6 +15,7 @@ import { useProject } from "./state/project";
 import { loopShown, noteEdits } from "./state/roll";
 import { soundfontCommands } from "./state/soundfont";
 import { useView } from "./state/view";
+import { toggleTrackHeaders } from "./state/trackHeaders";
 import { setAppearance } from "./theme/applyTheme";
 import { checkForUpdates } from "./state/updates";
 
@@ -120,6 +121,7 @@ const COMMANDS: Record<CommandId, () => unknown> = {
   shortcuts: toggleShortcuts,
   settings: toggleSettings,
   help: toggleHelp,
+  "toggle-track-headers": toggleTrackHeaders,
   quit: fileCommands.quit,
   "close-requested": fileCommands.quit,
   "open-pending": fileCommands.openPending,

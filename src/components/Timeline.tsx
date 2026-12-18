@@ -1,21 +1,22 @@
 // The arrangement: ruler, marker lanes (sections, tempo, signature, key),
 // track lanes and playhead, with zoom. The pieces are in ./timeline.
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { songEndTick } from "../model/compile";
 import { barLines, barToTick, tickToBar, type SnapMode } from "../model/time";
 import { useProject } from "../state/project";
 import { setAutomationFollows } from "../state/automation";
 import { setFocus, setSnap, setZoom, useView, zoomBy } from "../state/view";
-import { FollowIcon } from "./Icons";
+import { FollowIcon, PlusIcon, SidebarIcon } from "./Icons";
 import { InstrumentCard } from "./InstrumentCard";
-import { headerWidth, useCompact } from "../compact";
+import { toggleTrackHeaders, useHeaderWidth, useHeadersCollapsed } from "../state/trackHeaders";
 import { TrackLanes } from "./Clips";
 import { LoopsPanel } from "./LoopsPanel";
 import { PlayPanel } from "./PlayPanel";
 import { ZoomControls } from "./ZoomControls";
 import { ArrangeShelf } from "./timeline/ArrangeShelf";
 import { Grid } from "./timeline/Grid";
+import { HeaderResize } from "./timeline/HeaderResize";
 import { KeyLane } from "./timeline/KeyLane";
 import { MeterLane } from "./timeline/MeterLane";
 import { Playhead } from "./timeline/Playhead";
@@ -34,7 +35,8 @@ export function Timeline() {
   const pxPerQuarter = useView((s) => s.pxPerQuarter);
   const snap = useView((s) => s.snap);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const headerW = headerWidth(useCompact());
+  const headerW = useHeaderWidth();
+  const collapsed = useHeadersCollapsed();
   const { ppq, meterMap } = project;
   const k = pxPerQuarter / ppq; // px per tick
 
@@ -63,7 +65,7 @@ export function Timeline() {
   const [addingTrack, setAddingTrack] = useState(false);
 
   return (
-    <div className="timeline-area">
+    <div className={`timeline-area ${collapsed ? "headers-collapsed" : ""}`} style={{ "--header-w": `${headerW}px` } as CSSProperties}>
     <div className="timeline-wrap">
     <div className="timeline" ref={scrollRef} onPointerDownCapture={() => setFocus("timeline")}>
       <div className="timeline-content" style={{ width: headerW + width }}>
@@ -75,13 +77,25 @@ export function Timeline() {
         <div className="row ruler-row">
           <div className="row-header zoom">
             <button
+              className="ghost headers-toggle"
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? t("Expand track headers") : t("Collapse track headers")}
+              title={collapsed ? t("Expand track headers (⌘\\)") : t("Collapse track headers (⌘\\)")}
+              onClick={toggleTrackHeaders}
+            >
+              <SidebarIcon expand={collapsed} />
+            </button>
+            <button
               className="add-track-button"
               aria-haspopup="dialog"
               aria-expanded={addingTrack}
+              aria-label={t("Add Track")}
               title={t("Add an instrument or drum track")}
               onClick={() => setAddingTrack(true)}
             >
-              {t("+ Add Track")}
+              {/* The row's width picks one (styles.css). */}
+              <span className="add-label" aria-hidden="true">{t("+ Add Track")}</span>
+              <span className="add-icon"><PlusIcon /></span>
             </button>
             <label className="snap" title={t("Snap clips to the grid")}>
               <span className="snap-label">{t("Snap")}</span>
@@ -105,22 +119,22 @@ export function Timeline() {
           <Ruler project={project} bars={bars} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title={t("Double-click to mark a section; click one for options")}>{t("Sections")}</div>
+          <div className="row-header label" title={t("Double-click to mark a section; click one for options")}><span className="row-label">{t("Sections")}</span></div>
           <SectionLane project={project} k={k} />
         </div>
         <div className="row lane-row">
           <div className="row-header label" title={t("Double-click to add a tempo change; click one to edit")}>
-            {t("Tempo")}
+            <span className="row-label">{t("Tempo")}</span>
             <TempoTap />
           </div>
           <TempoLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title={t("Double-click to add a time signature change; click one to edit")}>{t("Signature")}</div>
+          <div className="row-header label" title={t("Double-click to add a time signature change; click one to edit")}><span className="row-label">{t("Signature")}</span></div>
           <MeterLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title={t("Double-click to change key from that bar; click one to edit")}>{t("Key")}</div>
+          <div className="row-header label" title={t("Double-click to change key from that bar; click one to edit")}><span className="row-label">{t("Key")}</span></div>
           <KeyLane project={project} k={k} />
         </div>
 
@@ -129,6 +143,7 @@ export function Timeline() {
         <Playhead k={k} scrollRef={scrollRef} />
       </div>
     </div>
+    {!collapsed && <HeaderResize width={headerW} />}
     <ZoomControls className="floating" fit={t("Zoom to fit the song")} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
     </div>
     {addingTrack && <InstrumentCard onClose={() => setAddingTrack(false)} />}

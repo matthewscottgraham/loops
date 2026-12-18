@@ -1,6 +1,6 @@
 // Compact layout for small screens (a phone in landscape is ~380px tall).
 // The CSS uses the same media query; components that size things in JS
-// (the track header width, the piano roll's lanes) read it through useCompact.
+// (the track header column, the piano roll's lanes) read it through useCompact.
 import { useSyncExternalStore } from "react";
 
 export const COMPACT_QUERY = "(max-height: 520px), (max-width: 700px)";
@@ -18,6 +18,3 @@ const subscribe = (onChange: () => void) => {
 };
 
 export const useCompact = () => useSyncExternalStore(subscribe, isCompact);
-
-/** Width of the track header column; matches --header-w in styles.css. */
-export const headerWidth = (compact: boolean) => (compact ? 176 : 240);

@@ -6,6 +6,7 @@ import { DEFAULT_REVERB, MAX_BUSES, type Track } from "../model/types";
 import { useProject } from "../state/project";
 import { DEFAULT_VOLUME, instrumentLimitHint, trackEdits } from "../state/trackEdits";
 import { selectTrack, useView } from "../state/view";
+import { useHeadersCollapsed } from "../state/trackHeaders";
 import { InlineEdit } from "./InlineEdit";
 import { InstrumentCard } from "./InstrumentCard";
 import { instrumentName, useInstrumentLists } from "./instrumentLists";
@@ -31,6 +32,8 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
   const lanesOpen = useProject((s) => !!s.project.view?.lanes?.[track.id]);
   const anyAutomation = !!track.automation && Object.keys(track.automation).length > 0;
   const panAuto = isAutomated(track, "pan");
+  // Collapsed: the name (it opens the track's menu), then M S and FX A.
+  const collapsed = useHeadersCollapsed();
 
   const openAt = (kind: "menu" | "instrument" | "fx", e: React.MouseEvent) => {
     e.preventDefault();
@@ -45,7 +48,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
 
   return (
     <div
-      className={`row-header track-header ${selected ? "selected" : ""}`}
+      className={`row-header track-header ${selected ? "selected" : ""} ${collapsed ? "collapsed" : ""}`}
       style={{ borderLeftColor: track.color }}
       onPointerDown={() => selectTrack(track.id)}
       onContextMenu={(e) => openAt("menu", e)}
@@ -54,7 +57,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
         {renaming ? (
           <InlineEdit
             value={track.name}
-            width={150}
+            width={collapsed ? 52 : 150}
             style={{ position: "static" }}
             onCancel={() => setRenaming(false)}
             onCommit={(name) => {
@@ -62,11 +65,24 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
               trackEdits.rename(track, name);
             }}
           />
+        ) : collapsed ? (
+          <button
+            className="name ghost"
+            onClick={(e) => openAt("menu", e)}
+            onDoubleClick={() => setRenaming(true)}
+            title={track.name}
+            aria-label={t("Options for {track}", { track: track.name })}
+            aria-haspopup="menu"
+            aria-expanded={open?.kind === "menu"}
+          >
+            {track.name}
+          </button>
         ) : (
           <div className="name" onDoubleClick={() => setRenaming(true)} title={t("Double-click to rename")}>
             {track.name}
           </div>
         )}
+        {!collapsed && (
         <button
           className="instrument"
           onClick={(e) => openAt("instrument", e)}
@@ -79,9 +95,12 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           <span className="label">{instrumentName(track, lists)}</span>
           <CaretIcon />
         </button>
+        )}
+        {!collapsed && (
         <button className="more ghost" onClick={(e) => openAt("menu", e)} title={t("Track options")} aria-label={t("Options for {track}", { track: track.name })} aria-haspopup="menu" aria-expanded={open?.kind === "menu"}>
           <MoreIcon />
         </button>
+        )}
       </div>
       <div className="controls">
         <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => trackEdits.toggleMute(track)} title={t("Mute")} aria-label={t("Mute {track}", { track: track.name })} aria-pressed={track.mute}>
@@ -110,6 +129,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           A
         </button>
       </div>
+      {!collapsed && (
       <div className="mix">
         {/* Visible names for the sliders; aria-label still gives the track. */}
         <div className="mix-field vol-field">
@@ -138,6 +158,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
           />
         </div>
       </div>
+      )}
 
       {open?.kind === "instrument" && <InstrumentCard track={track} onClose={close} />}
       {open?.kind === "fx" && (
@@ -147,7 +168,7 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
       )}
       {open?.kind === "menu" && (
         <Popover at={open.at} onClose={close} anchor={open.anchor}>
-          <TrackMenu track={track} index={index} count={count} onClose={close} onRename={() => setRenaming(true)} />
+          <TrackMenu track={track} index={index} count={count} onClose={close} onRename={() => setRenaming(true)} onInstrument={collapsed ? () => setOpen({ kind: "instrument", at: open.at, anchor: null }) : undefined} />
         </Popover>
       )}
     </div>
@@ -224,14 +245,17 @@ function busItems(track: Track, buses: { id: string; name: string }[], edit: Ret
   ];
 }
 
-function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; index: number; count: number; onClose: () => void; onRename: () => void }) {
+/** onInstrument: the collapsed header has no instrument button, so the menu offers it. */
+function TrackMenu({ track, index, count, onClose, onRename, onInstrument }: { track: Track; index: number; count: number; onClose: () => void; onRename: () => void; onInstrument?: () => void }) {
   const project = useProject((s) => s.project);
   const edit = useProject((s) => s.edit);
   const canMelodic = canAddMelodic(project);
   const songs = useSongs((s) => s.entries);
   const activeSong = useSongs((s) => s.activeId);
   const others = songs.filter((s) => s.id !== activeSong);
+  const lists = useInstrumentLists();
   const items: (MenuItem | "separator")[] = [
+    ...(onInstrument ? [{ label: t("Instrument: {instrument}…", { instrument: instrumentName(track, lists) }), onSelect: onInstrument }] : []),
     { label: t("Rename"), onSelect: onRename },
     {
       label: t("Duplicate"),

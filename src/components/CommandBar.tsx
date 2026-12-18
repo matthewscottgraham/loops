@@ -2,7 +2,8 @@
 // the transport, and an edit bar that floats up while clips or notes are
 // selected (there's no ⌘C, ⌫ or right-click to reach those otherwise).
 import { useLayoutEffect, useRef, useState } from "react";
-import { headerWidth, isCompact, useCompact } from "../compact";
+import { useCompact } from "../compact";
+import { headerWidth } from "../state/trackHeaders";
 import { MenuIcon } from "./Icons";
 import { clipEdits, selectedClips } from "../state/clipEdits";
 import { fileCommands } from "../state/document";
@@ -188,7 +189,7 @@ function useLanesBox(on: boolean) {
     if (!el) return;
     const measure = () => {
       const r = el.getBoundingClientRect();
-      const left = r.left + headerWidth(isCompact());
+      const left = r.left + headerWidth();
       setBox({ left, width: Math.max(0, r.right - left) });
     };
     measure();

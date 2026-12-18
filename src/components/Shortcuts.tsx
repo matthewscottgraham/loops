@@ -38,6 +38,7 @@ const SECTIONS: { title: string; rows: Row[] }[] = [
       [msg("⌘A · Esc"), msg("Select all · clear selection")],
       [msg("Double-click Sections lane"), msg("Mark a section (click it for loop, duplicate, delete)")],
       [msg("Drag from the Loops panel"), msg("Place a linked copy of a loop")],
+      ["⌘\\", msg("Collapse or expand the track headers (drag their edge to resize)")],
     ],
   },
   {

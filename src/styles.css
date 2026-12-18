@@ -544,6 +544,57 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .track-header button.instrument .label { overflow: hidden; text-overflow: ellipsis; }
 .kind-tag { font-size: 11px; font-weight: 600; padding: 0 3px; border-radius: 2px; border: 1px solid var(--line); color: var(--muted); line-height: 14px; }
 
+/* ── Collapsed track headers (state/trackHeaders.ts) ──
+   A strip with the name, M S and FX A; the rest waits for the expanded column. */
+.row-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headers-toggle { flex: none; }
+.row-header.zoom .headers-toggle { width: 24px; height: 22px; }
+/* The top row fits what it can in the column's width: the Snap label goes first,
+   then Add Track becomes +, and the strip keeps only the toggle and +. */
+.row-header.zoom { container-type: inline-size; }
+.add-track-button .add-icon { display: none; }
+@container (max-width: 260px) { .timeline-area .snap-label { display: none; } }
+@container (max-width: 214px) {
+  .timeline-area .add-track-button .add-label { display: none; }
+  .timeline-area .add-track-button .add-icon { display: inline-grid; }
+  .timeline-area .row-header.zoom .add-track-button { width: 24px; height: 22px; padding: 0; display: inline-grid; place-items: center; }
+}
+@container (max-width: 120px) { .timeline-area .row-header.zoom .snap, .timeline-area .row-header.zoom .follow-toggle { display: none; } }
+.headers-collapsed .row-header.zoom { justify-content: center; gap: 4px; padding: 0 4px; }
+.headers-collapsed .tempo-tap,
+.headers-collapsed .auto-value,
+.headers-collapsed .auto-header .echo-time,
+.headers-collapsed .auto-header .auto-more,
+.headers-collapsed .bus-header .bus-vol,
+.headers-collapsed .bus-header .auto-more,
+.headers-collapsed .add-bus { display: none; }
+.headers-collapsed .row-header.label { padding: 4px 6px; }
+.headers-collapsed .auto-header { padding: 0 4px 0 6px; }
+.headers-collapsed .master-header { gap: 4px; }
+.track-header.collapsed { padding: 4px 4px 4px 5px; align-items: stretch; }
+.track-header.collapsed .title-line { min-height: 20px; }
+.track-header.collapsed button.name {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  display: block;
+  height: 20px;
+  padding: 0 2px;
+  text-align: left;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* M S over FX A, each button half the strip, whatever size the pointer makes them. */
+.timeline-area .track-header.collapsed .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.timeline-area .track-header.collapsed .controls .ms { width: auto; min-width: 0; }
+
+/* The column's right edge, over the timeline's scroll area (timeline/HeaderResize.tsx). */
+.header-resize { position: absolute; top: 0; bottom: 0; width: 7px; z-index: 6; cursor: col-resize; touch-action: none; }
+.header-resize:hover, .header-resize:focus-visible { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
+@media (pointer: coarse) { .header-resize { width: 14px; margin-left: -4px; } }
+
 /* The master's row (timeline/MasterLanes.tsx): its filter and echo lanes open under it. */
 .master-row { height: 32px; border-top: 1px solid var(--line); }
 .master-header { justify-content: space-between; border-left: 3px solid var(--muted); }
@@ -927,15 +978,14 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 
 /* ── Compact layout ──
    Short or narrow windows, e.g. a phone in landscape (~380px tall).
-   Keep the query in step with COMPACT_QUERY in compact.ts, and --header-w
-   with headerWidth() there. */
+   Keep the query in step with COMPACT_QUERY in compact.ts. The track header
+   column's width is set on .timeline-area (state/trackHeaders.ts). */
 @media (max-height: 520px), (max-width: 700px) {
   .instrument-card { height: calc(100vh - 16px - var(--safe-top, 0px) - var(--safe-bottom, 0px)); }
   .instrument-card header { padding: 8px 12px; }
   .instrument-groups { padding: 0 12px 8px; }
   .instrument-group { padding: 8px 0 4px; }
   .instrument-card footer { padding: 6px 12px; }
-  :root { --header-w: 176px; }
 
   /* Transport: one row, nothing clipped. Drop the seconds readout, the Loop
      label, the Master label and meter, and the audio dot unless something's wrong. */

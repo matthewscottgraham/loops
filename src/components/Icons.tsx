@@ -101,6 +101,14 @@ export const FollowIcon = (p: P) => (
     <path d="M2 13.5c2 0 2.5-3 4.5-3s2.5 2 4.5 2 2-1.5 3-1.5" />
   </Icon>
 );
+/** A sidebar with a chevron: collapse it (left) or expand it (right). */
+export const SidebarIcon = ({ expand, ...p }: P & { expand?: boolean }) => (
+  <Icon {...p}>
+    <rect x="2" y="3" width="12" height="10" rx="1.5" />
+    <path d="M6 3v10" />
+    <path d={expand ? "M9 6l2 2-2 2" : "M11 6l-2 2 2 2"} />
+  </Icon>
+);
 export const CaretIcon = (p: P) => (
   <Icon size={10} {...p}>
     <path d="M4 6l4 4 4-4" strokeWidth={1.8} />

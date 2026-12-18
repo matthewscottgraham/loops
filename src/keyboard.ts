@@ -28,6 +28,7 @@ const META_COMMANDS: Record<string, CommandId> = {
   i: "import-midi",
   "/": "shortcuts",
   ",": "settings",
+  "\\": "toggle-track-headers",
 };
 const SHIFT_META_COMMANDS: Record<string, CommandId> = {
   z: "redo",

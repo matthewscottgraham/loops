@@ -2,7 +2,7 @@
 // time under the fingers: the scroll is applied once the new width renders.
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
-import { headerWidth, isCompact } from "../../compact";
+import { headerWidth } from "../../state/trackHeaders";
 import { registerPinch } from "../../touch";
 import { useView, zoomBy } from "../../state/view";
 
@@ -28,7 +28,7 @@ export function useTimelineZoom(scrollRef: RefObject<HTMLDivElement | null>, pxP
     // The scroll is applied once the new width has rendered (below); quick
     // pinch steps build on the one still waiting.
     const unpinch = registerPinch(el, (factor, clientX) => {
-      const x = clientX - el.getBoundingClientRect().left - headerWidth(isCompact());
+      const x = clientX - el.getBoundingClientRect().left - headerWidth();
       const before = useView.getState().pxPerQuarter;
       const quarter = ((pinchScroll.current ?? el.scrollLeft) + x) / before;
       zoomBy(factor);

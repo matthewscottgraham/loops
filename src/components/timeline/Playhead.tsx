@@ -1,5 +1,5 @@
 import { useEffect, type RefObject } from "react";
-import { headerWidth, useCompact } from "../../compact";
+import { useHeaderWidth } from "../../state/trackHeaders";
 import { useTransport } from "../../state/transport";
 
 /** The playhead's grab handle in the ruler; dragging it is handled by the bar-number strip it sits in. */
@@ -11,7 +11,7 @@ export function PlayheadHandle({ k }: { k: number }) {
 export function Playhead({ k, scrollRef }: { k: number; scrollRef: RefObject<HTMLDivElement | null> }) {
   const playing = useTransport((s) => s.playing);
   const tick = useTransport((s) => (s.playing ? s.displayTick : s.cursorTick));
-  const headerW = headerWidth(useCompact());
+  const headerW = useHeaderWidth();
   const x = headerW + tick * k;
 
   // Keep the playhead in view while playing.

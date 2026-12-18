@@ -98,6 +98,7 @@ fn es(text: &str) -> Option<&'static str> {
         "Extract Loop from Loop Region" => "Extraer loop de la región de bucle",
         // Window
         "Window" => "Ventana",
+        "Collapse or Expand Track Headers" => "Contraer o expandir las cabeceras de pista",
         "Minimize" => "Minimizar",
         "Enter Full Screen" => "Pantalla completa",
         "Close Window" => "Cerrar ventana",

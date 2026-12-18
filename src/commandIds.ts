@@ -42,6 +42,7 @@ export const COMMAND_IDS = [
   "shortcuts",
   "settings",
   "help",
+  "toggle-track-headers",
   "quit",
   // Sent by the Rust side, not a menu item.
   "close-requested",

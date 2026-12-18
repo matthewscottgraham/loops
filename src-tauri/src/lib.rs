@@ -472,6 +472,8 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         tr("Window"),
         true,
         &[
+            &MenuItem::with_id(app, "toggle-track-headers", tr("Collapse or Expand Track Headers"), true, Some("CmdOrCtrl+\\"))?,
+            &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::minimize(app, i18n::system("Minimize"))?,
             &PredefinedMenuItem::fullscreen(app, i18n::system("Enter Full Screen"))?,
             &PredefinedMenuItem::close_window(app, i18n::system("Close Window"))?,
