@@ -1,6 +1,6 @@
 [package]
 name = "loops-runtime"
-version = "1.2.0"
+version = "2.0.0"
 description = "Plays Loops banks in games: a C interface over the Loops engine"
 license = "MIT"
 edition = "2024"

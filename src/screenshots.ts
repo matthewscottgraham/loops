@@ -7,11 +7,13 @@ import { automationEdits, selectPoints, showLane, toggleAutomation } from "./sta
 import { useProject } from "./state/project";
 import { openRoll } from "./state/roll";
 import { useTransport } from "./state/transport";
-import { createDemoProject } from "./model/demoProject";
-import { MASTER_ID, PPQ, type Project } from "./model/types";
-import { singleSongDocument } from "./model/songs";
-import { beginProjectImport } from "./state/projectImport";
+import { MASTER_ID, PPQ } from "./model/types";
 import { isAppearance, setAppearance } from "./theme/applyTheme";
+import { addAction, addSignal, renameSignal } from "./state/signals";
+import { addParameter, renameParameter, setParameterValue } from "./state/parameters";
+import { useSongs } from "./state/songs";
+import { togglePlayPanel } from "./state/view";
+import { addMapping, setMappingEnds } from "./model/parameters";
 import { t } from "./i18n";
 
 const BAR = PPQ * 4;
@@ -42,29 +44,33 @@ function masterFilters() {
   for (const [tick, v] of [[3 * BAR, 0], [4 * BAR, 0.45], [4 * BAR + BAR / 2, 0]] as const) automationEdits.add(MASTER_ID, "highpass", tick, v);
 }
 
-/** Another song to import from: the demo, dressed up as an older sketch. */
-function sketch(): Project {
-  const p = createDemoProject();
-  const names: Record<string, [string, number]> = { Drums: ["Breakbeat", 0], Bass: ["Sub bass", 38], Keys: ["Pads", 89], Lead: ["Arp", 81] };
-  const loops: Record<string, string> = { Beat: "Break", "Bass line": "Wobble", Chords: "Warm pad", Melody: "Arp line" };
-  for (const t of p.tracks) {
-    const [name, program] = names[t.name] ?? [t.name, t.program];
-    t.name = name;
-    if (!t.isDrum) t.program = program;
-  }
-  for (const pat of Object.values(p.patterns)) pat.name = loops[pat.name] ?? pat.name;
-  return p;
-}
-
-/** Import from Project, with a track and a loop ticked. */
-function importDialog() {
-  beginProjectImport(singleSongDocument(sketch()), "Sketch 12.loops");
-  // The dialog keeps its ticks to itself: tick them as a person would, once it's drawn.
-  setTimeout(() => {
-    const rows = [...document.querySelectorAll<HTMLLabelElement>(".import-row")];
-    for (const text of ["Pads", "Arp line"]) rows.find((r) => r.querySelector(".import-name")?.textContent === text)?.click();
-    (document.activeElement as HTMLElement | null)?.blur();
-  }, 100);
+/** Play mode, as a game would drive the demo: Intensity brings the drums up, Danger closes the low-pass, and signals jump between sections. */
+function playMode() {
+  const parameter = (name: string, value: number) => {
+    const id = addParameter()!;
+    renameParameter(id, name);
+    setParameterValue(id, value);
+    return id;
+  };
+  const intensity = parameter("Intensity", 0.7);
+  const danger = parameter("Danger", 0.25);
+  useProject.getState().edit("screenshot", (p) => {
+    const drums = addMapping(p, intensity, { kind: "trackVolume", trackId: p.tracks.find((tr) => tr.isDrum)!.id })!;
+    setMappingEnds(p, drums, 0.3, 1);
+    addMapping(p, danger, { kind: "masterLowpass" });
+  });
+  const songId = useSongs.getState().activeId;
+  const sections = useProject.getState().project.sections;
+  const signal = (name: string, action: Parameters<typeof addAction>[1]) => {
+    const id = addSignal()!;
+    renameSignal(id, name);
+    addAction(id, action);
+  };
+  signal("Explore", { kind: "goToSection", songId, sectionId: sections[0].id, when: "bar", fade: 1 });
+  signal("Battle", { kind: "goToSection", songId, sectionId: sections[1].id, when: "beat" });
+  signal("Calm down", { kind: "setParameter", parameterId: intensity, value: 0.2, seconds: 4 });
+  signal("Game over", { kind: "stop", fade: 2 });
+  togglePlayPanel();
 }
 
 const SCENES: Record<string, () => void> = {
@@ -81,7 +87,10 @@ const SCENES: Record<string, () => void> = {
     masterFilters();
     useTransport.setState({ cursorTick: 2 * BAR, displayTick: 2 * BAR });
   },
-  import: importDialog,
+  play: () => {
+    playMode();
+    useTransport.setState({ cursorTick: 5 * BAR, displayTick: 5 * BAR });
+  },
 };
 
 /** Set up the scene named in the URL, if any. */

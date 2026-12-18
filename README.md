@@ -21,8 +21,8 @@ Sketch songs from MIDI loops on macOS, Windows, iPhone and iPad, and make music 
 | Loop editor | Drum steps |
 |---|---|
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/editor-dark.png"><img alt="The piano roll under the arrangement, editing the Lead track's melody" src="docs/screenshots/editor-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/drums-dark.png"><img alt="The drum step grid" src="docs/screenshots/drums-light.png"></picture> |
-| **Master filters** | **Import from Project** |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/filters-dark.png"><img alt="Low-pass and high-pass automation lanes open under the Master row" src="docs/screenshots/filters-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/import-dark.png"><img alt="The Import from Project dialog, listing another song's tracks and loops" src="docs/screenshots/import-light.png"></picture> |
+| **Master filters** | **Play mode** |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/filters-dark.png"><img alt="Low-pass and high-pass automation lanes open under the Master row" src="docs/screenshots/filters-light.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/play-dark.png"><img alt="Play mode: signal buttons and parameter sliders beside the song, as a game would drive it" src="docs/screenshots/play-light.png"></picture> |
 
 Help → Getting Started (or the help button in the top bar) walks through the basics; press **⌘/** for every keyboard shortcut. [DESIGN.md](DESIGN.md) has the design, the file formats and how each feature works.
 
@@ -52,7 +52,7 @@ npm run tauri dev
 
 ### Releases and updates
 
-Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml`, `crates/loops-engine/Cargo.toml`, `crates/loops-runtime/Cargo.toml` and `src-tauri/tauri.conf.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Crusty Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
+Push a version tag (`git tag v1.2.3 && git push origin v1.2.3`, after bumping the version in `package.json`, `src-tauri/Cargo.toml`, `crates/loops-engine/Cargo.toml`, `crates/loops-runtime/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/gen/apple/looper_iOS/Info.plist` and `integrations/unity/package.json`). The Build workflow makes the macOS and Windows installers and a draft GitHub release. Write its notes on the draft, then publish it; that ships it, and the Release notes workflow copies the notes into the release's `latest.json` for the update notice's "What's new" (and again if you edit them later): the Mac and Windows apps check `releases/latest` at launch and daily (and on Crusty Loops → Check for Updates…), offer the new version, and install it after asking about unsaved changes.
 
 Updates are signed. The private key lives outside the repo, in the `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets; its public half is in `tauri.conf.json` (`plugins.updater.pubkey`), and the app refuses any update not signed with it. Losing the key means installed copies can't update again, so keep a backup. Without the secret, the workflow still builds installers but no update files.
 
