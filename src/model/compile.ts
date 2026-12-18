@@ -114,6 +114,7 @@ export function compileProject(project: Project): PlaybackModel {
     masterVolume: project.master.volume,
     tracks,
     ...(master.length ? { masterControls: master } : {}),
+    ...(project.master.echo ? { echo: { ...project.master.echo } } : {}),
     ...(project.sections.length ? { sections: compileSections(project, endTick) } : {}),
   };
 }
@@ -141,6 +142,7 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
     prev.sections !== next.sections ||
     prev.paramMappings !== next.paramMappings ||
     prev.master.automation !== next.master.automation ||
+    prev.master.echo !== next.master.echo ||
     prev.tracks.length !== next.tracks.length
   ) {
     return false;

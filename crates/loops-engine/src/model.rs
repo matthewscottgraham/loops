@@ -65,26 +65,28 @@ pub const AUTOMATABLE: [u8; 5] = [1, 10, 11, 91, 93];
 /// (the UI scales drum velocities instead).
 pub const DRUM_CHANNEL: u8 = 9;
 
-/// A master filter an automation lane can drive.
+/// A master effect an automation lane can drive: a filter, or the echo's send.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum MasterParam {
     Lowpass,
     Highpass,
+    /// How much of the mix goes into the echo.
+    Echo,
     /// Anything else from the UI: ignored.
     #[serde(other)]
     Unknown,
 }
 
 impl MasterParam {
-    /// The filters, in the order their lanes are kept.
-    pub const ALL: [MasterParam; 2] = [MasterParam::Lowpass, MasterParam::Highpass];
+    /// The effects, in the order their lanes are kept.
+    pub const ALL: [MasterParam; 3] = [MasterParam::Lowpass, MasterParam::Highpass, MasterParam::Echo];
 
-    /// Where the filter does nothing: the low-pass fully open, the high-pass fully closed.
+    /// Where the effect does nothing: the low-pass fully open, the high-pass fully closed, nothing sent to the echo.
     pub fn rest(self) -> f32 {
         match self {
             MasterParam::Lowpass => 1.0,
-            MasterParam::Highpass | MasterParam::Unknown => 0.0,
+            MasterParam::Highpass | MasterParam::Echo | MasterParam::Unknown => 0.0,
         }
     }
 
@@ -93,6 +95,7 @@ impl MasterParam {
         match self {
             MasterParam::Lowpass => 0,
             MasterParam::Highpass => 1,
+            MasterParam::Echo => 2,
             MasterParam::Unknown => u8::MAX,
         }
     }
@@ -101,12 +104,13 @@ impl MasterParam {
         match i {
             0 => MasterParam::Lowpass,
             1 => MasterParam::Highpass,
+            2 => MasterParam::Echo,
             _ => MasterParam::Unknown,
         }
     }
 }
 
-/// A master filter change from an automation lane, in absolute song ticks.
+/// A master effect change from an automation lane, in absolute song ticks.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct MasterControlIn {
@@ -114,6 +118,38 @@ pub struct MasterControlIn {
     pub param: MasterParam,
     /// 0–1, as on the lane.
     pub value: f32,
+}
+
+/// The song's echo: how long each repeat waits, in quarter notes (so it
+/// follows the tempo), and how much of each repeat comes back (0–0.9).
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EchoSettings {
+    pub quarters: f32,
+    pub feedback: f32,
+}
+
+impl EchoSettings {
+    pub const MIN_QUARTERS: f32 = 0.125;
+    pub const MAX_QUARTERS: f32 = 4.0;
+    pub const MAX_FEEDBACK: f32 = 0.9;
+}
+
+impl Default for EchoSettings {
+    /// A dotted eighth, a few repeats.
+    fn default() -> Self {
+        EchoSettings { quarters: 0.75, feedback: 0.4 }
+    }
+}
+
+/// Checked: in range, and the default for anything not a number.
+fn checked_echo(echo: Option<EchoSettings>) -> EchoSettings {
+    let d = EchoSettings::default();
+    let Some(e) = echo else { return d };
+    EchoSettings {
+        quarters: if e.quarters.is_finite() { e.quarters.clamp(EchoSettings::MIN_QUARTERS, EchoSettings::MAX_QUARTERS) } else { d.quarters },
+        feedback: if e.feedback.is_finite() { e.feedback.clamp(0.0, EchoSettings::MAX_FEEDBACK) } else { d.feedback },
+    }
 }
 
 /// Master lane values are kept at 16 bits: fine enough that a slow filter
@@ -182,7 +218,7 @@ pub const MAX_CURVE_POINTS: usize = 32;
 /// What a parameter moves. Volume and send targets scale the level the
 /// mixer or a lane sets (1 = as set, 0 = none); filter targets set the
 /// filter's position (0–1, as in a filter lane), and the more closed of the
-/// two wins. Tempo runs from half (0) through as set (0.5) to double (1), even
+/// two wins; the echo target sets its send, and the more of the two wins. Tempo runs from half (0) through as set (0.5) to double (1), even
 /// steps being even ratios.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -193,6 +229,7 @@ pub enum ParamTarget {
     MasterVolume,
     MasterLowpass,
     MasterHighpass,
+    MasterEcho,
     Tempo,
 }
 
@@ -215,6 +252,7 @@ impl ParamTarget {
             ParamTarget::MasterLowpass => (u32::MAX, 1),
             ParamTarget::MasterHighpass => (u32::MAX, 2),
             ParamTarget::Tempo => (u32::MAX, 3),
+            ParamTarget::MasterEcho => (u32::MAX, 4),
         }
     }
 }
@@ -290,9 +328,12 @@ pub struct PlaybackModel {
     /// Leave the metronome out even when it's on (instrument previews). Missing: false.
     #[serde(default)]
     pub no_clicks: bool,
-    /// Master filter automation. Missing: none (both filters at rest).
+    /// Master effect automation. Missing: none (every effect at rest).
     #[serde(default)]
     pub master_controls: Vec<MasterControlIn>,
+    /// The echo's timing. Missing: the default.
+    #[serde(default)]
+    pub echo: Option<EchoSettings>,
     /// The song's sections and what happens at their ends. Missing: none.
     #[serde(default)]
     pub sections: Vec<SectionSpan>,
@@ -387,8 +428,9 @@ pub struct CompiledSong {
     pub events: Vec<Event>,
     /// Automation lanes, one per (channel, controller).
     pub lanes: Vec<ControlLane>,
-    /// Master filter lanes, one per filter that has one.
+    /// Master effect lanes, one per effect that has one.
     pub master_lanes: Vec<MasterLane>,
+    pub echo: EchoSettings,
     /// (channel, program) per track.
     pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
@@ -594,6 +636,7 @@ impl CompiledSong {
             events: Vec::new(),
             lanes: Vec::new(),
             master_lanes: Vec::new(),
+            echo: EchoSettings::default(),
             tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
@@ -649,6 +692,7 @@ impl CompiledSong {
             events,
             lanes,
             master_lanes,
+            echo: checked_echo(model.echo),
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
             sections: compile_sections(&model.sections),
@@ -693,12 +737,14 @@ impl CompiledSong {
         2f64.powf(octaves.clamp(-1.0, 1.0))
     }
 
-    /// Where the parameters put a master filter: the most closed of its
-    /// curves (lowest low-pass, highest high-pass), or none if nothing drives it.
+    /// Where the parameters put a master effect: the most closed of a filter's
+    /// curves (lowest low-pass, highest high-pass), the most sent to the echo,
+    /// or none if nothing drives it.
     pub fn filter_position(&self, param: MasterParam, values: &[f32; MAX_PARAMETERS]) -> Option<f32> {
         match param {
             MasterParam::Lowpass => self.curves(ParamTarget::MasterLowpass, values).reduce(f32::min),
             MasterParam::Highpass => self.curves(ParamTarget::MasterHighpass, values).reduce(f32::max),
+            MasterParam::Echo => self.curves(ParamTarget::MasterEcho, values).reduce(f32::max),
             MasterParam::Unknown => None,
         }
     }

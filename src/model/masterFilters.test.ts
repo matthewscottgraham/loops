@@ -1,5 +1,5 @@
-// The master's low-pass and high-pass lanes: what the engine is sent, the
-// readout, how sections and exports treat them, and the project file.
+// The master's low-pass, high-pass and echo lanes: what the engine is sent,
+// the readout, how sections and exports treat them, and the project file.
 
 import { produce } from "immer";
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,8 @@ import { AUTO_PARAMS, addPoint, cutoffHz, masterControls, paramsFor } from "./au
 import { addSection, deleteSection, duplicateSection } from "./arrange";
 import { compileProject, isMixerOnlyChange } from "./compile";
 import { createDemoProject } from "./demoProject";
-import { MASTER_ID, PPQ, type Project } from "./types";
+import { setEcho } from "./actions";
+import { ECHO_DEFAULT, MASTER_ID, PPQ, type Project } from "./types";
 import { exportModel, sliceMasterControls } from "../files/exportModel";
 import { FILE_FORMAT, parseProject, serializeProject } from "../files/projectFile";
 
@@ -23,7 +24,7 @@ function project(): Project {
 describe("master filter lanes", () => {
   it("are the master's own lanes, with cutoff readouts", () => {
     const p = project();
-    expect(paramsFor(p.master)).toEqual(["lowpass", "highpass"]);
+    expect(paramsFor(p.master)).toEqual(["lowpass", "highpass", "echo"]);
     expect(paramsFor(p.tracks[0])).not.toContain("lowpass");
     expect(cutoffHz(0)).toBeCloseTo(20);
     expect(cutoffHz(1)).toBeCloseTo(20_000);
@@ -119,5 +120,44 @@ describe("master filter lanes", () => {
     const p = project();
     const back = parseProject(serializeProject(p));
     expect(back.master).toEqual({ volume: p.master.volume });
+  });
+});
+
+describe("the master echo", () => {
+  it("is a master lane, sent to the engine with the master controls", () => {
+    const p = project();
+    expect(AUTO_PARAMS.echo.format(0.25)).toBe("25%");
+    addPoint(p.master, "echo", { tick: 0, value: 0.5 });
+    const sent = compileProject(p).masterControls ?? [];
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((c) => c.param === "echo" && c.value === 0.5)).toBe(true);
+  });
+
+  it("sends its timing only once it's been set, clamped", () => {
+    const p = project();
+    expect(compileProject(p).echo).toBeUndefined();
+    setEcho(p, { quarters: 1.5 });
+    expect(compileProject(p).echo).toEqual({ quarters: 1.5, feedback: ECHO_DEFAULT.feedback });
+    setEcho(p, { quarters: 99, feedback: -1 });
+    expect(p.master.echo).toEqual({ quarters: 4, feedback: 0 });
+    setEcho(p, { quarters: NaN, feedback: 5 });
+    expect(p.master.echo).toEqual({ quarters: 4, feedback: 0.9 });
+  });
+
+  it("makes a timing change recompile the song, not just remix it", () => {
+    const before = project();
+    const after = produce(before, (d) => void setEcho(d, { quarters: 1 }));
+    expect(isMixerOnlyChange(before, after)).toBe(false);
+  });
+
+  it("is saved, and checked when read", () => {
+    const p = project();
+    setEcho(p, { quarters: 0.5, feedback: 0.6 });
+    addPoint(p.master, "echo", { tick: BAR, value: 0.3 });
+    const text = serializeProject(p);
+    expect(parseProject(text).master).toEqual(p.master);
+    const junk = JSON.parse(text);
+    junk.project.songs[0].master.echo = { quarters: "x", feedback: 7 };
+    expect(parseProject(JSON.stringify(junk)).master.echo).toEqual({ quarters: ECHO_DEFAULT.quarters, feedback: 0.9 });
   });
 });

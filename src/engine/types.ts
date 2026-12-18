@@ -48,10 +48,10 @@ export interface PlaybackTrack extends TrackMix {
   controls?: PlaybackControl[];
 }
 
-/** A master filter change from an automation lane: a 0–1 lane value. */
+/** A master filter or echo send change from an automation lane: a 0–1 lane value. */
 export interface MasterControl {
   tick: number;
-  param: "lowpass" | "highpass";
+  param: "lowpass" | "highpass" | "echo";
   value: number;
 }
 
@@ -78,8 +78,10 @@ export interface PlaybackModel {
   tracks: PlaybackTrack[];
   /** Leave the metronome out even when it's on (instrument previews). Absent: false. */
   noClicks?: boolean;
-  /** Master filter automation, sorted by tick. Absent or empty: both filters off. */
+  /** Master filter and echo automation, sorted by tick. Absent or empty: all off. */
   masterControls?: MasterControl[];
+  /** The echo's timing. Absent: the default. */
+  echo?: { quarters: number; feedback: number };
   /** Each parameter's value now (0–1), by index. Absent: none. */
   parameterValues?: number[];
   /** What the parameters move, by parameter index and track index. Absent: nothing. */
@@ -96,7 +98,7 @@ export interface SectionSpan {
 
 export interface EngineMapping {
   parameter: number;
-  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" | "tempo" };
+  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" | "masterEcho" | "tempo" };
   curve: { x: number; y: number }[];
 }
 

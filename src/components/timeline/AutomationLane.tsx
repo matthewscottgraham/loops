@@ -22,6 +22,7 @@ import { useCompact } from "../../compact";
 import { claimPress, holdTouchScroll, HOLD_MS } from "../../touch";
 import { MoreIcon } from "../Icons";
 import { Menu, Popover, type MenuItem } from "../Popover";
+import { EchoButton } from "./EchoButton";
 import type { Carry } from "../clips/previewClips";
 
 const PAD = 6;
@@ -55,7 +56,7 @@ export interface LaneOwnerView {
 
 /** Shown on the lane until it has points: what the parameter does meanwhile. */
 const restingText = (o: LaneOwner, param: AutoParam) =>
-  isTrack(o) ? `${AUTO_PARAMS[param].label.toLowerCase()} stays at the track's setting` : "the filter stays off";
+  isTrack(o) ? `${AUTO_PARAMS[param].label.toLowerCase()} stays at the track's setting` : param === "echo" ? "there's no echo" : "the filter stays off";
 
 export function AutomationLane({ owner: view, param, slot, lanes, k, width, carry }: { owner: LaneOwnerView; param: AutoParam; slot: number; lanes: AutoParam[]; k: number; width: number; carry?: Carry }) {
   const trk = view.owner;
@@ -305,7 +306,9 @@ export function AutomationLane({ owner: view, param, slot, lanes, k, width, carr
   };
 
   const hint = !isTrack(trk)
-    ? "Filters on the whole mix: the low-pass takes off the highs as it closes, the high-pass the lows. Audio export follows them; MIDI files can't carry them."
+    ? param === "echo"
+      ? "How much of the mix goes into the echo. Its time follows the tempo. Audio export has it; MIDI files can't."
+      : "Filters on the whole mix: the low-pass takes off the highs as it closes, the high-pass the lows. Audio export follows them; MIDI files can't carry them."
     : trk.isDrum
       ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)."
       : "";
@@ -435,11 +438,12 @@ function LaneHeader({ owner: view, param, slot, lanes, value, valueTitle, automa
       </select>
       <span
         className={`auto-value ${automated ? "" : "resting"}`}
-        title={valueTitle ?? (automated ? "Value at the playhead" : isTrack(owner) ? "No points: the track's own setting" : "No points: the filter is off")}
+        title={valueTitle ?? (automated ? "Value at the playhead" : isTrack(owner) ? "No points: the track's own setting" : param === "echo" ? "No points: no echo" : "No points: the filter is off")}
         aria-label={valueTitle}
       >
         {value}
       </span>
+      {param === "echo" && <EchoButton />}
       <button
         className="ghost auto-more"
         aria-label={`Options for the ${AUTO_PARAMS[param].label.toLowerCase()} lane`}

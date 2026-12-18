@@ -219,6 +219,10 @@ input[type="range"].pan::-webkit-slider-runnable-track {
 .metronome-label { font-size: 12px; font-weight: 600; }
 .metronome-panel .segmented button { flex: 1; height: 28px; }
 .metronome-panel .segmented { display: flex; }
+.metronome-panel.echo-panel { width: 316px; }
+.echo-panel .segmented button { padding: 0 4px; font-variant-numeric: tabular-nums; }
+.echo-slider { display: flex; align-items: center; gap: 8px; }
+.echo-slider input { flex: 1; min-width: 0; }
 .metronome-hint { margin: -2px 0 2px; font-size: 11px; color: var(--muted); line-height: 1.35; }
 
 /* Parameters (transport) */
@@ -450,6 +454,8 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .auto-value { font-size: 11px; font-variant-numeric: tabular-nums; min-width: 36px; text-align: right; color: var(--text); }
 .auto-value.resting { color: var(--faint); }
 .auto-more { width: 24px; height: 24px; padding: 0; }
+.echo-time { height: 24px; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.echo-value { font-size: 11px; font-variant-numeric: tabular-nums; min-width: 32px; text-align: right; }
 .auto-lane { cursor: crosshair; touch-action: pan-x pan-y; }
 .auto-svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .auto-line { fill: none; stroke: currentColor; stroke-width: 1.75; }
@@ -538,7 +544,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .track-header button.instrument .label { overflow: hidden; text-overflow: ellipsis; }
 .kind-tag { font-size: 11px; font-weight: 600; padding: 0 3px; border-radius: 2px; border: 1px solid var(--line); color: var(--muted); line-height: 14px; }
 
-/* The master's row (timeline/MasterLanes.tsx): its filter lanes open under it. */
+/* The master's row (timeline/MasterLanes.tsx): its filter and echo lanes open under it. */
 .master-row { height: 32px; border-top: 1px solid var(--line); }
 .master-header { justify-content: space-between; border-left: 3px solid var(--muted); }
 .master-hint { position: sticky; left: 8px; display: inline-block; padding: 9px 8px 0; color: var(--muted); font-size: 11px; white-space: nowrap; }

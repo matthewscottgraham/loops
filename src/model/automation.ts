@@ -3,8 +3,8 @@
 // compiler turns each into MIDI CC events for the engine and the MIDI export,
 // and drum tracks, which share channel 10, get their volume lane as note
 // velocities instead. The master's lanes move its low-pass and high-pass
-// filters: the engine gets them as master controls, and MIDI has no way to
-// carry them.
+// filters and how much goes to its echo: the engine gets them as master
+// controls, and MIDI has no way to carry them.
 
 import type { MasterControl, PlaybackControl } from "../engine/types";
 import type { AutoParam, AutoPoint, LaneOwner, Master, Track } from "./types";
@@ -51,15 +51,16 @@ export const AUTO_PARAMS: Record<AutoParam, ParamInfo> = {
   vibrato: { label: "Vibrato", cc: 1, format: percent, rest: () => 0 },
   lowpass: { label: "Low-pass", format: (v) => formatCutoff(v, 1), rest: () => 1 },
   highpass: { label: "High-pass", format: (v) => formatCutoff(v, 0), rest: () => 0 },
+  echo: { label: "Echo", format: percent, rest: () => 0 },
 };
 
 /** A track's lanes. */
 export const PARAM_ORDER: AutoParam[] = ["volume", "pan", "reverb", "chorus", "vibrato"];
 /** The master's lanes. */
-export const MASTER_PARAMS: AutoParam[] = ["lowpass", "highpass"];
+export const MASTER_PARAMS: AutoParam[] = ["lowpass", "highpass", "echo"];
 const ALL_PARAMS: AutoParam[] = [...PARAM_ORDER, ...MASTER_PARAMS];
 
-/** Drum tracks share channel 10, so only their volume (as velocity) can follow a lane. The master has its filters. */
+/** Drum tracks share channel 10, so only their volume (as velocity) can follow a lane. The master has its filters and echo. */
 export const paramsFor = (o: LaneOwner): AutoParam[] => (isTrack(o) ? (o.isDrum ? ["volume"] : PARAM_ORDER) : MASTER_PARAMS);
 
 export const lanePoints = (t: LaneOwner, p: AutoParam): AutoPoint[] => t.automation?.[p] ?? [];
@@ -234,7 +235,7 @@ export function trackControls(t: Track, endTick: number, ppq: number): PlaybackC
 const MASTER_STEP = 1 / 65_535;
 
 /**
- * Master filter changes for the engine: each point, and along ramps and
+ * Master filter and echo changes for the engine: each point, and along ramps and
  * curves a value every 64th note when it has moved by a 16-bit step.
  */
 export function masterControls(master: Master, endTick: number, ppq: number): MasterControl[] {

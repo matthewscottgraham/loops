@@ -1005,6 +1005,7 @@ mod tests {
             }],
             no_clicks: true,
             master_controls: vec![],
+            echo: None,
             sections: vec![],
             parameter_values: vec![],
             mappings: vec![],

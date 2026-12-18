@@ -1,7 +1,7 @@
 // Automation in the timeline: which lanes each track (and the master) shows,
 // saved with the project; the selected points, the automation clipboard, and
 // the edits (bound to the project store, so each is an undo step). Lanes are
-// keyed by owner: a track's id, or MASTER_ID for the master's filter lanes.
+// keyed by owner: a track's id, or MASTER_ID for the master's lanes.
 
 import { create } from "zustand";
 import {

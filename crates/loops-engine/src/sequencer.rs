@@ -702,7 +702,7 @@ mod tests {
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], sections: vec![], parameter_values: vec![], mappings: vec![] }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], echo: None, sections: vec![], parameter_values: vec![], mappings: vec![] }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -799,7 +799,7 @@ mod tests {
         assert_eq!(
             log.0,
             vec![
-                "pc 0 0", "pc 1 0", "master Lowpass 1.000 jump", "master Highpass 0.000 jump", "cc 0 11 127", "cc 0 1 0", "cc 1 11 127", "cc 1 1 0",
+                "pc 0 0", "pc 1 0", "master Lowpass 1.000 jump", "master Highpass 0.000 jump", "master Echo 0.000 jump", "cc 0 11 127", "cc 0 1 0", "cc 1 11 127", "cc 1 1 0",
                 "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "cc 1 7 127", "cc 1 10 64", "cc 1 91 0", "cc 1 93 0"
             ]
         );
@@ -822,7 +822,7 @@ mod tests {
         load(&mut seq, &m, &mut log);
         log.0.clear();
         seq.resync(&mut log);
-        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "master Lowpass 1.000 jump", "master Highpass 0.000 jump", "cc 0 11 127", "cc 0 1 0"]);
+        assert_eq!(log.0, vec!["pc 0 33", "cc 0 7 127", "cc 0 10 64", "cc 0 91 0", "cc 0 93 0", "master Lowpass 1.000 jump", "master Highpass 0.000 jump", "master Echo 0.000 jump", "cc 0 11 127", "cc 0 1 0"]);
     }
 
     #[test]
@@ -1362,6 +1362,21 @@ mod tests {
         assert_eq!(song.filter_position(MasterParam::Highpass, &params(&[0.0, 1.0])), Some(0.5));
         let (plain, _) = CompiledSong::compile(&model(vec![], None, 960));
         assert_eq!(plain.filter_position(MasterParam::Lowpass, &params(&[1.0])), None);
+        assert_eq!(plain.echo, EchoSettings::default(), "no echo settings: the default");
+    }
+
+    #[test]
+    fn echo_takes_the_most_sent_and_checked_settings() {
+        let mut m = model(vec![], None, 960);
+        m.mappings = vec![
+            MappingIn { parameter: 0, target: ParamTarget::MasterEcho, curve: curve(&[(0.0, 0.0), (1.0, 0.8)]) },
+            MappingIn { parameter: 1, target: ParamTarget::MasterEcho, curve: curve(&[(0.0, 0.3)]) },
+        ];
+        m.echo = Some(EchoSettings { quarters: 99.0, feedback: f32::NAN });
+        let (song, _) = CompiledSong::compile(&m);
+        assert_eq!(song.filter_position(MasterParam::Echo, &params(&[0.0, 0.0])), Some(0.3));
+        assert!((song.filter_position(MasterParam::Echo, &params(&[1.0, 0.0])).unwrap() - 0.8).abs() < 1e-6);
+        assert_eq!(song.echo, EchoSettings { quarters: EchoSettings::MAX_QUARTERS, feedback: EchoSettings::default().feedback });
     }
 }
 

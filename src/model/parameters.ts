@@ -13,7 +13,7 @@ export const MAX_CURVE_POINTS = 32;
 
 const unit = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 export const TRACK_KINDS: TrackParamKind[] = ["trackVolume", "trackReverb", "trackChorus"];
-export const MASTER_KINDS: MasterParamKind[] = ["masterVolume", "masterLowpass", "masterHighpass", "tempo"];
+export const MASTER_KINDS: MasterParamKind[] = ["masterVolume", "masterLowpass", "masterHighpass", "masterEcho", "tempo"];
 export const isTrackTarget = (t: ParamTarget): t is Extract<ParamTarget, { trackId: string }> => "trackId" in t;
 const sameTarget = (a: ParamTarget, b: ParamTarget) => a.kind === b.kind && (!isTrackTarget(a) || !isTrackTarget(b) || a.trackId === b.trackId);
 
@@ -25,6 +25,7 @@ export const KIND_LABEL: Record<ParamTarget["kind"], string> = {
   masterVolume: "Volume",
   masterLowpass: "Low-pass",
   masterHighpass: "High-pass",
+  masterEcho: "Echo",
   tempo: "Tempo",
 };
 
@@ -45,10 +46,11 @@ export function formatTargetLevel(kind: ParamTarget["kind"], v: number): string 
   return `${Math.round(v * 100)}%`;
 }
 
-/** A new mapping's levels at 0 and 1: volume and sends rise from none to as set; filters close from off; tempo rises from as set to about 1.3×. */
+/** A new mapping's levels at 0 and 1: volume and sends rise from none to as set; filters close from off; the echo rises to half; tempo rises from as set to about 1.3×. */
 function startCurve(kind: ParamTarget["kind"]) {
   if (kind === "masterLowpass") return lineCurve(1, 0.4);
   if (kind === "masterHighpass") return lineCurve(0, 0.5);
+  if (kind === "masterEcho") return lineCurve(0, 0.5);
   if (kind === "tempo") return lineCurve(0.5, 0.69);
   return lineCurve(0, 1);
 }

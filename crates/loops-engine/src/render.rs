@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
+use crate::echo::Echo;
 use crate::filter::{FilterTargets, MasterFilters};
 use crate::master::MasterBus;
 use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
 use crate::sequencer::Sequencer;
-use crate::deck::{apply_filter_parameters, SongSink};
+use crate::deck::{apply_echo, apply_filter_parameters, SongSink};
 use crate::player::SUB_BLOCK;
 
 /// Files are written at CD rate, whatever the output device runs at.
@@ -73,6 +74,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     let one_pass = (seconds_to(&song, song.end_tick) * rate).ceil() as usize;
     let mut bus = MasterBus::new(RENDER_RATE as f32);
     let mut filters = MasterFilters::new(RENDER_RATE as f32);
+    let mut echo = Echo::new(RENDER_RATE as f32);
     let mut targets = FilterTargets::default();
     // The bus runs this far behind: render that much more, and drop it from the front.
     let delay = bus.latency();
@@ -102,17 +104,19 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
 
     let mut out: Vec<f32> = Vec::with_capacity(main.saturating_add(tail_max).saturating_mul(2));
     let (mut left, mut right) = ([0f32; SUB_BLOCK], [0f32; SUB_BLOCK]);
-    let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, targets: &mut FilterTargets, out: &mut Vec<f32>, frames: usize| -> f32 {
+    let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, targets: &mut FilterTargets, out: &mut Vec<f32>, frames: usize| -> (f32, bool) {
         seq.advance(frames, rate, &mut SongSink { synth, filters: targets });
         let (l, r) = (&mut left[..frames], &mut right[..frames]);
         synth.render(l, r);
         filters.process(l, r, targets);
+        apply_echo(&mut echo, seq, l, r, targets);
         let peak = bus.process(l, r, gain);
         for (a, b) in l.iter().zip(r.iter()) {
             out.push(*a);
             out.push(*b);
         }
-        peak
+        // Repeats leave gaps between them: the tail isn't over while the echo still has some.
+        (peak, echo.is_active())
     };
 
     let mut reported = 0f32;
@@ -141,8 +145,8 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
                     return Err(RenderError::Cancelled);
                 }
                 let frames = SUB_BLOCK.min(tail_max - tail);
-                let peak = block(&mut seq, &mut synth, &mut targets, &mut out, frames);
-                silent = if peak < SILENCE { silent + frames } else { 0 };
+                let (peak, echoing) = block(&mut seq, &mut synth, &mut targets, &mut out, frames);
+                silent = if peak < SILENCE && !echoing { silent + frames } else { 0 };
                 tail += frames;
             }
             // Cut the silence the tail ended on.
@@ -263,6 +267,7 @@ mod tests {
             }],
             no_clicks: false,
             master_controls: vec![],
+            echo: None,
             sections: vec![],
             parameter_values: vec![],
             mappings: vec![],
@@ -310,6 +315,21 @@ mod tests {
         let rms = |s: &[f32]| (s.iter().map(|x| f64::from(x * x)).sum::<f64>() / s.len() as f64).sqrt();
         let n = RENDER_RATE as usize * 2;
         assert!(rms(&muffled[..n]) < rms(&open[..n]) * 0.1, "a 20 Hz low-pass leaves little: {} vs {}", rms(&muffled[..n]), rms(&open[..n]));
+    }
+
+    /// Exports have the echo too, and their tail waits for its repeats.
+    #[test]
+    fn exports_echo_and_wait_for_the_repeats() {
+        let dry = run(&model(), Pass::Song, false).unwrap();
+        let mut wet = model();
+        wet.master_controls = vec![MasterControlIn { tick: 0, param: MasterParam::Echo, value: 1.0 }];
+        // A half note at 120 bpm: a second between repeats, past the tail's silence check.
+        wet.echo = Some(EchoSettings { quarters: 2.0, feedback: 0.5 });
+        let echoed = run(&wet, Pass::Song, false).unwrap();
+        assert!(echoed.len() > dry.len() + RENDER_RATE as usize * 2, "the tail runs on through the repeats: {} vs {}", echoed.len(), dry.len());
+        let rate = RENDER_RATE as usize * 2;
+        assert!(peak(&echoed[2 * rate..]) > 0.01, "repeats after the song ends");
+        assert!(peak(&echoed) <= crate::master::CEILING + 1e-6, "under the ceiling");
     }
 
     #[test]

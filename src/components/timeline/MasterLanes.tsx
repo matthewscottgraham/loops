@@ -1,6 +1,6 @@
 // The master's row under the tracks: its automation button (A) and, when
-// open, its low-pass and high-pass filter lanes. The filters work on the
-// whole mix, so they belong to no track.
+// open, its low-pass, high-pass and echo lanes. They work on the whole mix,
+// so they belong to no track.
 
 import { MASTER_PARAMS, lanePoints } from "../../model/automation";
 import { MASTER_ID, type Project } from "../../model/types";
@@ -20,15 +20,15 @@ export function MasterLanes({ project, k, width }: { project: Project; k: number
           <button
             className={`ms auto ${automated ? "flagged" : ""} ${open ? "on" : ""}`}
             onClick={() => toggleAutomation(MASTER_ID)}
-            aria-label="Automation for the master: low-pass and high-pass filters"
+            aria-label="Automation for the master: filters and echo"
             aria-expanded={open}
-            title={`${open ? "Hide" : "Show"} the master's filter lanes${automated ? ": the master has automation" : ""}`}
+            title={`${open ? "Hide" : "Show"} the master's lanes${automated ? ": the master has automation" : ""}`}
           >
             A
           </button>
         </div>
         <div className="lane master-lane">
-          {!open && <span className="master-hint">{automated ? "Filter automation (A to show)" : "Filters on the whole mix: A to add a low-pass or high-pass sweep"}</span>}
+          {!open && <span className="master-hint">{automated ? "Master automation (A to show)" : "Filters and echo on the whole mix: A to add lanes"}</span>}
         </div>
       </div>
       {lanes.map((param, slot) => (

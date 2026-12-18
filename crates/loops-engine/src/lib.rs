@@ -7,6 +7,7 @@
 
 pub mod bank;
 mod deck;
+pub mod echo;
 pub mod filter;
 pub mod master;
 pub mod metronome;

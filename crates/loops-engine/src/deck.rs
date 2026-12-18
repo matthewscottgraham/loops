@@ -1,5 +1,5 @@
-//! A deck: one synth playing one song, through the song's own master filters,
-//! at a fading gain. The player has two, so one song (or section) can fade
+//! A deck: one synth playing one song, through the song's own master filters
+//! and echo, at a fading gain. The player has two, so one song (or section) can fade
 //! into another: the incoming one starts on the idle deck while the other
 //! fades out.
 //!
@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use rustysynth::Synthesizer;
 
+use crate::echo::Echo;
 use crate::filter::{FilterTargets, MasterFilters};
 use crate::model::{CompiledSong, MasterParam, ResolvedMix, MAX_PARAMETERS};
 use crate::player::SUB_BLOCK;
@@ -56,10 +57,22 @@ impl Fade {
     }
 }
 
-/// Where the song's parameters put the master filters.
+/// Where the song's parameters put the master filters and the echo's send.
 pub(crate) fn apply_filter_parameters(seq: &Sequencer, values: &[f32; MAX_PARAMETERS], targets: &mut FilterTargets) {
     let song = seq.song();
-    targets.set_from_parameters(song.filter_position(MasterParam::Lowpass, values), song.filter_position(MasterParam::Highpass, values));
+    targets.set_from_parameters(
+        song.filter_position(MasterParam::Lowpass, values),
+        song.filter_position(MasterParam::Highpass, values),
+        song.filter_position(MasterParam::Echo, values),
+    );
+}
+
+/// The song's echo on a block, at the tempo it's playing at now.
+pub(crate) fn apply_echo(echo: &mut Echo, seq: &Sequencer, left: &mut [f32], right: &mut [f32], targets: &mut FilterTargets) {
+    let settings = seq.song().echo;
+    let seconds = Echo::seconds(settings, seq.bpm());
+    echo.process(left, right, targets.echo.max(targets.param_echo), seconds, settings.feedback, targets.jump_echo);
+    targets.jump_echo = false;
 }
 
 /// The synth and the master filters' targets: everything in the song, and no
@@ -95,6 +108,7 @@ pub(crate) struct Deck {
     /// Where the song's lanes and parameters put the filters now.
     pub(crate) targets: FilterTargets,
     filters: MasterFilters,
+    echo: Echo,
     sample_rate: f32,
     fade: Fade,
     /// Making sound, or about to: an idle deck isn't rendered.
@@ -111,6 +125,7 @@ impl Deck {
             seq: Sequencer::new(),
             targets: FilterTargets::default(),
             filters: MasterFilters::new(sample_rate),
+            echo: Echo::new(sample_rate),
             sample_rate,
             fade: Fade::FULL,
             sounding: false,
@@ -134,7 +149,8 @@ impl Deck {
     pub(crate) fn start(&mut self, number: u32, song: Arc<CompiledSong>, mix: Arc<ResolvedMix>, tick: f64, fade: f32, parameters: &[f32; MAX_PARAMETERS]) -> (Arc<CompiledSong>, Arc<ResolvedMix>) {
         self.song = number;
         self.filters = MasterFilters::new(self.sample_rate);
-        self.targets = FilterTargets { jump_lowpass: true, jump_highpass: true, ..FilterTargets::default() };
+        self.echo.reset();
+        self.targets = FilterTargets { jump_lowpass: true, jump_highpass: true, jump_echo: true, ..FilterTargets::default() };
         let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
         self.seq.seek(tick, &mut sink);
         let old = self.seq.set_song(song, mix, &mut sink);
@@ -194,6 +210,7 @@ impl Deck {
         let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
         self.synth.render(l, r);
         self.filters.process(l, r, &mut self.targets);
+        apply_echo(&mut self.echo, &self.seq, l, r, &mut self.targets);
         let volume = self.seq.master();
         let from = self.fade.gain();
         self.fade.advance(n as f32 / self.sample_rate);
@@ -211,6 +228,7 @@ impl Deck {
         self.seq.stop(&mut sink);
         sink.synth.reset();
         self.seq.resync(&mut sink);
+        self.echo.reset();
         self.fade = Fade::FULL;
         self.sounding = false;
         true

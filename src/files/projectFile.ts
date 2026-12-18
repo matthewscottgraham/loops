@@ -7,7 +7,7 @@ import { keyAt } from "../model/keys";
 import { SCALES } from "../model/scales";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { MASTER_PARAMS, normalizePoints, PARAM_ORDER, paramsFor } from "../model/automation";
-import { MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Section, type SectionEnd, type Track } from "../model/types";
+import { ECHO_DEFAULT, ECHO_LIMITS, MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Section, type SectionEnd, type Track } from "../model/types";
 import { cleanDrumRows } from "../model/drumKit";
 import { splitRepeats } from "../model/clips";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
@@ -309,12 +309,18 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   };
 }
 
-/** The master volume, and its filter lanes if it has any. */
+/** The master volume, its filter and echo lanes if it has any, and the echo's timing if set. */
 function readMaster(v: unknown): Master {
   const raw = isObj(v) ? v : {};
   const master: Master = { volume: num(raw.volume, 0.8, 0, 1) };
   const automation = readAutomation(raw.automation, MASTER_PARAMS);
   if (automation) master.automation = automation;
+  if (isObj(raw.echo)) {
+    master.echo = {
+      quarters: num(raw.echo.quarters, ECHO_DEFAULT.quarters, ECHO_LIMITS.minQuarters, ECHO_LIMITS.maxQuarters),
+      feedback: num(raw.echo.feedback, ECHO_DEFAULT.feedback, 0, ECHO_LIMITS.maxFeedback),
+    };
+  }
   return master;
 }
 

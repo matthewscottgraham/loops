@@ -114,18 +114,30 @@ export interface Track {
   automation?: Automation;
 }
 
-/** What an automation lane changes: a track's mixer values, or the master filters. */
-export type AutoParam = "volume" | "pan" | "reverb" | "chorus" | "vibrato" | "lowpass" | "highpass";
+/** What an automation lane changes: a track's mixer values, or the master's filters and echo send. */
+export type AutoParam = "volume" | "pan" | "reverb" | "chorus" | "vibrato" | "lowpass" | "highpass" | "echo";
 
 /** An owner's automation lanes, by parameter. */
 export type Automation = Partial<Record<AutoParam, AutoPoint[]>>;
 
-/** The master: the whole mix's volume, and lanes for its filters. */
+/** The master: the whole mix's volume, and lanes for its filters and echo. */
 export interface Master {
   volume: number;
-  /** Low-pass and high-pass filter lanes. Absent when there are none (both filters off). */
+  /** Low-pass, high-pass and echo lanes. Absent when there are none (all off). */
   automation?: Automation;
+  /** The echo's timing. Absent: the default (ECHO_DEFAULT). */
+  echo?: EchoSettings;
 }
+
+/** How long each echo waits, in quarter notes (it follows the tempo), and how much of each comes back (0–0.9). */
+export interface EchoSettings {
+  quarters: number;
+  feedback: number;
+}
+
+export const ECHO_DEFAULT: EchoSettings = { quarters: 0.75, feedback: 0.4 };
+/** What the engine accepts (as model.rs). */
+export const ECHO_LIMITS = { minQuarters: 0.125, maxQuarters: 4, maxFeedback: 0.9 };
 
 /** Has automation lanes: a track, or the master. */
 export type LaneOwner = Track | Master;
@@ -261,7 +273,7 @@ export type ParamTarget =
   | { kind: MasterParamKind };
 
 export type TrackParamKind = "trackVolume" | "trackReverb" | "trackChorus";
-export type MasterParamKind = "masterVolume" | "masterLowpass" | "masterHighpass" | "tempo";
+export type MasterParamKind = "masterVolume" | "masterLowpass" | "masterHighpass" | "masterEcho" | "tempo";
 
 /** A parameter moving a target along a curve from its value (x) to the target's (y), both 0–1. */
 export interface ParamMapping {

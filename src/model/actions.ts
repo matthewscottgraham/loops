@@ -2,7 +2,7 @@
 // Use via `store.edit(label, draft => action(draft, ...))`.
 
 import { barToTick, normalizeMeterMap, normalizeTempoMap } from "./time";
-import { DEFAULT_REVERB, newId, type Project, type Track } from "./types";
+import { DEFAULT_REVERB, ECHO_DEFAULT, ECHO_LIMITS, newId, type EchoSettings, type Project, type Track } from "./types";
 
 export const MIN_BPM = 20;
 export const MAX_BPM = 400;
@@ -98,6 +98,14 @@ export function updateTrack(p: Project, trackId: string, patch: TrackMixPatch) {
 
 export function setMasterVolume(p: Project, volume: number) {
   p.master.volume = Math.min(1, Math.max(0, volume));
+}
+
+/** Change the echo's timing (values clamped to what the engine accepts; non-numbers ignored). */
+export function setEcho(p: Project, change: Partial<EchoSettings>) {
+  const echo = { ...ECHO_DEFAULT, ...p.master.echo };
+  if (typeof change.quarters === "number" && Number.isFinite(change.quarters)) echo.quarters = Math.min(ECHO_LIMITS.maxQuarters, Math.max(ECHO_LIMITS.minQuarters, change.quarters));
+  if (typeof change.feedback === "number" && Number.isFinite(change.feedback)) echo.feedback = Math.min(ECHO_LIMITS.maxFeedback, Math.max(0, change.feedback));
+  p.master.echo = echo;
 }
 
 // ── Tracks ───────────────────────────────────────────────────────────────
