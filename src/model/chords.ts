@@ -1,7 +1,7 @@
 // Chords and arpeggios for the piano roll's Chord tool.
 
 import { MIN_NOTE_TICKS } from "./notes";
-import { NOTE_NAMES, SCALES, type Key } from "./scales";
+import { SCALES, noteName, type Key } from "./scales";
 import type { Note } from "./types";
 import { msg } from "../i18n";
 
@@ -39,7 +39,7 @@ export const CHORD_TYPES: ChordType[] = [
 
 export const chordType = (id: string) => CHORD_TYPES.find((c) => c.id === id) ?? CHORD_TYPES[0];
 
-export const chordName = (root: number, typeId: string) => `${NOTE_NAMES[((root % 12) + 12) % 12]}${chordType(typeId).symbol}`;
+export const chordName = (root: number, typeId: string) => `${noteName(root)}${chordType(typeId).symbol}`;
 
 /**
  * Pitches of a chord, lowest first. `octave` is the root's octave (4 = middle C's);

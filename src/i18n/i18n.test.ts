@@ -5,7 +5,9 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { chordName } from "../model/chords";
 import { GM_DRUM_NAMES, GM_FAMILIES } from "../model/gm";
+import { keyName, pitchName } from "../model/scales";
 import { es } from "./es";
 import { msg, setLanguage, t, tn, useLanguage } from ".";
 
@@ -97,6 +99,13 @@ describe("t()", () => {
     expect(tn("{n} track", "{n} tracks", 3)).toBe("3 tracks");
     expect(msg("kept")).toBe("kept");
     expect(t("Chorus|section")).toBe("Chorus");
+  });
+
+  it("names notes, keys and chords in the chosen language", () => {
+    setLanguage("en");
+    expect([keyName({ root: 7, scale: "minor" }), pitchName(60), chordName(2, "m7")]).toEqual(["G minor", "C4", "Dm7"]);
+    setLanguage("es");
+    expect([keyName({ root: 7, scale: "minor" }), pitchName(60), chordName(2, "m7")]).toEqual(["Sol menor", "Do4", "Rem7"]);
   });
 
   it("ignores unknown settings and follows the system for System", () => {

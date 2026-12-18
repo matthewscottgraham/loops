@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { keyAt } from "../../model/keys";
 import { setSongKey } from "../../model/loopKeys";
-import { NOTE_NAMES, SCALES, keyName, type Key } from "../../model/scales";
+import { NOTE_NAMES, SCALES, keyName, noteName, type Key } from "../../model/scales";
 import { snapToBar, tickToBar } from "../../model/time";
 import type { Project } from "../../model/types";
 import { useProject } from "../../state/project";
@@ -78,14 +78,14 @@ function KeyEditor({ tick, project, onChange, onRemove }: { tick: number; projec
           {isStart && <option value="">{t("None")}</option>}
           {NOTE_NAMES.map((n, i) => (
             <option key={n} value={i}>
-              {n}
+              {noteName(i)}
             </option>
           ))}
         </select>
         <select value={key?.scale ?? "major"} disabled={!key} onChange={(e) => key && onChange({ root: key.root, scale: e.target.value })} aria-label={t("Scale")}>
           {Object.entries(SCALES).map(([id, sc]) => (
             <option key={id} value={id}>
-              {sc.name}
+              {t(sc.name)}
             </option>
           ))}
         </select>

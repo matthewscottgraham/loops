@@ -26,7 +26,7 @@ import { newId, type ChordPart, type Clip, type Pattern, type Project, type Trac
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
 import { selectClips, setFocus, useView } from "./view";
-import { t } from "../i18n";
+import { msg, t } from "../i18n";
 
 export const MIN_ROLL_PX_PER_QUARTER = 12;
 export const MAX_ROLL_PX_PER_QUARTER = 600;
@@ -92,7 +92,7 @@ export interface ChordSettings {
   range: number;
 }
 
-export const CHORD_LENGTHS = { beat: "1 beat", "2beats": "2 beats", bar: "1 bar", "2bars": "2 bars", "4bars": "4 bars" } as const;
+export const CHORD_LENGTHS = { beat: msg("1 beat"), "2beats": msg("2 beats"), bar: msg("1 bar"), "2bars": msg("2 bars"), "4bars": msg("4 bars") } as const;
 export type ChordLength = keyof typeof CHORD_LENGTHS;
 
 export const useRoll = create<RollState>()(() => ({

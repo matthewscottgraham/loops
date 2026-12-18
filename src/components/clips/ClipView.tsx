@@ -50,7 +50,7 @@ export const ClipView = memo(
         className={cls}
         data-clip-id={ghost ? undefined : clip.id}
         style={{ left: clip.startTick * k, width: Math.max(2, clip.lengthTicks * k), borderColor: color, background: `${color}26` }}
-        title={[pattern.name, linked && "linked", shift && `transposed ${formatTranspose(shift)}`, clip.muted && "muted"].filter(Boolean).join(" · ")}
+        title={[pattern.name, linked && t("linked"), shift && t("transposed {amount}", { amount: formatTranspose(shift) }), clip.muted && t("muted|clip")].filter(Boolean).join(" · ")}
       >
         <div className="clip-label" style={{ background: `${color}55` }}>
           {linked && <LinkIcon size={10} />}

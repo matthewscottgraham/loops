@@ -171,7 +171,13 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/out"
           # Spaces become dashes: GitHub renames release files that have spaces
           # ("Crusty Loops" -> "Crusty.Loops"), which would break latest.json's links.
-          collect() { local name; name=$(basename "$1"); cp "$1" "$GITHUB_WORKSPACE/out/${name// /-}"; }
+          # Windows builds as "Loops" (tauri.windows.conf.json), so its files get
+          # the name people see here; latest.json finds them by pattern either way.
+          collect() {
+            local name; name=$(basename "$1"); name=${name// /-}
+            if [[ $name == Loops_* ]]; then name="Crusty-$name"; fi
+            cp "$1" "$GITHUB_WORKSPACE/out/$name"
+          }
           for f in ${{ matrix.files }}; do collect "$f"; done
           shopt -s nullglob
           for f in ${{ matrix.update-files }}; do collect "$f"; done

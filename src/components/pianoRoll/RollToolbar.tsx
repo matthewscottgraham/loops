@@ -148,7 +148,7 @@ export function RollToolbar({ target }: { target: RollTarget }) {
       {linked > 1 && (
         <span className="roll-group roll-linked">
           <span className="linked-note" title={t("{n} clips play this loop; edits change all of them", { n: linked })}>
-            <LinkIcon size={12} /> {linked}<span className="linked-word"> {t("linked")}</span>
+            <LinkIcon size={12} /> {linked}<span className="linked-word"> {t("linked|count")}</span>
           </span>
           <button onClick={noteEdits.makeUnique} title={t("Give this clip its own copy of the loop (⌘U)")}>
             {t("Make unique")}

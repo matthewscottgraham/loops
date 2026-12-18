@@ -302,7 +302,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
           <select value={c.length} onChange={(e) => setChord({ length: e.target.value as ChordLength })} title={t("How long the chord or arpeggio lasts")} aria-label={t("Length")}>
             {Object.entries(CHORD_LENGTHS).map(([id, label]) => (
               <option key={id} value={id}>
-                {label}
+                {t(label)}
               </option>
             ))}
           </select>
