@@ -6,9 +6,7 @@
 
 use std::sync::Arc;
 
-use rustysynth::Synthesizer;
-
-use crate::deck::{Deck, HUSH_SECONDS};
+use crate::deck::{Deck, Strips, HUSH_SECONDS};
 use crate::model::{CompiledSong, JumpWhen, ResolvedMix, MAX_PARAMETERS};
 use crate::sequencer::{Lead, Sequencer};
 
@@ -51,8 +49,8 @@ pub(crate) struct Stinger {
 type Old = (Arc<CompiledSong>, Arc<ResolvedMix>);
 
 impl Stinger {
-    pub(crate) fn new(synth: Synthesizer, sample_rate: f32) -> Stinger {
-        Stinger { deck: Deck::new(synth, sample_rate), cue: None, follows: false, duck_to: 1.0, level: 1.0, sample_rate }
+    pub(crate) fn new(strips: Strips, sample_rate: f32) -> Stinger {
+        Stinger { deck: Deck::new(strips, sample_rate), cue: None, follows: false, duck_to: 1.0, level: 1.0, sample_rate }
     }
 
     pub(crate) fn state(&self) -> StingerState {

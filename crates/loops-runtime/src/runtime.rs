@@ -77,13 +77,15 @@ struct Loaded {
     signals: Vec<BankSignal>,
     /// The bank's own sounds.
     soundfont: Option<Arc<SoundFont>>,
+    /// The most buses any of its songs has: the player makes that many synths per deck.
+    buses: usize,
 }
 
 impl Loaded {
     fn new(bank: bank::Bank) -> Loaded {
         let BankContent { songs, parameters, signals } = bank.content;
         let is_stinger = |i: usize| signals.iter().flat_map(|s| &s.actions).any(|a| matches!(*a, BankAction::Stinger { song, .. } if song == i));
-        let songs = songs
+        let songs: Vec<Song> = songs
             .into_iter()
             .enumerate()
             .map(|(i, BankSong { name, model, section_names, hit_tick, keeps_tempo })| Song {
@@ -93,7 +95,8 @@ impl Loaded {
                 stinger: if is_stinger(i) { PreparedStinger::new(model, hit_tick as f64, keeps_tempo) } else { None },
             })
             .collect();
-        Loaded { songs, parameters, signals, soundfont: bank.soundfont.map(Arc::new) }
+        let buses = songs.iter().map(|s| s.song.song().bus_count()).max().unwrap_or(0);
+        Loaded { songs, parameters, signals, soundfont: bank.soundfont.map(Arc::new), buses }
     }
 
     /// The bank's id for a section the player reports. The engine keeps
@@ -217,7 +220,7 @@ impl Runtime {
         let mut state = self.state();
         if let Some(loaded) = state.bank.clone().filter(|b| b.soundfont.is_none()) {
             if let Some(controller) = &state.controller {
-                controller.set_synths(self.make_synths(&soundfont)?);
+                controller.set_synths(self.make_synths(&soundfont, loaded.buses)?);
             } else {
                 let (controller, player) = self.make_player(&loaded, &soundfont)?;
                 self.hand_over(player);
@@ -228,12 +231,12 @@ impl Runtime {
         Ok(())
     }
 
-    fn make_synths(&self, soundfont: &Arc<SoundFont>) -> Result<player::Synths, LoadError> {
-        player::synths(soundfont, self.sample_rate).map_err(|e| LoadError::Synth(e.to_string()))
+    fn make_synths(&self, soundfont: &Arc<SoundFont>, buses: usize) -> Result<player::Synths, LoadError> {
+        player::synths(soundfont, self.sample_rate, buses).map_err(|e| LoadError::Synth(e.to_string()))
     }
 
     fn make_player(&self, loaded: &Loaded, soundfont: &Arc<SoundFont>) -> Result<(Controller, Box<Player>), LoadError> {
-        let synths = self.make_synths(soundfont)?;
+        let synths = self.make_synths(soundfont, loaded.buses)?;
         let (controller, endpoint) = player::link_bounded(COMMANDS, EVENTS);
         let mut player = Box::new(Player::new(endpoint, synths, self.sample_rate, MetronomeSettings::default()));
         let defaults: Vec<f32> = loaded.parameters.iter().map(|p| p.default).collect();

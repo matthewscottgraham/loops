@@ -1,5 +1,5 @@
-//! Offline rendering: plays a song through a synth of its own, as fast as it
-//! can, into a WAV file. Runs off the audio thread, so playback carries on.
+//! Offline rendering: plays a song on a deck of its own (its synths, buses and
+//! effects, as playback has them), as fast as it can, into a WAV file. Runs off the audio thread, so playback carries on.
 //! It goes through the same master bus as the live output (make-up gain and
 //! limiter), so the file is as loud as the app plays it.
 
@@ -8,12 +8,9 @@ use std::sync::Arc;
 
 use rustysynth::{SoundFont, Synthesizer, SynthesizerSettings};
 
-use crate::echo::Echo;
-use crate::filter::{FilterTargets, MasterFilters};
+use crate::deck::{Deck, Strips};
 use crate::master::MasterBus;
 use crate::model::{CompiledSong, EventKind, LoopRegion, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
-use crate::sequencer::Sequencer;
-use crate::deck::{apply_echo, apply_filter_parameters, SongSink};
 use crate::player::SUB_BLOCK;
 
 /// Files are written at CD rate, whatever the output device runs at.
@@ -73,9 +70,6 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
     let rate = RENDER_RATE as f64;
     let one_pass = (seconds_to(&song, song.end_tick) * rate).ceil() as usize;
     let mut bus = MasterBus::new(RENDER_RATE as f32);
-    let mut filters = MasterFilters::new(RENDER_RATE as f32);
-    let mut echo = Echo::new(RENDER_RATE as f32);
-    let mut targets = FilterTargets::default();
     // The bus runs this far behind: render that much more, and drop it from the front.
     let delay = bus.latency();
     let main = match pass {
@@ -87,36 +81,33 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
         Pass::Loop => 0,
     };
 
-    let mut synth = Synthesizer::new(soundfont, &SynthesizerSettings::new(RENDER_RATE as i32))
+    // A deck as playback has, with a synth for the main mix and each of the song's buses.
+    let settings = SynthesizerSettings::new(RENDER_RATE as i32);
+    let synths = (0..=song.bus_count())
+        .map(|_| Synthesizer::new(soundfont, &settings))
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|e| RenderError::Refused(format!("This SoundFont can't be used: {e:?}")))?;
-    let mut seq = Sequencer::new();
-    {
-        let mut sink = SongSink { synth: &mut synth, filters: &mut targets };
-        // The parameters stay where the song was sent with them.
-        let values = parameter_values(&song);
-        seq.set_song(Arc::new(song), Arc::new(mix), &mut sink);
-        seq.set_parameters(&values, &mut sink);
-        seq.seek(0.0, &mut sink);
-        apply_filter_parameters(&seq, &values, &mut targets);
-    }
-    seq.play();
-    let gain = seq.master();
+    let mut deck = Deck::new(Strips::new(synths, RENDER_RATE as f32), RENDER_RATE as f32);
+    // The parameters stay where the song was sent with them.
+    let values = parameter_values(&song);
+    let _ = deck.start(0, Arc::new(song), Arc::new(mix), 0.0, 0.0, &values);
 
     let mut out: Vec<f32> = Vec::with_capacity(main.saturating_add(tail_max).saturating_mul(2));
     let (mut left, mut right) = ([0f32; SUB_BLOCK], [0f32; SUB_BLOCK]);
-    let mut block = |seq: &mut Sequencer, synth: &mut Synthesizer, targets: &mut FilterTargets, out: &mut Vec<f32>, frames: usize| -> (f32, bool) {
-        seq.advance(frames, rate, &mut SongSink { synth, filters: targets });
+    let mut block = |deck: &mut Deck, out: &mut Vec<f32>, frames: usize| -> (f32, bool) {
         let (l, r) = (&mut left[..frames], &mut right[..frames]);
-        synth.render(l, r);
-        filters.process(l, r, targets);
-        apply_echo(&mut echo, seq, l, r, targets);
-        let peak = bus.process(l, r, gain);
+        l.fill(0.0);
+        r.fill(0.0);
+        deck.advance(frames);
+        // At the song's master volume (the deck applies it).
+        deck.mix_into(l, r);
+        let peak = bus.process(l, r, 1.0);
         for (a, b) in l.iter().zip(r.iter()) {
             out.push(*a);
             out.push(*b);
         }
-        // Repeats leave gaps between them: the tail isn't over while the echo still has some.
-        (peak, echo.is_active())
+        // Repeats leave gaps between them: the tail isn't over while an echo still has some.
+        (peak, deck.is_echoing())
     };
 
     let mut reported = 0f32;
@@ -126,7 +117,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
             return Err(RenderError::Cancelled);
         }
         let frames = SUB_BLOCK.min(main - rendered);
-        block(&mut seq, &mut synth, &mut targets, &mut out, frames);
+        block(&mut deck, &mut out, frames);
         rendered += frames;
         let done = rendered as f32 / main as f32;
         if done - reported >= 0.01 {
@@ -137,7 +128,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
 
     match pass {
         Pass::Song => {
-            seq.stop(&mut SongSink { synth: &mut synth, filters: &mut targets });
+            deck.release();
             let silent_run = (SILENT_RUN_SECONDS * rate) as usize;
             let (mut tail, mut silent) = (0, 0);
             while tail < tail_max && silent < silent_run {
@@ -145,7 +136,7 @@ fn render_samples(job: RenderJob) -> Result<Vec<f32>, RenderError> {
                     return Err(RenderError::Cancelled);
                 }
                 let frames = SUB_BLOCK.min(tail_max - tail);
-                let (peak, echoing) = block(&mut seq, &mut synth, &mut targets, &mut out, frames);
+                let (peak, echoing) = block(&mut deck, &mut out, frames);
                 silent = if peak < SILENCE && !echoing { silent + frames } else { 0 };
                 tail += frames;
             }
@@ -264,10 +255,12 @@ mod tests {
                 mix: mix(0.8, false),
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 100 }).collect(),
                 controls: vec![],
+                bus: 0,
             }],
             no_clicks: false,
             master_controls: vec![],
             echo: None,
+            buses: vec![],
             sections: vec![],
             parameter_values: vec![],
             mappings: vec![],
@@ -330,6 +323,82 @@ mod tests {
         let rate = RENDER_RATE as usize * 2;
         assert!(peak(&echoed[2 * rate..]) > 0.01, "repeats after the song ends");
         assert!(peak(&echoed) <= crate::master::CEILING + 1e-6, "under the ceiling");
+    }
+
+    /// The model with a second track (a bass line on channel 1) and one bus.
+    fn with_bus(bus: BusIn, on_bus: u8) -> PlaybackModel {
+        let mut m = model();
+        let mut bass = m.tracks[0].clone();
+        bass.channel = 1;
+        bass.program = 33;
+        bass.notes.iter_mut().for_each(|n| n.pitch -= 24);
+        bass.bus = on_bus;
+        m.tracks.push(bass);
+        m.buses = vec![bus];
+        m
+    }
+
+    fn at_rest() -> BusIn {
+        BusIn { volume: 1.0, controls: vec![], echo: None }
+    }
+
+    fn rms(s: &[f32]) -> f64 {
+        (s.iter().map(|x| f64::from(x * x)).sum::<f64>() / s.len().max(1) as f64).sqrt()
+    }
+
+    /// A bus at rest sounds as if its tracks were on no bus at all (its own
+    /// synth, summed: the same within rounding).
+    #[test]
+    fn a_bus_at_rest_changes_nothing() {
+        let plain = run(&with_bus(at_rest(), 0), Pass::Song, false).unwrap();
+        let bused = run(&with_bus(at_rest(), 1), Pass::Song, false).unwrap();
+        let worst = plain.iter().zip(&bused).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        // Rounding can keep a reverb tail a hair over the silence line a little longer.
+        let slack = RENDER_RATE as usize / 5 * 2;
+        assert!(plain.len().abs_diff(bused.len()) < slack, "{} vs {}", plain.len(), bused.len());
+        assert!(worst < 1e-3, "differs by {worst}");
+    }
+
+    /// A bus's volume and filters work on its tracks only.
+    #[test]
+    fn a_bus_works_on_its_tracks_only() {
+        let n = RENDER_RATE as usize * 2;
+        let only_main = {
+            let mut m = with_bus(at_rest(), 1);
+            m.tracks[1].mix.mute = true;
+            run(&m, Pass::Song, false).unwrap()
+        };
+        let silent_bus = run(&with_bus(BusIn { volume: 0.0, ..at_rest() }, 1), Pass::Song, false).unwrap();
+        let worst = only_main[..n].iter().zip(&silent_bus[..n]).map(|(a, b)| (a - b).abs()).fold(0f32, f32::max);
+        assert!(worst < 1e-3, "a silent bus leaves just the other track: off by {worst}");
+
+        let full = run(&with_bus(at_rest(), 1), Pass::Song, false).unwrap();
+        let closed = BusIn { controls: vec![MasterControlIn { tick: 0, param: MasterParam::Lowpass, value: 0.0 }], ..at_rest() };
+        let muffled = run(&with_bus(closed, 1), Pass::Song, false).unwrap();
+        let (full, muffled, main) = (rms(&full[..n]), rms(&muffled[..n]), rms(&only_main[..n]));
+        assert!(muffled < full * 0.95 && muffled > main * 0.9, "closing the bus's low-pass takes away its track, not the other: {muffled} of {full}, main alone {main}");
+    }
+
+    /// A parameter can turn a bus down; tracks on a bus the song hasn't play on the main mix.
+    #[test]
+    fn bus_parameters_and_missing_buses() {
+        let n = RENDER_RATE as usize * 2;
+        let mut m = with_bus(at_rest(), 1);
+        m.parameter_values = vec![0.0];
+        m.mappings = vec![MappingIn { parameter: 0, target: ParamTarget::BusVolume { bus: 1 }, curve: vec![CurvePoint { x: 0.0, y: 0.0 }, CurvePoint { x: 1.0, y: 1.0 }] }];
+        let down = run(&m, Pass::Song, false).unwrap();
+        let only_main = {
+            let mut m = with_bus(at_rest(), 1);
+            m.tracks[1].mix.mute = true;
+            run(&m, Pass::Song, false).unwrap()
+        };
+        assert!((rms(&down[..n]) - rms(&only_main[..n])).abs() < 1e-3, "the parameter at 0 silences the bus");
+
+        let plain = run(&with_bus(at_rest(), 0), Pass::Song, false).unwrap();
+        let mut stray = with_bus(at_rest(), 3);
+        stray.buses.clear();
+        let stray = run(&stray, Pass::Song, false).unwrap();
+        assert_eq!(plain, stray, "a bus the song hasn't is no bus");
     }
 
     #[test]

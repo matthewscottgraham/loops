@@ -136,23 +136,23 @@ describe("the master echo", () => {
   it("sends its timing only once it's been set, clamped", () => {
     const p = project();
     expect(compileProject(p).echo).toBeUndefined();
-    setEcho(p, { quarters: 1.5 });
+    setEcho(p.master, { quarters: 1.5 });
     expect(compileProject(p).echo).toEqual({ quarters: 1.5, feedback: ECHO_DEFAULT.feedback });
-    setEcho(p, { quarters: 99, feedback: -1 });
+    setEcho(p.master, { quarters: 99, feedback: -1 });
     expect(p.master.echo).toEqual({ quarters: 4, feedback: 0 });
-    setEcho(p, { quarters: NaN, feedback: 5 });
+    setEcho(p.master, { quarters: NaN, feedback: 5 });
     expect(p.master.echo).toEqual({ quarters: 4, feedback: 0.9 });
   });
 
   it("makes a timing change recompile the song, not just remix it", () => {
     const before = project();
-    const after = produce(before, (d) => void setEcho(d, { quarters: 1 }));
+    const after = produce(before, (d) => void setEcho(d.master, { quarters: 1 }));
     expect(isMixerOnlyChange(before, after)).toBe(false);
   });
 
   it("is saved, and checked when read", () => {
     const p = project();
-    setEcho(p, { quarters: 0.5, feedback: 0.6 });
+    setEcho(p.master, { quarters: 0.5, feedback: 0.6 });
     addPoint(p.master, "echo", { tick: BAR, value: 0.3 });
     const text = serializeProject(p);
     expect(parseProject(text).master).toEqual(p.master);

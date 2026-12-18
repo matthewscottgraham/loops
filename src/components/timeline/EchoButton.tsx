@@ -4,7 +4,8 @@
 
 import { useId, useRef, useState } from "react";
 import { setEcho } from "../../model/actions";
-import { ECHO_DEFAULT, ECHO_LIMITS } from "../../model/types";
+import { ECHO_DEFAULT, ECHO_LIMITS, type EchoSettings } from "../../model/types";
+import { ownerById } from "../../state/automation";
 import { useProject } from "../../state/project";
 import { Popover } from "../Popover";
 import { levelFill } from "../rangeFill";
@@ -24,8 +25,11 @@ const timeFor = (quarters: number) => ECHO_TIMES.find((t) => Math.abs(t.quarters
 /** A time as shown: its note value, or beats for one set elsewhere. */
 export const echoTimeLabel = (quarters: number) => timeFor(quarters)?.label ?? `${+quarters.toFixed(2)}♩`;
 
-export function EchoButton() {
-  const echo = useProject((s) => s.project.master.echo) ?? ECHO_DEFAULT;
+/** The echo timing of the master or a bus, by lane owner id. */
+const useEcho = (ownerId: string): EchoSettings => useProject((s) => (ownerById(s.project, ownerId) as { echo?: EchoSettings } | undefined)?.echo) ?? ECHO_DEFAULT;
+
+export function EchoButton({ ownerId }: { ownerId: string }) {
+  const echo = useEcho(ownerId);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const label = echoTimeLabel(echo.quarters);
@@ -48,7 +52,7 @@ export function EchoButton() {
       {at && (
         <Popover at={at} onClose={() => setAt(null)} anchor={button.current}>
           <div className="metronome-panel echo-panel" role="dialog" aria-label="Echo">
-            <EchoOptions />
+            <EchoOptions ownerId={ownerId} />
           </div>
         </Popover>
       )}
@@ -56,9 +60,18 @@ export function EchoButton() {
   );
 }
 
-function EchoOptions() {
-  const echo = useProject((s) => s.project.master.echo) ?? ECHO_DEFAULT;
+function EchoOptions({ ownerId }: { ownerId: string }) {
+  const echo = useEcho(ownerId);
   const edit = useProject((s) => s.edit);
+  const change = (label: string, c: Partial<EchoSettings>, coalesceKey?: string) =>
+    edit(
+      label,
+      (d) => {
+        const owner = ownerById(d, ownerId);
+        if (owner && !("isDrum" in owner)) setEcho(owner, c);
+      },
+      coalesceKey ? { coalesceKey } : undefined,
+    );
   const timeId = useId();
   const repeats = Math.round(echo.feedback * 100);
   return (
@@ -71,7 +84,7 @@ function EchoOptions() {
           {ECHO_TIMES.map((t) => {
             const on = Math.abs(t.quarters - echo.quarters) < 1e-3;
             return (
-              <button key={t.label} className={on ? "on" : ""} aria-pressed={on} aria-label={t.name} title={t.name} onClick={() => edit("Echo time", (d) => setEcho(d, { quarters: t.quarters }))}>
+              <button key={t.label} className={on ? "on" : ""} aria-pressed={on} aria-label={t.name} title={t.name} onClick={() => change("Echo time", { quarters: t.quarters })}>
                 {t.label}
               </button>
             );
@@ -89,7 +102,7 @@ function EchoOptions() {
             value={echo.feedback}
             aria-valuetext={`${repeats}%`}
             style={levelFill(echo.feedback / ECHO_LIMITS.maxFeedback)}
-            onChange={(e) => edit("Echo repeats", (d) => setEcho(d, { feedback: Number(e.target.value) }), { coalesceKey: "echo-repeats" })}
+            onChange={(e) => change("Echo repeats", { feedback: Number(e.target.value) }, `echo-repeats:${ownerId}`)}
           />
           <span className="echo-value">{repeats}%</span>
         </span>

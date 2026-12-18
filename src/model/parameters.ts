@@ -5,7 +5,7 @@
 
 import type { EngineMapping } from "../engine/types";
 import { formatCutoff } from "./automation";
-import { newId, type MasterParamKind, type ParamMapping, type ParamTarget, type Parameter, type Project, type TrackParamKind } from "./types";
+import { MAX_BUSES, newId, type BusParamKind, type MasterParamKind, type ParamMapping, type ParamTarget, type Parameter, type Project, type TrackParamKind } from "./types";
 
 export const MAX_PARAMETERS = 64;
 export const MAX_MAPPINGS = 1024;
@@ -14,8 +14,15 @@ export const MAX_CURVE_POINTS = 32;
 const unit = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
 export const TRACK_KINDS: TrackParamKind[] = ["trackVolume", "trackReverb", "trackChorus"];
 export const MASTER_KINDS: MasterParamKind[] = ["masterVolume", "masterLowpass", "masterHighpass", "masterEcho", "tempo"];
+export const BUS_KINDS: BusParamKind[] = ["busVolume", "busLowpass", "busHighpass", "busEcho"];
 export const isTrackTarget = (t: ParamTarget): t is Extract<ParamTarget, { trackId: string }> => "trackId" in t;
-const sameTarget = (a: ParamTarget, b: ParamTarget) => a.kind === b.kind && (!isTrackTarget(a) || !isTrackTarget(b) || a.trackId === b.trackId);
+export const isBusTarget = (t: ParamTarget): t is Extract<ParamTarget, { busId: string }> => "busId" in t;
+/** Whose target it is: a track's or a bus's id, or "" for the master's. */
+const ownerOf = (t: ParamTarget) => (isTrackTarget(t) ? t.trackId : isBusTarget(t) ? t.busId : "");
+const sameTarget = (a: ParamTarget, b: ParamTarget) => a.kind === b.kind && ownerOf(a) === ownerOf(b);
+/** A bus target's master equivalent, for how its levels read and start. */
+const masterKind = (kind: ParamTarget["kind"]): ParamTarget["kind"] =>
+  kind === "busVolume" ? "masterVolume" : kind === "busLowpass" ? "masterLowpass" : kind === "busHighpass" ? "masterHighpass" : kind === "busEcho" ? "masterEcho" : kind;
 
 /** What a target is called, without its track ("Volume", "Low-pass"). */
 export const KIND_LABEL: Record<ParamTarget["kind"], string> = {
@@ -26,6 +33,10 @@ export const KIND_LABEL: Record<ParamTarget["kind"], string> = {
   masterLowpass: "Low-pass",
   masterHighpass: "High-pass",
   masterEcho: "Echo",
+  busVolume: "Volume",
+  busLowpass: "Low-pass",
+  busHighpass: "High-pass",
+  busEcho: "Echo",
   tempo: "Tempo",
 };
 
@@ -39,7 +50,8 @@ export function drivenTempo(m: Pick<EngineMapping, "parameter" | "target" | "cur
 }
 
 /** A level on a target's curve as shown: a share for volume and sends, a cutoff for filters, a multiple for tempo. */
-export function formatTargetLevel(kind: ParamTarget["kind"], v: number): string {
+export function formatTargetLevel(target: ParamTarget["kind"], v: number): string {
+  const kind = masterKind(target);
   if (kind === "masterLowpass") return formatCutoff(v, 1);
   if (kind === "masterHighpass") return formatCutoff(v, 0);
   if (kind === "tempo") return `${tempoScale(v).toFixed(2)}×`;
@@ -47,7 +59,8 @@ export function formatTargetLevel(kind: ParamTarget["kind"], v: number): string 
 }
 
 /** A new mapping's levels at 0 and 1: volume and sends rise from none to as set; filters close from off; the echo rises to half; tempo rises from as set to about 1.3×. */
-function startCurve(kind: ParamTarget["kind"]) {
+function startCurve(target: ParamTarget["kind"]) {
+  const kind = masterKind(target);
   if (kind === "masterLowpass") return lineCurve(1, 0.4);
   if (kind === "masterHighpass") return lineCurve(0, 0.5);
   if (kind === "masterEcho") return lineCurve(0, 0.5);
@@ -98,18 +111,25 @@ export function removeMapping(p: Project, id: string) {
 export function liveMappings(p: Project, parameters: Parameter[]): ParamMapping[] {
   const params = new Set(parameters.map((x) => x.id));
   const tracks = new Set(p.tracks.map((t) => t.id));
-  return (p.paramMappings ?? []).filter((m) => params.has(m.parameterId) && (!isTrackTarget(m.target) || tracks.has(m.target.trackId)));
+  const buses = new Set((p.buses ?? []).map((b) => b.id));
+  return (p.paramMappings ?? []).filter((m) => params.has(m.parameterId) && (!isTrackTarget(m.target) || tracks.has(m.target.trackId)) && (!isBusTarget(m.target) || buses.has(m.target.busId)));
 }
 
 /** What the engine needs: each parameter's value now (by index), and the mappings by index. */
 export function compileParameters(p: Project, parameters: Parameter[], values: Record<string, number>): { parameterValues: number[]; mappings: EngineMapping[] } {
   const index = new Map(parameters.slice(0, MAX_PARAMETERS).map((x, i) => [x.id, i]));
   const tracks = new Map(p.tracks.map((t, i) => [t.id, i]));
+  const buses = new Map((p.buses ?? []).slice(0, MAX_BUSES).map((b, i) => [b.id, i + 1]));
   const mappings: EngineMapping[] = [];
   for (const m of liveMappings(p, parameters)) {
     const parameter = index.get(m.parameterId);
     if (parameter === undefined) continue;
     const t = m.target;
+    if (isBusTarget(t)) {
+      const bus = buses.get(t.busId);
+      if (bus !== undefined) mappings.push({ parameter, target: { kind: t.kind, bus }, curve: m.curve });
+      continue;
+    }
     mappings.push({ parameter, target: isTrackTarget(t) ? { kind: t.kind, track: tracks.get(t.trackId)! } : { kind: t.kind }, curve: m.curve });
   }
   return { parameterValues: parameters.slice(0, MAX_PARAMETERS).map((x) => unit(values[x.id] ?? x.default)), mappings };
@@ -141,7 +161,7 @@ export function readParameters(v: unknown): Parameter[] {
 }
 
 /** A song's mappings from a file: known targets, curves of 0–1 points sorted by x. Parameters are checked once all are read. */
-export function readMappings(v: unknown, trackIds: Set<string>): ParamMapping[] | undefined {
+export function readMappings(v: unknown, trackIds: Set<string>, busIds: Set<string> = new Set()): ParamMapping[] | undefined {
   const out: ParamMapping[] = [];
   for (const x of (Array.isArray(v) ? v : []).filter(isObj)) {
     if (out.length >= MAX_MAPPINGS || !goodId(x.id) || !goodId(x.parameterId) || !isObj(x.target)) continue;
@@ -151,7 +171,9 @@ export function readMappings(v: unknown, trackIds: Set<string>): ParamMapping[] 
       ? { kind: kind as MasterParamKind }
       : (TRACK_KINDS as string[]).includes(kind) && goodId(t.trackId) && trackIds.has(t.trackId)
         ? { kind: kind as TrackParamKind, trackId: t.trackId }
-        : null;
+        : (BUS_KINDS as string[]).includes(kind) && goodId(t.busId) && busIds.has(t.busId)
+          ? { kind: kind as BusParamKind, busId: t.busId }
+          : null;
     if (!target) continue;
     const curve = (Array.isArray(x.curve) ? x.curve : [])
       .filter(isObj)

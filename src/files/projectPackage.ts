@@ -112,7 +112,7 @@ function nameSongFiles(songs: { id: string; name: string }[], known: SongFiles):
 // --- Layout ------------------------------------------------------------------
 
 /** Lists whose items are spread over lines; items of any other list (notes, clips, points…) take one line each. */
-const SPREAD = new Set(["tracks", "signals"]);
+const SPREAD = new Set(["tracks", "buses", "signals"]);
 const FIRST = ["app", "format", "id", "name"];
 
 /**

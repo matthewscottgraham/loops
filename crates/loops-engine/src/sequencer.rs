@@ -26,10 +26,13 @@ pub trait MidiSink {
     /// Playback entered a section, by index: from the one before, round its
     /// loop, or by going there.
     fn section(&mut self, _index: usize) {}
-    /// A master filter moved to `value` (0–1): gliding there from a lane
-    /// event, or with `jump` after a seek, loop wrap or new song. Sinks
-    /// without filters ignore it.
-    fn master(&mut self, _param: MasterParam, _value: f32, _jump: bool) {}
+    /// An effect of `owner` (0 the master, else a bus) moved to `value`
+    /// (0–1): gliding there from a lane event, or with `jump` after a seek,
+    /// loop wrap or new song. Sinks without effects ignore it.
+    fn master(&mut self, _owner: u8, _param: MasterParam, _value: f32, _jump: bool) {}
+    /// The bus each channel plays on from now (0: none), sent before any
+    /// event of a new song. Sinks with one synth ignore it.
+    fn route(&mut self, _route: &[u8; NUM_CHANNELS]) {}
 }
 
 /// A beat of the song or of the count-in.
@@ -134,6 +137,12 @@ impl Sequencer {
     /// Master volume, with the parameters driving it.
     pub fn master(&self) -> f32 {
         self.mix.master * self.master_gain
+    }
+
+    /// A bus's volume (from 1), with the parameters driving it.
+    pub fn bus_volume(&self, bus: u8) -> f32 {
+        let set = self.mix.buses.get((bus as usize).wrapping_sub(1)).copied().unwrap_or(1.0);
+        set * self.song.bus_gain(bus, &self.params)
     }
 
     /// New parameter values (from the player, which glides them): rescale
@@ -369,6 +378,11 @@ impl Sequencer {
         sink: &mut impl MidiSink,
     ) -> (Arc<CompiledSong>, Arc<ResolvedMix>) {
         self.release_all(sink);
+        if song.route != self.song.route {
+            sink.route(&song.route);
+            // Other synths play these channels now: send them everything.
+            self.sent = [[None; 4]; NUM_CHANNELS];
+        }
         for (ch, prog) in song.channel_programs().iter().enumerate() {
             if let Some(p) = prog {
                 sink.program_change(ch as u8, *p);
@@ -405,6 +419,7 @@ impl Sequencer {
 
     /// Re-send programs and mixer CCs, e.g. after another sequencer used the synth.
     pub fn resync(&mut self, sink: &mut impl MidiSink) {
+        sink.route(&self.song.route);
         for (ch, prog) in self.song.channel_programs().iter().enumerate() {
             if let Some(p) = prog {
                 sink.program_change(ch as u8, *p);
@@ -425,16 +440,18 @@ impl Sequencer {
             self.send_lane(lane.channel, lane.controller, lane.value_at(self.tick), sink);
         }
         for lane in &self.song.master_lanes {
-            sink.master(lane.param, lane.value_at(self.tick), true);
+            sink.master(lane.owner, lane.param, lane.value_at(self.tick), true);
         }
     }
 
     /// Expression and modulation back to rest on used channels without a lane
-    /// for them, and master filters without a lane back to rest.
+    /// for them, and the master's and buses' effects without a lane back to rest.
     fn reset_unautomated(&mut self, sink: &mut impl MidiSink) {
-        for param in MasterParam::ALL {
-            if !self.song.has_master_lane(param) {
-                sink.master(param, param.rest(), true);
+        for owner in 0..=self.song.bus_count() as u8 {
+            for param in MasterParam::ALL {
+                if !self.song.has_effect_lane(owner, param) {
+                    sink.master(owner, param, param.rest(), true);
+                }
             }
         }
         for (ch, prog) in self.song.channel_programs().iter().enumerate() {
@@ -624,7 +641,7 @@ impl Sequencer {
                     }
                 }
                 EventKind::Control { value } => self.send_lane(ev.channel, ev.key, value, sink),
-                EventKind::Master { value } => sink.master(MasterParam::from_index(ev.key), f32::from(value) / MASTER_STEPS, false),
+                EventKind::Master { value } => sink.master(ev.channel, MasterParam::from_index(ev.key), f32::from(value) / MASTER_STEPS, false),
             }
             self.cursor += 1;
         }
@@ -669,8 +686,9 @@ mod tests {
         fn beat(&mut self, b: Beat) {
             self.0.push(format!("beat{}{}", if b.accent { " accent" } else { "" }, if b.count_in { " count-in" } else { "" }));
         }
-        fn master(&mut self, p: MasterParam, v: f32, jump: bool) {
-            self.0.push(format!("master {p:?} {v:.3}{}", if jump { " jump" } else { "" }));
+        fn master(&mut self, owner: u8, p: MasterParam, v: f32, jump: bool) {
+            let whose = if owner == 0 { String::new() } else { format!("bus {owner} ") };
+            self.0.push(format!("{whose}master {p:?} {v:.3}{}", if jump { " jump" } else { "" }));
         }
     }
     impl Log {
@@ -698,11 +716,11 @@ mod tests {
     const MIX: TrackMix = TrackMix { volume: 1.0, pan: 0.0, mute: false, solo: false, reverb: 0.0, chorus: 0.0 };
 
     fn track(channel: u8, notes: Vec<NoteIn>) -> TrackIn {
-        TrackIn { channel, program: 0, mix: MIX, notes, controls: vec![] }
+        TrackIn { channel, program: 0, mix: MIX, notes, controls: vec![], bus: 0 }
     }
 
     fn model(tracks: Vec<TrackIn>, loop_region: Option<LoopRegion>, end_tick: u64) -> PlaybackModel {
-        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], echo: None, sections: vec![], parameter_values: vec![], mappings: vec![] }
+        PlaybackModel { ppq: 960, tempo_map: vec![TempoPoint { tick: 0, bpm: 120.0 }], meter_map: vec![], loop_region, end_tick, master_volume: 1.0, tracks, no_clicks: false, master_controls: vec![], echo: None, buses: vec![], sections: vec![], parameter_values: vec![], mappings: vec![] }
     }
 
     fn load(seq: &mut Sequencer, m: &PlaybackModel, log: &mut Log) -> Arc<CompiledSong> {
@@ -782,7 +800,7 @@ mod tests {
 
         // Solo track 0 mid-note: track 1's sounding note is cut, its later note skipped.
         log.0.clear();
-        let mixer = MixerModel { master_volume: 0.5, tracks: vec![TrackMix { solo: true, ..MIX }, MIX] };
+        let mixer = MixerModel { master_volume: 0.5, tracks: vec![TrackMix { solo: true, ..MIX }, MIX], buses: vec![] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
         assert_eq!(log.notes(), vec!["off 1 64"]);
         assert_eq!(seq.master(), 0.5);
@@ -804,11 +822,11 @@ mod tests {
             ]
         );
         log.0.clear();
-        let mixer = MixerModel { master_volume: 1.0, tracks: vec![MIX, TrackMix { volume: 0.5, ..MIX }] };
+        let mixer = MixerModel { master_volume: 1.0, tracks: vec![MIX, TrackMix { volume: 0.5, ..MIX }], buses: vec![] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
         assert_eq!(log.0, vec!["cc 1 7 64"]);
         log.0.clear();
-        let mixer = MixerModel { master_volume: 1.0, tracks: vec![TrackMix { reverb: 0.5, chorus: 1.0, ..MIX }, TrackMix { volume: 0.5, ..MIX }] };
+        let mixer = MixerModel { master_volume: 1.0, tracks: vec![TrackMix { reverb: 0.5, chorus: 1.0, ..MIX }, TrackMix { volume: 0.5, ..MIX }], buses: vec![] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
         assert_eq!(log.0, vec!["cc 0 91 64", "cc 0 93 127"]);
     }
@@ -1018,7 +1036,7 @@ mod tests {
         let song = load(&mut seq, &panned(None), &mut log);
         assert!(!log.0.contains(&"cc 0 10 64".to_string()), "no mixer pan: {:?}", log.0);
         log.0.clear();
-        let mixer = MixerModel { master_volume: 1.0, tracks: vec![TrackMix { pan: 1.0, volume: 0.5, ..MIX }] };
+        let mixer = MixerModel { master_volume: 1.0, tracks: vec![TrackMix { pan: 1.0, volume: 0.5, ..MIX }], buses: vec![] };
         seq.set_mix(Arc::new(song.resolve_mix(&mixer)), &mut log);
         assert_eq!(log.0, vec!["cc 0 7 64"], "volume yes, pan no");
 
@@ -1363,6 +1381,56 @@ mod tests {
         let (plain, _) = CompiledSong::compile(&model(vec![], None, 960));
         assert_eq!(plain.filter_position(MasterParam::Lowpass, &params(&[1.0])), None);
         assert_eq!(plain.echo, EchoSettings::default(), "no echo settings: the default");
+    }
+
+    #[test]
+    fn buses_route_channels_and_own_their_lanes() {
+        let mut drums = track(9, vec![]);
+        drums.bus = 2;
+        let mut more_drums = track(9, vec![]);
+        more_drums.bus = 1;
+        let mut keys = track(0, vec![]);
+        keys.bus = 1;
+        let mut stray = track(1, vec![]);
+        stray.bus = 9;
+        let mut m = model(vec![drums, more_drums, keys, stray], None, 960);
+        m.buses = vec![
+            BusIn { volume: 0.5, controls: vec![master_point(0, MasterParam::Highpass, 0.3)], echo: Some(EchoSettings { quarters: 1.0, feedback: 0.2 }) },
+            BusIn { volume: f32::NAN, controls: vec![], echo: None },
+            BusIn { volume: 1.0, controls: vec![], echo: None },
+            BusIn { volume: 1.0, controls: vec![], echo: None },
+        ];
+        m.mappings = vec![
+            MappingIn { parameter: 0, target: ParamTarget::BusVolume { bus: 1 }, curve: curve(&[(0.0, 0.25)]) },
+            MappingIn { parameter: 0, target: ParamTarget::BusVolume { bus: 4 }, curve: curve(&[(0.0, 0.25)]) },
+            MappingIn { parameter: 0, target: ParamTarget::BusEcho { bus: 2 }, curve: curve(&[(0.0, 0.7)]) },
+        ];
+        let (song, mix) = CompiledSong::compile(&m);
+        assert_eq!(song.bus_count(), MAX_BUSES, "at most MAX_BUSES");
+        assert_eq!(song.route[9], 2, "drums share the first drum track's bus");
+        assert_eq!(song.route[0], 1);
+        assert_eq!(song.route[1], 0, "a bus the song hasn't: none");
+        assert_eq!(mix.buses, [0.5, 0.0, 1.0]);
+        assert!(song.has_effect_lane(1, MasterParam::Highpass) && !song.has_master_lane(MasterParam::Highpass));
+        assert_eq!(song.echo_for(1), EchoSettings { quarters: 1.0, feedback: 0.2 });
+        assert_eq!(song.echo_for(0), EchoSettings::default());
+        assert_eq!(song.mappings.len(), 2, "no mapping for a bus past MAX_BUSES");
+        assert_eq!(song.bus_gain(1, &params(&[0.0])), 0.25);
+        assert_eq!(song.effect_position(2, MasterParam::Echo, &params(&[0.0])), Some(0.7));
+        assert_eq!(song.effect_position(0, MasterParam::Echo, &params(&[0.0])), None);
+    }
+
+    #[test]
+    fn bus_lanes_reach_the_sink_with_their_owner() {
+        let mut m = model(vec![track(0, vec![])], None, 960);
+        m.buses = vec![BusIn { volume: 1.0, controls: vec![master_point(0, MasterParam::Lowpass, 0.5)], echo: None }];
+        let (song, mix) = CompiledSong::compile(&m);
+        let mut seq = Sequencer::new();
+        let mut log = Log::default();
+        seq.set_song(Arc::new(song), Arc::new(mix), &mut log);
+        let masters: Vec<&str> = log.0.iter().map(|s| s.as_str()).filter(|s| s.contains("master")).collect();
+        assert!(masters.contains(&"bus 1 master Lowpass 0.500 jump"), "{masters:?}");
+        assert!(masters.contains(&"bus 1 master Echo 0.000 jump"), "the bus's other effects rest");
     }
 
     #[test]

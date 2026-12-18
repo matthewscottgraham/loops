@@ -16,10 +16,10 @@ use std::sync::{Arc, Mutex};
 use crossbeam_channel::{Receiver, Sender, TrySendError};
 use rustysynth::{SoundFont, Synthesizer, SynthesizerError, SynthesizerSettings};
 
-use crate::deck::{Deck, SongSink, HUSH_SECONDS};
+use crate::deck::{Deck, SongSink, Strips, HUSH_SECONDS};
 use crate::master::MasterBus;
 use crate::metronome::{Click, MetronomeSettings};
-use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix, MAX_PARAMETERS};
+use crate::model::{CompiledSong, JumpWhen, MasterParam, MixerModel, PlaybackModel, ResolvedMix, MAX_BUSES, MAX_PARAMETERS, NUM_CHANNELS};
 use crate::sequencer::{Beat, Lead, MidiSink, Sequencer};
 use crate::stinger::{Stinger, StingerCue, StingerState};
 
@@ -37,14 +37,20 @@ pub const MAX_FADE_SECONDS: f32 = 60.0;
 /// Old songs/mixes/synths waiting to be freed off the audio thread.
 const GARBAGE_CAPACITY: usize = 256;
 
-/// The synths for the two decks and the stinger.
-pub type Synths = [Synthesizer; 3];
+/// The synths and effects for the two decks and the stinger.
+pub type Synths = [Strips; 3];
 
-/// A synth for each deck, sharing `soundfont`.
-pub fn synths(soundfont: &Arc<SoundFont>, sample_rate: u32) -> Result<Synths, SynthesizerError> {
+/// Synths for each deck, sharing `soundfont`: a main one and one for each of
+/// `buses` (at most `MAX_BUSES`). Songs' tracks on buses past that play on
+/// the main one, without the bus's effects. Each costs memory (a synth and a
+/// few seconds of echo), and CPU only while a song uses it.
+pub fn synths(soundfont: &Arc<SoundFont>, sample_rate: u32, buses: usize) -> Result<Synths, SynthesizerError> {
     let settings = SynthesizerSettings::new(sample_rate as i32);
-    let synth = || Synthesizer::new(soundfont, &settings);
-    Ok([synth()?, synth()?, synth()?])
+    let strips = || -> Result<Strips, SynthesizerError> {
+        let synths = (0..=buses.min(MAX_BUSES)).map(|_| Synthesizer::new(soundfont, &settings)).collect::<Result<Vec<_>, _>>()?;
+        Ok(Strips::new(synths, sample_rate as f32))
+    };
+    Ok([strips()?, strips()?, strips()?])
 }
 
 /// A song waiting to start on the idle deck.
@@ -521,8 +527,11 @@ impl MidiSink for LiveSink<'_> {
     fn program_change(&mut self, channel: u8, program: u8) {
         self.song.program_change(channel, program);
     }
-    fn master(&mut self, param: MasterParam, value: f32, jump: bool) {
-        self.song.master(param, value, jump);
+    fn master(&mut self, owner: u8, param: MasterParam, value: f32, jump: bool) {
+        self.song.master(owner, param, value, jump);
+    }
+    fn route(&mut self, route: &[u8; NUM_CHANNELS]) {
+        self.song.route(route);
     }
     fn beat(&mut self, beat: Beat) {
         if beat.count_in || self.metronome.enabled {
@@ -708,7 +717,7 @@ impl Player {
             cmd => cmd,
         };
         let deck = &mut self.decks[self.front];
-        let mut sink = SongSink { synth: &mut deck.synth, filters: &mut deck.targets };
+        let mut sink = SongSink { strips: &mut deck.strips };
         match cmd {
             Command::SetSong(..) | Command::SetMix(..) | Command::PlaySong(_) | Command::PlayStinger(_) | Command::GoTo(_) | Command::Report(_) => {}
             Command::Play => {
@@ -760,14 +769,16 @@ impl Player {
             }
             Command::SetSynths(mut synths) => {
                 // Swap through the box they came in, so nothing is allocated here.
-                for (deck, synth) in self.decks.iter_mut().chain([&mut self.stinger.deck]).zip(synths.iter_mut()) {
-                    std::mem::swap(&mut deck.synth, synth);
-                    // The new synth starts blank: restore instruments and mixer settings.
-                    deck.seq.resync(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+                let values = self.param_now;
+                for (deck, strips) in self.decks.iter_mut().chain([&mut self.stinger.deck]).zip(synths.iter_mut()) {
+                    std::mem::swap(&mut deck.strips, strips);
+                    // The new synths start blank: restore instruments, mixer settings and effects.
+                    deck.seq.resync(&mut SongSink { strips: &mut deck.strips });
+                    deck.set_parameters(&values);
                 }
                 if self.audition.is_playing() {
                     let deck = &mut self.decks[self.front];
-                    self.audition.resync(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+                    self.audition.resync(&mut SongSink { strips: &mut deck.strips });
                 }
                 let _ = self.garbage_tx.try_send(Garbage::Synths(synths));
             }
@@ -789,7 +800,7 @@ impl Player {
             return self.discard((song, mix));
         }
         deck.song = number;
-        let old = deck.seq.set_song(song, mix, &mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+        let old = deck.seq.set_song(song, mix, &mut SongSink { strips: &mut deck.strips });
         deck.set_parameters(&self.param_now);
         self.discard(old);
     }
@@ -799,7 +810,7 @@ impl Player {
         let old = if let Some(w) = self.waiting.as_mut().filter(|w| w.cue.number == number) {
             std::mem::replace(&mut w.cue.mix, mix)
         } else if number == deck.song {
-            deck.seq.set_mix(mix, &mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets })
+            deck.seq.set_mix(mix, &mut SongSink { strips: &mut deck.strips })
         } else {
             mix
         };
@@ -815,7 +826,7 @@ impl Player {
         let deck = &mut self.decks[self.front];
         let playing = deck.seq.is_playing();
         if playing && cue.fade == 0.0 && Arc::ptr_eq(deck.seq.song(), &cue.song) {
-            deck.seq.jump(cue.tick, cue.when, &mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+            deck.seq.jump(cue.tick, cue.when, &mut SongSink { strips: &mut deck.strips });
             self.drop_waiting();
             self.discard((cue.song, cue.mix));
         } else if playing || self.waiting.is_some() {
@@ -847,7 +858,7 @@ impl Player {
         let deck = &mut self.decks[self.front];
         deck.seq.cancel_jump();
         if self.audition.is_playing() {
-            self.audition.stop(&mut SongSink { synth: &mut deck.synth, filters: &mut deck.targets });
+            self.audition.stop(&mut SongSink { strips: &mut deck.strips });
         }
         let at = deck.seq.moment(cue.when);
         self.waiting = Some(Waiting { due: at.is_none(), at: at.unwrap_or(deck.seq.tick()), cue });
@@ -928,7 +939,7 @@ impl Player {
             }
             // The front deck is always rendered: previews play on it too. Only it clicks.
             let deck = &mut self.decks[self.front];
-            let mut sink = LiveSink { song: SongSink { synth: &mut deck.synth, filters: &mut deck.targets }, click: &mut self.click, metronome: self.metronome, number: deck.song, events: self.events.as_ref() };
+            let mut sink = LiveSink { song: SongSink { strips: &mut deck.strips }, click: &mut self.click, metronome: self.metronome, number: deck.song, events: self.events.as_ref() };
             deck.seq.advance(n, self.sample_rate, &mut sink);
             self.audition.advance(n, self.sample_rate, &mut sink);
             deck.mix_into(l, r);
@@ -985,7 +996,7 @@ mod tests {
 
     fn synth(rate: u32) -> Synths {
         let sf = Arc::new(SoundFont::new(&mut BufReader::new(File::open(crate::bundled_soundfont_path()).unwrap())).unwrap());
-        synths(&sf, rate).unwrap()
+        synths(&sf, rate, MAX_BUSES).unwrap()
     }
 
     fn model() -> PlaybackModel {
@@ -1002,10 +1013,12 @@ mod tests {
                 mix: TrackMix { volume: 0.8, pan: 0.0, mute: false, solo: false, reverb: 0.3, chorus: 0.0 },
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60, velocity: 100 }).collect(),
                 controls: vec![],
+                bus: 0,
             }],
             no_clicks: true,
             master_controls: vec![],
             echo: None,
+            buses: vec![],
             sections: vec![],
             parameter_values: vec![],
             mappings: vec![],
@@ -1248,7 +1261,7 @@ mod tests {
     #[test]
     fn edits_go_to_their_own_song() {
         let (controller, mut player) = player();
-        let mixer = |volume| MixerModel { master_volume: volume, tracks: vec![model().tracks[0].mix] };
+        let mixer = |volume| MixerModel { master_volume: volume, tracks: vec![model().tracks[0].mix], buses: vec![] };
         controller.set_playback_model(&drone(60), 1);
         controller.send(Command::Play);
         controller.play_song(&drone(64), 2, 0.0, JumpWhen::Bar, 0.5);

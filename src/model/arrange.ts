@@ -130,6 +130,7 @@ export function duplicateSection(p: Project, id: string, newSectionId = newId("s
   for (const c of inside) p.clips.push({ ...c, id: newId("clip"), startTick: c.startTick + L });
   for (const t of p.tracks) duplicateAutomation(t, s, e);
   duplicateAutomation(p.master, s, e);
+  for (const b of p.buses ?? []) duplicateAutomation(b, s, e);
 
   const tempo = new Map<number, number>();
   for (const t of oldTempo) if (t.tick < e) tempo.set(t.tick, t.bpm);
@@ -188,6 +189,7 @@ export function deleteSection(p: Project, id: string) {
   prunePatterns(p);
   for (const t of p.tracks) shiftAutomation(t, s, -L);
   shiftAutomation(p.master, s, -L);
+  for (const b of p.buses ?? []) shiftAutomation(b, s, -L);
 
   const tempo = new Map<number, number>();
   for (const t of oldTempo) if (t.tick < s) tempo.set(t.tick, t.bpm);

@@ -46,6 +46,15 @@ export interface PlaybackTrack extends TrackMix {
   notes: PlaybackNote[];
   /** Automation, sorted by tick. Absent or empty when the track has none. */
   controls?: PlaybackControl[];
+  /** The bus it plays on, from 1 (its place in `buses`). Absent: none. */
+  bus?: number;
+}
+
+/** A bus: its volume, its filter and echo lanes, and its echo's timing. */
+export interface PlaybackBus {
+  volume: number;
+  controls?: MasterControl[];
+  echo?: { quarters: number; feedback: number };
 }
 
 /** A master filter or echo send change from an automation lane: a 0–1 lane value. */
@@ -59,6 +68,8 @@ export interface MasterControl {
 export interface MixerModel {
   masterVolume: number;
   tracks: TrackMix[];
+  /** Each bus's volume, in order. Absent: none. */
+  buses?: number[];
 }
 
 /** A SoundFont preset; bank 128 holds drum kits. */
@@ -82,6 +93,8 @@ export interface PlaybackModel {
   masterControls?: MasterControl[];
   /** The echo's timing. Absent: the default. */
   echo?: { quarters: number; feedback: number };
+  /** The song's buses (tracks name them from 1). Absent: none. */
+  buses?: PlaybackBus[];
   /** Each parameter's value now (0–1), by index. Absent: none. */
   parameterValues?: number[];
   /** What the parameters move, by parameter index and track index. Absent: nothing. */
@@ -98,7 +111,7 @@ export interface SectionSpan {
 
 export interface EngineMapping {
   parameter: number;
-  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" | "masterEcho" | "tempo" };
+  target: { kind: "trackVolume" | "trackReverb" | "trackChorus"; track: number } | { kind: "masterVolume" | "masterLowpass" | "masterHighpass" | "masterEcho" | "tempo" } | { kind: "busVolume" | "busLowpass" | "busHighpass" | "busEcho"; bus: number };
   curve: { x: number; y: number }[];
 }
 

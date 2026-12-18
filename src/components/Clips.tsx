@@ -13,6 +13,7 @@ import { coarsePointer } from "../compact";
 import { TrackHeader } from "./TrackHeader";
 import { AutomationLane } from "./timeline/AutomationLane";
 import { MasterLanes } from "./timeline/MasterLanes";
+import { BusLanes } from "./timeline/BusLanes";
 import { openLanes } from "../state/automation";
 import { ClipMenu } from "./clips/ClipMenu";
 import { ClipView } from "./clips/ClipView";
@@ -138,6 +139,7 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
         ))}
         </Fragment>
       ))}
+      {project.tracks.length > 0 && (project.buses ?? []).map((bus) => <BusLanes key={bus.id} project={project} bus={bus} k={k} width={width} />)}
       {project.tracks.length > 0 && <MasterLanes project={project} k={k} width={width} />}
       {/* Room below the last track (clear of the floating zoom controls). */}
       <div className="row tracks-end" aria-hidden="true">

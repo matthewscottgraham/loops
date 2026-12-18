@@ -13,7 +13,7 @@
 import { useRef, useState } from "react";
 import { AUTO_PARAMS, isTrack, lanePoints, paramsFor, shape, valueAt } from "../../model/automation";
 import { snapTick } from "../../model/time";
-import type { AutoParam, AutoPoint, LaneOwner } from "../../model/types";
+import { MASTER_ID, type AutoParam, type AutoPoint, type LaneOwner } from "../../model/types";
 import { automationEdits, focusLane, hideLane, isPointSelected, ownerById, selectPoint, selectPoints, showLane, useAutomation } from "../../state/automation";
 import { useProject } from "../../state/project";
 import { useTransport } from "../../state/transport";
@@ -305,10 +305,11 @@ export function AutomationLane({ owner: view, param, slot, lanes, k, width, carr
     e.currentTarget.style.cursor = handleUnder(e) !== null ? "ns-resize" : pointAt(e) !== null ? "grab" : "";
   };
 
+  const onBus = view.id !== MASTER_ID;
   const hint = !isTrack(trk)
     ? param === "echo"
-      ? "How much of the mix goes into the echo. Its time follows the tempo. Audio export has it; MIDI files can't."
-      : "Filters on the whole mix: the low-pass takes off the highs as it closes, the high-pass the lows. Audio export follows them; MIDI files can't carry them."
+      ? `How much of ${onBus ? "the bus" : "the mix"} goes into the echo. Its time follows the tempo. Audio export has it; MIDI files can't.`
+      : `Filters on ${onBus ? "the bus's tracks" : "the whole mix"}: the low-pass takes off the highs as it closes, the high-pass the lows. Audio export follows them; MIDI files can't carry them.`
     : trk.isDrum
       ? "Drum tracks share a channel, so only volume can be automated (it scales each hit)."
       : "";
@@ -443,7 +444,7 @@ function LaneHeader({ owner: view, param, slot, lanes, value, valueTitle, automa
       >
         {value}
       </span>
-      {param === "echo" && <EchoButton />}
+      {param === "echo" && <EchoButton ownerId={id} />}
       <button
         className="ghost auto-more"
         aria-label={`Options for the ${AUTO_PARAMS[param].label.toLowerCase()} lane`}

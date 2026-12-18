@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 
 /// The synth has 16 MIDI channels; channel 10 (index 9) is percussion.
 pub const NUM_CHANNELS: usize = 16;
+/// Most buses a song can have. Each is a synth of its own on every deck,
+/// playing the tracks routed to it through its own filters and echo.
+pub const MAX_BUSES: usize = 3;
 
 /// Events store their track index as a u16; tracks past this are ignored.
 pub const MAX_TRACKS: usize = u16::MAX as usize + 1;
@@ -193,6 +196,22 @@ pub struct TrackIn {
     /// Automation, as controller changes.
     #[serde(default)]
     pub controls: Vec<ControlIn>,
+    /// The bus it plays on, from 1 (by its place in the model's `buses`); 0
+    /// or missing: none, straight to the master. Tracks sharing a channel
+    /// (drums) share the first one's.
+    #[serde(default)]
+    pub bus: u8,
+}
+
+/// A bus: its volume (0–1), its filter and echo lanes, and its echo's timing.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BusIn {
+    pub volume: f32,
+    #[serde(default)]
+    pub controls: Vec<MasterControlIn>,
+    #[serde(default)]
+    pub echo: Option<EchoSettings>,
 }
 
 /// A section of the song, from `start` to `end` (the next section or the
@@ -231,6 +250,11 @@ pub enum ParamTarget {
     MasterHighpass,
     MasterEcho,
     Tempo,
+    /// A bus's, by its number (from 1).
+    BusVolume { bus: u8 },
+    BusLowpass { bus: u8 },
+    BusHighpass { bus: u8 },
+    BusEcho { bus: u8 },
 }
 
 impl ParamTarget {
@@ -242,7 +266,15 @@ impl ParamTarget {
         }
     }
 
-    /// Sort order: by track (the master's last), then kind.
+    /// The bus it belongs to, if any.
+    pub fn bus(self) -> Option<u8> {
+        match self {
+            ParamTarget::BusVolume { bus } | ParamTarget::BusLowpass { bus } | ParamTarget::BusHighpass { bus } | ParamTarget::BusEcho { bus } => Some(bus),
+            _ => None,
+        }
+    }
+
+    /// Sort order: by track (then the buses, then the master), then kind.
     fn key(self) -> (u32, u8) {
         match self {
             ParamTarget::TrackVolume { track } => (track as u32, 0),
@@ -253,9 +285,16 @@ impl ParamTarget {
             ParamTarget::MasterHighpass => (u32::MAX, 2),
             ParamTarget::Tempo => (u32::MAX, 3),
             ParamTarget::MasterEcho => (u32::MAX, 4),
+            ParamTarget::BusVolume { bus } => (BUS_KEY + bus as u32, 0),
+            ParamTarget::BusLowpass { bus } => (BUS_KEY + bus as u32, 1),
+            ParamTarget::BusHighpass { bus } => (BUS_KEY + bus as u32, 2),
+            ParamTarget::BusEcho { bus } => (BUS_KEY + bus as u32, 3),
         }
     }
 }
+
+/// Where buses sort among targets: after every track, before the master.
+const BUS_KEY: u32 = u32::MAX - 1 - MAX_BUSES as u32;
 
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct CurvePoint {
@@ -334,6 +373,9 @@ pub struct PlaybackModel {
     /// The echo's timing. Missing: the default.
     #[serde(default)]
     pub echo: Option<EchoSettings>,
+    /// The song's buses, at most `MAX_BUSES` (tracks name them from 1). Missing: none.
+    #[serde(default)]
+    pub buses: Vec<BusIn>,
     /// The song's sections and what happens at their ends. Missing: none.
     #[serde(default)]
     pub sections: Vec<SectionSpan>,
@@ -351,6 +393,9 @@ pub struct PlaybackModel {
 pub struct MixerModel {
     pub master_volume: f32,
     pub tracks: Vec<TrackMix>,
+    /// Each bus's volume, in order. Missing: as the model had them.
+    #[serde(default)]
+    pub buses: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -358,7 +403,8 @@ pub enum EventKind {
     NoteOff,
     /// An automation change; the event's `key` holds the controller.
     Control { value: u8 },
-    /// A master filter change; the event's `key` holds the [`MasterParam`] index.
+    /// A master or bus effect change; the event's `key` holds the
+    /// [`MasterParam`] index and its `channel` whose (0 the master, else the bus).
     Master { value: u16 },
     NoteOn { velocity: u8 },
 }
@@ -392,9 +438,11 @@ impl ControlLane {
     }
 }
 
-/// One master filter lane: sorted (tick, value in [`MASTER_STEPS`]), the first at tick 0.
+/// One effect lane: sorted (tick, value in [`MASTER_STEPS`]), the first at tick 0.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MasterLane {
+    /// Whose: 0 the master, else the bus by its number.
+    pub owner: u8,
     pub param: MasterParam,
     pub points: Vec<(u64, u16)>,
 }
@@ -431,6 +479,10 @@ pub struct CompiledSong {
     /// Master effect lanes, one per effect that has one.
     pub master_lanes: Vec<MasterLane>,
     pub echo: EchoSettings,
+    /// Each bus's echo timing, in order: as many as the song has buses.
+    pub bus_echo: Vec<EchoSettings>,
+    /// The bus each channel plays on (0: none).
+    pub route: [u8; NUM_CHANNELS],
     /// (channel, program) per track.
     pub tracks: Vec<(u8, u8)>,
     pub loop_region: Option<LoopRegion>,
@@ -464,6 +516,8 @@ pub struct ResolvedMix {
     /// Per channel CC91 (reverb) / CC93 (chorus) sends.
     pub channel_reverb: [Option<u8>; NUM_CHANNELS],
     pub channel_chorus: [Option<u8>; NUM_CHANNELS],
+    /// Each bus's volume (bus 1 first); 1 for buses the song hasn't.
+    pub buses: [f32; MAX_BUSES],
 }
 
 const FOUR_FOUR: MeterPoint = MeterPoint { tick: 0, num: 4, den: 4 };
@@ -510,6 +564,7 @@ impl ResolvedMix {
             channel_pan: [None; NUM_CHANNELS],
             channel_reverb: [None; NUM_CHANNELS],
             channel_chorus: [None; NUM_CHANNELS],
+            buses: [1.0; MAX_BUSES],
         }
     }
 
@@ -558,7 +613,7 @@ impl ResolvedMix {
         let track_volume = tracks.iter().map(|(_, m)| m.volume.clamp(0.0, 1.0)).collect();
         let track_reverb = tracks.iter().map(|(_, m)| m.reverb.clamp(0.0, 1.0)).collect();
         let track_chorus = tracks.iter().map(|(_, m)| m.chorus.clamp(0.0, 1.0)).collect();
-        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, track_volume, track_reverb, track_chorus, channel_volume, channel_pan, channel_reverb, channel_chorus }
+        ResolvedMix { master: master.clamp(0.0, 1.0), audible, velocity_scale, track_volume, track_reverb, track_chorus, channel_volume, channel_pan, channel_reverb, channel_chorus, buses: [1.0; MAX_BUSES] }
     }
 
     pub fn scaled_velocity(&self, track: u16, velocity: u8) -> u8 {
@@ -598,10 +653,9 @@ fn add_lanes(lanes: &mut Vec<ControlLane>, events: &mut Vec<Event>, track: u16, 
     }
 }
 
-/// Turn master filter changes into lanes and events (values checked: non-finite
-/// ones are dropped, the rest clamped to 0–1).
-fn add_master_lanes(events: &mut Vec<Event>, controls: &[MasterControlIn]) -> Vec<MasterLane> {
-    let mut lanes = Vec::new();
+/// Turn effect changes into lanes and events for `owner` (0 the master, else
+/// a bus), values checked: non-finite ones are dropped, the rest clamped to 0–1.
+fn add_master_lanes(lanes: &mut Vec<MasterLane>, events: &mut Vec<Event>, owner: u8, controls: &[MasterControlIn]) {
     for param in MasterParam::ALL {
         let mut points: Vec<(u64, u16)> = controls
             .iter()
@@ -620,11 +674,10 @@ fn add_master_lanes(events: &mut Vec<Event>, controls: &[MasterControlIn]) -> Ve
             points.insert(0, (0, points[0].1));
         }
         for &(tick, value) in &points {
-            events.push(Event { tick, track: 0, channel: 0, key: param.index(), kind: EventKind::Master { value } });
+            events.push(Event { tick, track: 0, channel: owner, key: param.index(), kind: EventKind::Master { value } });
         }
-        lanes.push(MasterLane { param, points });
+        lanes.push(MasterLane { owner, param, points });
     }
-    lanes
 }
 
 impl CompiledSong {
@@ -637,6 +690,8 @@ impl CompiledSong {
             lanes: Vec::new(),
             master_lanes: Vec::new(),
             echo: EchoSettings::default(),
+            bus_echo: Vec::new(),
+            route: [0; NUM_CHANNELS],
             tracks: Vec::new(),
             loop_region: None,
             end_tick: 0,
@@ -653,9 +708,17 @@ impl CompiledSong {
         let mut lanes: Vec<ControlLane> = Vec::new();
 
         // The model comes from the web page: don't let its numbers wrap.
+        let buses = model.buses.len().min(MAX_BUSES);
+        let mut route = [0u8; NUM_CHANNELS];
+        let mut routed = [false; NUM_CHANNELS];
         for (ti, track) in model.tracks.iter().enumerate().take(MAX_TRACKS) {
             let channel = track.channel.min(15);
             tracks.push((channel, track.program.min(127)));
+            // A shared channel (drums) plays on the first of its tracks' buses.
+            if !routed[channel as usize] {
+                routed[channel as usize] = true;
+                route[channel as usize] = if (track.bus as usize) <= buses { track.bus } else { 0 };
+            }
             for n in &track.notes {
                 if n.duration == 0 || n.velocity == 0 || n.pitch > 127 {
                     continue;
@@ -669,7 +732,11 @@ impl CompiledSong {
             }
         }
 
-        let master_lanes = add_master_lanes(&mut events, &model.master_controls);
+        let mut master_lanes = Vec::new();
+        add_master_lanes(&mut master_lanes, &mut events, 0, &model.master_controls);
+        for (i, bus) in model.buses.iter().take(MAX_BUSES).enumerate() {
+            add_master_lanes(&mut master_lanes, &mut events, i as u8 + 1, &bus.controls);
+        }
         events.sort_by_key(|e| (e.tick, e.kind.order()));
 
         let mut tempo_map: Vec<TempoPoint> = model
@@ -693,17 +760,20 @@ impl CompiledSong {
             lanes,
             master_lanes,
             echo: checked_echo(model.echo),
+            bus_echo: model.buses.iter().take(MAX_BUSES).map(|b| checked_echo(b.echo)).collect(),
+            route,
             loop_region: model.loop_region.filter(|r| r.end_tick > r.start_tick),
             end_tick: model.end_tick,
             sections: compile_sections(&model.sections),
             parameter_values: model.parameter_values.iter().take(MAX_PARAMETERS).map(|v| unit(*v)).collect(),
-            mappings: compile_mappings(&model.mappings, tracks.len()),
+            mappings: compile_mappings(&model.mappings, tracks.len(), buses),
             tracks,
             clicks: !model.no_clicks,
         };
         let mix = song.resolve_mix(&MixerModel {
             master_volume: model.master_volume,
             tracks: model.tracks.iter().map(|t| t.mix).collect(),
+            buses: model.buses.iter().map(|b| b.volume).collect(),
         });
         (song, mix)
     }
@@ -725,6 +795,21 @@ impl CompiledSong {
         (self.curves(ParamTarget::TrackReverb { track }, values).product(), self.curves(ParamTarget::TrackChorus { track }, values).product())
     }
 
+    /// The product of the curves driving a bus's volume (1 with none).
+    pub fn bus_gain(&self, bus: u8, values: &[f32; MAX_PARAMETERS]) -> f32 {
+        self.curves(ParamTarget::BusVolume { bus }, values).product()
+    }
+
+    /// How many buses the song has.
+    pub fn bus_count(&self) -> usize {
+        self.bus_echo.len()
+    }
+
+    /// The echo timing of `owner` (0 the master, else the bus).
+    pub fn echo_for(&self, owner: u8) -> EchoSettings {
+        if owner == 0 { self.echo } else { self.bus_echo.get(owner as usize - 1).copied().unwrap_or_default() }
+    }
+
     /// The product of the curves driving master volume.
     pub fn master_gain(&self, values: &[f32; MAX_PARAMETERS]) -> f32 {
         self.curves(ParamTarget::MasterVolume, values).product()
@@ -741,10 +826,17 @@ impl CompiledSong {
     /// curves (lowest low-pass, highest high-pass), the most sent to the echo,
     /// or none if nothing drives it.
     pub fn filter_position(&self, param: MasterParam, values: &[f32; MAX_PARAMETERS]) -> Option<f32> {
+        self.effect_position(0, param, values)
+    }
+
+    /// The same for `owner`'s effects: 0 the master's, else the bus's.
+    pub fn effect_position(&self, owner: u8, param: MasterParam, values: &[f32; MAX_PARAMETERS]) -> Option<f32> {
+        let bus = owner;
+        let target = |master: ParamTarget, on_bus: ParamTarget| if owner == 0 { master } else { on_bus };
         match param {
-            MasterParam::Lowpass => self.curves(ParamTarget::MasterLowpass, values).reduce(f32::min),
-            MasterParam::Highpass => self.curves(ParamTarget::MasterHighpass, values).reduce(f32::max),
-            MasterParam::Echo => self.curves(ParamTarget::MasterEcho, values).reduce(f32::max),
+            MasterParam::Lowpass => self.curves(target(ParamTarget::MasterLowpass, ParamTarget::BusLowpass { bus }), values).reduce(f32::min),
+            MasterParam::Highpass => self.curves(target(ParamTarget::MasterHighpass, ParamTarget::BusHighpass { bus }), values).reduce(f32::max),
+            MasterParam::Echo => self.curves(target(ParamTarget::MasterEcho, ParamTarget::BusEcho { bus }), values).reduce(f32::max),
             MasterParam::Unknown => None,
         }
     }
@@ -760,7 +852,11 @@ impl CompiledSong {
                 (ch, mix)
             })
             .collect();
-        ResolvedMix::resolve(mixer.master_volume, &pairs)
+        let mut mix = ResolvedMix::resolve(mixer.master_volume, &pairs);
+        for (slot, v) in mix.buses.iter_mut().zip(&mixer.buses) {
+            *slot = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+        }
+        mix
     }
 
     /// Tempo in effect at `tick`.
@@ -878,7 +974,12 @@ impl CompiledSong {
 
     /// True when a lane drives this master filter.
     pub fn has_master_lane(&self, param: MasterParam) -> bool {
-        self.master_lanes.iter().any(|l| l.param == param)
+        self.has_effect_lane(0, param)
+    }
+
+    /// True when a lane drives this effect of `owner` (0 the master, else the bus).
+    pub fn has_effect_lane(&self, owner: u8, param: MasterParam) -> bool {
+        self.master_lanes.iter().any(|l| l.owner == owner && l.param == param)
     }
 
     /// True when an automation lane drives this controller on this channel.
@@ -907,11 +1008,12 @@ fn unit(v: f32) -> f32 {
 /// Keep mappings of a known parameter to a track that exists, with their
 /// points in 0–1 and sorted (a later point at the same x wins); sort them for
 /// `track_gain` and `master_gain`.
-fn compile_mappings(mappings: &[MappingIn], tracks: usize) -> Vec<Mapping> {
+fn compile_mappings(mappings: &[MappingIn], tracks: usize, buses: usize) -> Vec<Mapping> {
     let mut out: Vec<Mapping> = mappings
         .iter()
         .filter(|m| m.parameter < MAX_PARAMETERS)
         .filter(|m| m.target.track().is_none_or(|t| (t as usize) < tracks))
+        .filter(|m| m.target.bus().is_none_or(|b| (1..=buses).contains(&(b as usize))))
         .filter_map(|m| {
             let mut curve: Vec<(f32, f32)> = m.curve.iter().take(MAX_CURVE_POINTS).map(|p| (unit(p.x), unit(p.y))).collect();
             curve.sort_by(|a, b| a.0.total_cmp(&b.0));

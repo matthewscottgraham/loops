@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { canAddMelodic, TRACK_COLORS } from "../model/actions";
 import { formatDb, formatPan } from "../model/gm";
-import { DEFAULT_REVERB, type Track } from "../model/types";
+import { addBus, setTrackBus } from "../model/buses";
+import { DEFAULT_REVERB, MAX_BUSES, type Track } from "../model/types";
 import { useProject } from "../state/project";
 import { DEFAULT_VOLUME, INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
 import { selectTrack, useView } from "../state/view";
@@ -201,8 +202,29 @@ async function copyToSong(track: Track, songId: string, songName: string) {
   if (go) await switchSong(songId);
 }
 
+/** Where the track plays: on no bus, on one of the song's, or on a new one. Drum tracks move together. */
+function busItems(track: Track, buses: { id: string; name: string }[], edit: ReturnType<typeof useProject.getState>["edit"]): MenuItem[] {
+  const title = track.isDrum ? "Drum tracks share a channel, so they share a bus" : undefined;
+  const label = track.isDrum ? "Drums" : "Track";
+  return [
+    { label: "No bus", checked: !track.busId, title, onSelect: () => edit(`${label} to master`, (d) => setTrackBus(d, track.id, null)) },
+    ...buses.map((b) => ({ label: b.name, checked: track.busId === b.id, title, onSelect: () => edit(`${label} to ${b.name}`, (d) => setTrackBus(d, track.id, b.id)) })),
+    {
+      label: "New bus",
+      disabled: buses.length >= MAX_BUSES,
+      title: buses.length >= MAX_BUSES ? `A song can have ${MAX_BUSES} buses` : title,
+      onSelect: () =>
+        edit("New bus", (d) => {
+          const id = addBus(d);
+          if (id) setTrackBus(d, track.id, id);
+        }),
+    },
+  ];
+}
+
 function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; index: number; count: number; onClose: () => void; onRename: () => void }) {
   const project = useProject((s) => s.project);
+  const edit = useProject((s) => s.edit);
   const canMelodic = canAddMelodic(project);
   const songs = useSongs((s) => s.entries);
   const activeSong = useSongs((s) => s.activeId);
@@ -216,6 +238,8 @@ function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; i
       title: !track.isDrum && !canMelodic ? INSTRUMENT_LIMIT_HINT : undefined,
     },
     ...(others.length ? (["separator", ...others.map((song) => ({ label: `Copy to “${song.name}”…`, onSelect: () => void copyToSong(track, song.id, song.name), title: "Copy this track to another song of the project" }))] as (MenuItem | "separator")[]) : []),
+    "separator",
+    ...busItems(track, project.buses ?? [], edit),
     "separator",
     { label: "Move up", onSelect: () => trackEdits.move(track, -1), disabled: index === 0 },
     { label: "Move down", onSelect: () => trackEdits.move(track, 1), disabled: index === count - 1 },

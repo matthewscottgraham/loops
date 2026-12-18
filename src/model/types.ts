@@ -112,6 +112,8 @@ export interface Track {
   chorus: number;
   /** Lanes that change values over the song (model/automation.ts). Absent when there are none. */
   automation?: Automation;
+  /** The bus it plays on (one of the song's `buses`). Absent: none, straight to the master. Drum tracks share one. */
+  busId?: Id;
 }
 
 /** What an automation lane changes: a track's mixer values, or the master's filters and echo send. */
@@ -134,6 +136,15 @@ export interface EchoSettings {
   quarters: number;
   feedback: number;
 }
+
+/** A bus: the tracks on it play through its own volume, filters and echo, then the master's. Each is a synth of its own. */
+export interface Bus extends Master {
+  id: Id;
+  name: string;
+}
+
+/** Most buses a song can have (as the engine's model.rs). */
+export const MAX_BUSES = 3;
 
 export const ECHO_DEFAULT: EchoSettings = { quarters: 0.75, feedback: 0.4 };
 /** What the engine accepts (as model.rs). */
@@ -196,6 +207,8 @@ export interface Project {
   meterMap: MeterChange[];
   master: Master;
   tracks: Track[];
+  /** At most MAX_BUSES. Absent: none. */
+  buses?: Bus[];
   patterns: Record<Id, Pattern>;
   clips: Clip[];
   loopRegion: LoopRegionState | null;
@@ -270,10 +283,12 @@ export interface Parameter {
 /** What a parameter can move. Volume and sends: a share of the level as set (1 = as set). Filters: the filter's position, as in a filter lane. Tempo: half (0) through as set (0.5) to double (1). */
 export type ParamTarget =
   | { kind: "trackVolume" | "trackReverb" | "trackChorus"; trackId: Id }
-  | { kind: MasterParamKind };
+  | { kind: MasterParamKind }
+  | { kind: BusParamKind; busId: Id };
 
 export type TrackParamKind = "trackVolume" | "trackReverb" | "trackChorus";
 export type MasterParamKind = "masterVolume" | "masterLowpass" | "masterHighpass" | "masterEcho" | "tempo";
+export type BusParamKind = "busVolume" | "busLowpass" | "busHighpass" | "busEcho";
 
 /** A parameter moving a target along a curve from its value (x) to the target's (y), both 0–1. */
 export interface ParamMapping {

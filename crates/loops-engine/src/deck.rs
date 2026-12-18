@@ -1,5 +1,5 @@
-//! A deck: one synth playing one song, through the song's own master filters
-//! and echo, at a fading gain. The player has two, so one song (or section) can fade
+//! A deck: one song playing through its synths (one per bus) and its buses'
+//! and master's own filters and echo, at a fading gain. The player has two, so one song (or section) can fade
 //! into another: the incoming one starts on the idle deck while the other
 //! fades out.
 //!
@@ -11,7 +11,7 @@ use rustysynth::Synthesizer;
 
 use crate::echo::Echo;
 use crate::filter::{FilterTargets, MasterFilters};
-use crate::model::{CompiledSong, MasterParam, ResolvedMix, MAX_PARAMETERS};
+use crate::model::{CompiledSong, EchoSettings, MasterParam, ResolvedMix, MAX_BUSES, MAX_PARAMETERS, NUM_CHANNELS};
 use crate::player::SUB_BLOCK;
 use crate::sequencer::{MidiSink, Sequencer};
 
@@ -57,58 +57,161 @@ impl Fade {
     }
 }
 
-/// Where the song's parameters put the master filters and the echo's send.
-pub(crate) fn apply_filter_parameters(seq: &Sequencer, values: &[f32; MAX_PARAMETERS], targets: &mut FilterTargets) {
-    let song = seq.song();
-    targets.set_from_parameters(
-        song.filter_position(MasterParam::Lowpass, values),
-        song.filter_position(MasterParam::Highpass, values),
-        song.filter_position(MasterParam::Echo, values),
-    );
+/// One synth per bus (index 0: the main one, for tracks on no bus), and
+/// effects for the master (index 0) and each bus: filters, an echo, and
+/// where their lanes and parameters put them. A deck plays its song through
+/// these; built off the audio thread, so nothing is allocated while playing.
+pub struct Strips {
+    synths: Vec<Synthesizer>,
+    filters: Vec<MasterFilters>,
+    echoes: Vec<Echo>,
+    pub(crate) targets: [FilterTargets; MAX_BUSES + 1],
+    /// The bus each channel plays on (0: none, the main synth).
+    route: [u8; NUM_CHANNELS],
+    sample_rate: f32,
+    left: Vec<f32>,
+    right: Vec<f32>,
 }
 
-/// The song's echo on a block, at the tempo it's playing at now.
-pub(crate) fn apply_echo(echo: &mut Echo, seq: &Sequencer, left: &mut [f32], right: &mut [f32], targets: &mut FilterTargets) {
-    let settings = seq.song().echo;
-    let seconds = Echo::seconds(settings, seq.bpm());
-    echo.process(left, right, targets.echo.max(targets.param_echo), seconds, settings.feedback, targets.jump_echo);
+impl Strips {
+    /// `synths`: the main one, then one per bus the deck can play (at most `MAX_BUSES`; extra ones are dropped).
+    pub fn new(mut synths: Vec<Synthesizer>, sample_rate: f32) -> Strips {
+        synths.truncate(MAX_BUSES + 1);
+        let n = synths.len().max(1);
+        Strips {
+            filters: (0..n).map(|_| MasterFilters::new(sample_rate)).collect(),
+            echoes: (0..n).map(|_| Echo::new(sample_rate)).collect(),
+            synths,
+            targets: [FilterTargets::default(); MAX_BUSES + 1],
+            route: [0; NUM_CHANNELS],
+            sample_rate,
+            left: vec![0.0; SUB_BLOCK],
+            right: vec![0.0; SUB_BLOCK],
+        }
+    }
+
+    /// How many buses it can play (besides the main synth).
+    pub fn buses(&self) -> usize {
+        self.synths.len().saturating_sub(1)
+    }
+
+    /// The synth playing `channel`: its bus's, or the main one if this deck hasn't that bus.
+    fn synth(&mut self, channel: u8) -> &mut Synthesizer {
+        let bus = self.route.get(channel as usize).copied().unwrap_or(0) as usize;
+        let i = if bus < self.synths.len() { bus } else { 0 };
+        &mut self.synths[i]
+    }
+
+    /// Effects back to rest, jumping there, and echoes emptied (a new song).
+    fn reset_effects(&mut self) {
+        for f in &mut self.filters {
+            *f = MasterFilters::new(self.sample_rate);
+        }
+        for e in &mut self.echoes {
+            e.reset();
+        }
+        self.targets = [FilterTargets { jump_lowpass: true, jump_highpass: true, jump_echo: true, ..FilterTargets::default() }; MAX_BUSES + 1];
+    }
+
+    /// Every synth silent, at its defaults.
+    fn reset_synths(&mut self) {
+        for s in &mut self.synths {
+            s.reset();
+        }
+    }
+
+    /// Repeats still sounding on some echo.
+    pub(crate) fn is_echoing(&self) -> bool {
+        self.echoes.iter().any(Echo::is_active)
+    }
+
+    /// Where the song's parameters put every effect.
+    fn apply_parameters(&mut self, song: &CompiledSong, values: &[f32; MAX_PARAMETERS]) {
+        for (owner, targets) in self.targets.iter_mut().enumerate() {
+            let owner = owner as u8;
+            targets.set_from_parameters(
+                song.effect_position(owner, MasterParam::Lowpass, values),
+                song.effect_position(owner, MasterParam::Highpass, values),
+                song.effect_position(owner, MasterParam::Echo, values),
+            );
+        }
+    }
+
+    /// Render a block (at most `SUB_BLOCK` frames) into `left`/`right`: the
+    /// main synth, each bus in use through its effects at its volume, then
+    /// the master's effects on the lot.
+    fn render(&mut self, seq: &Sequencer, left: &mut [f32], right: &mut [f32]) {
+        let n = left.len();
+        self.synths[0].render(left, right);
+        let bpm = seq.bpm();
+        for bus in 1..self.synths.len() {
+            let used = self.route.contains(&(bus as u8));
+            if !used && !self.echoes[bus].is_active() {
+                continue;
+            }
+            let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
+            self.synths[bus].render(l, r);
+            let targets = &mut self.targets[bus];
+            self.filters[bus].process(l, r, targets);
+            echo_block(&mut self.echoes[bus], seq.song().echo_for(bus as u8), bpm, l, r, targets);
+            let gain = seq.bus_volume(bus as u8);
+            for i in 0..n {
+                left[i] += l[i] * gain;
+                right[i] += r[i] * gain;
+            }
+        }
+        let targets = &mut self.targets[0];
+        self.filters[0].process(left, right, targets);
+        echo_block(&mut self.echoes[0], seq.song().echo, bpm, left, right, targets);
+    }
+}
+
+/// An echo on a block, timed for `bpm`, with the send its lane and parameters give.
+fn echo_block(echo: &mut Echo, settings: EchoSettings, bpm: f64, left: &mut [f32], right: &mut [f32], targets: &mut FilterTargets) {
+    echo.process(left, right, targets.echo.max(targets.param_echo), Echo::seconds(settings, bpm), settings.feedback, targets.jump_echo);
     targets.jump_echo = false;
 }
 
-/// The synth and the master filters' targets: everything in the song, and no
-/// metronome (also used by offline rendering, so exports never click).
+/// Plays a song into a deck's synths and effects: everything in the song, and
+/// no metronome (also used by offline rendering, so exports never click).
 pub(crate) struct SongSink<'a> {
-    pub(crate) synth: &'a mut Synthesizer,
-    pub(crate) filters: &'a mut FilterTargets,
+    pub(crate) strips: &'a mut Strips,
 }
 
 impl MidiSink for SongSink<'_> {
     fn note_on(&mut self, channel: u8, key: u8, velocity: u8) {
-        self.synth.note_on(channel as i32, key as i32, velocity as i32);
+        self.strips.synth(channel).note_on(channel as i32, key as i32, velocity as i32);
     }
     fn note_off(&mut self, channel: u8, key: u8) {
-        self.synth.note_off(channel as i32, key as i32);
+        self.strips.synth(channel).note_off(channel as i32, key as i32);
     }
     fn control_change(&mut self, channel: u8, controller: u8, value: u8) {
-        self.synth.process_midi_message(channel as i32, 0xB0, controller as i32, value as i32);
+        self.strips.synth(channel).process_midi_message(channel as i32, 0xB0, controller as i32, value as i32);
     }
     fn program_change(&mut self, channel: u8, program: u8) {
-        self.synth.process_midi_message(channel as i32, 0xC0, program as i32, 0);
+        self.strips.synth(channel).process_midi_message(channel as i32, 0xC0, program as i32, 0);
     }
-    fn master(&mut self, param: MasterParam, value: f32, jump: bool) {
-        self.filters.set(param, value, jump);
+    fn master(&mut self, owner: u8, param: MasterParam, value: f32, jump: bool) {
+        if let Some(t) = self.strips.targets.get_mut(owner as usize) {
+            t.set(param, value, jump);
+        }
+    }
+    fn route(&mut self, route: &[u8; NUM_CHANNELS]) {
+        if *route != self.strips.route {
+            // Notes left on a synth that no longer plays their channel would hang.
+            for s in &mut self.strips.synths {
+                s.note_off_all(false);
+            }
+            self.strips.route = *route;
+        }
     }
 }
 
 pub(crate) struct Deck {
     /// The host's number for the song loaded.
     pub(crate) song: u32,
-    pub(crate) synth: Synthesizer,
+    pub(crate) strips: Strips,
     pub(crate) seq: Sequencer,
-    /// Where the song's lanes and parameters put the filters now.
-    pub(crate) targets: FilterTargets,
-    filters: MasterFilters,
-    echo: Echo,
     sample_rate: f32,
     fade: Fade,
     /// Making sound, or about to: an idle deck isn't rendered.
@@ -118,14 +221,11 @@ pub(crate) struct Deck {
 }
 
 impl Deck {
-    pub(crate) fn new(synth: Synthesizer, sample_rate: f32) -> Deck {
+    pub(crate) fn new(strips: Strips, sample_rate: f32) -> Deck {
         Deck {
             song: 0,
-            synth,
+            strips,
             seq: Sequencer::new(),
-            targets: FilterTargets::default(),
-            filters: MasterFilters::new(sample_rate),
-            echo: Echo::new(sample_rate),
             sample_rate,
             fade: Fade::FULL,
             sounding: false,
@@ -148,10 +248,8 @@ impl Deck {
     /// dropped off the audio thread.
     pub(crate) fn start(&mut self, number: u32, song: Arc<CompiledSong>, mix: Arc<ResolvedMix>, tick: f64, fade: f32, parameters: &[f32; MAX_PARAMETERS]) -> (Arc<CompiledSong>, Arc<ResolvedMix>) {
         self.song = number;
-        self.filters = MasterFilters::new(self.sample_rate);
-        self.echo.reset();
-        self.targets = FilterTargets { jump_lowpass: true, jump_highpass: true, jump_echo: true, ..FilterTargets::default() };
-        let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
+        self.strips.reset_effects();
+        let mut sink = SongSink { strips: &mut self.strips };
         self.seq.seek(tick, &mut sink);
         let old = self.seq.set_song(song, mix, &mut sink);
         // The synth was reset: send everything, not only what differs.
@@ -173,7 +271,7 @@ impl Deck {
         if fade > 0.0 {
             self.fade.to(0.0, fade);
         } else {
-            self.seq.stop(&mut SongSink { synth: &mut self.synth, filters: &mut self.targets });
+            self.seq.stop(&mut SongSink { strips: &mut self.strips });
             self.fade.to(0.0, TAIL_SECONDS);
         }
     }
@@ -191,15 +289,26 @@ impl Deck {
         }
     }
 
-    /// New parameter values, for the song's levels and its filters.
+    /// New parameter values, for the song's levels and its effects.
     pub(crate) fn set_parameters(&mut self, values: &[f32; MAX_PARAMETERS]) {
-        self.seq.set_parameters(values, &mut SongSink { synth: &mut self.synth, filters: &mut self.targets });
-        apply_filter_parameters(&self.seq, values, &mut self.targets);
+        self.seq.set_parameters(values, &mut SongSink { strips: &mut self.strips });
+        let song = self.seq.song().clone();
+        self.strips.apply_parameters(&song, values);
     }
 
     /// Advance the song by `frames`, without the metronome.
     pub(crate) fn advance(&mut self, frames: usize) {
-        self.seq.advance(frames, f64::from(self.sample_rate), &mut SongSink { synth: &mut self.synth, filters: &mut self.targets });
+        self.seq.advance(frames, f64::from(self.sample_rate), &mut SongSink { strips: &mut self.strips });
+    }
+
+    /// Let the song's notes go now, without a fade (an export's tail).
+    pub(crate) fn release(&mut self) {
+        self.seq.stop(&mut SongSink { strips: &mut self.strips });
+    }
+
+    /// Repeats still sounding on one of its echoes.
+    pub(crate) fn is_echoing(&self) -> bool {
+        self.strips.is_echoing()
     }
 
     /// Render a block (at most `SUB_BLOCK` frames) and add it to the mix, at
@@ -208,9 +317,7 @@ impl Deck {
     pub(crate) fn mix_into(&mut self, left: &mut [f32], right: &mut [f32]) -> bool {
         let n = left.len();
         let (l, r) = (&mut self.left[..n], &mut self.right[..n]);
-        self.synth.render(l, r);
-        self.filters.process(l, r, &mut self.targets);
-        apply_echo(&mut self.echo, &self.seq, l, r, &mut self.targets);
+        self.strips.render(&self.seq, l, r);
         let volume = self.seq.master();
         let from = self.fade.gain();
         self.fade.advance(n as f32 / self.sample_rate);
@@ -224,11 +331,10 @@ impl Deck {
         if !self.fade.is_out() {
             return false;
         }
-        let mut sink = SongSink { synth: &mut self.synth, filters: &mut self.targets };
-        self.seq.stop(&mut sink);
-        sink.synth.reset();
-        self.seq.resync(&mut sink);
-        self.echo.reset();
+        self.seq.stop(&mut SongSink { strips: &mut self.strips });
+        self.strips.reset_synths();
+        self.strips.reset_effects();
+        self.seq.resync(&mut SongSink { strips: &mut self.strips });
         self.fade = Fade::FULL;
         self.sounding = false;
         true

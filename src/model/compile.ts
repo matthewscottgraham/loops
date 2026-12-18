@@ -2,7 +2,7 @@
 
 import type { MeterPoint, MixerModel, PlaybackModel, PlaybackNote, PlaybackTrack, SectionSpan } from "../engine/types";
 import { barToTick, bpmAt, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "./time";
-import type { Clip, Pattern, Project, Track } from "./types";
+import { MAX_BUSES, type Clip, type Pattern, type Project, type Track } from "./types";
 import type { SongKeys } from "./keys";
 import { loopKeyAt, patternNotes } from "./chordParts";
 import { drumVelocity, masterControls, trackControls } from "./automation";
@@ -80,8 +80,12 @@ export function compileSections(project: Project, endTick = songEndTick(project)
   return out;
 }
 
+/** Each bus's number for the engine (from 1), by id. */
+const busNumbers = (project: Project) => new Map((project.buses ?? []).slice(0, MAX_BUSES).map((b, i) => [b.id, i + 1]));
+
 export function compileProject(project: Project): PlaybackModel {
   const channels = assignChannels(project.tracks);
+  const buses = busNumbers(project);
   const endTick = songEndTick(project);
   const tracks: PlaybackTrack[] = project.tracks.map((t) => {
     let notes = project.clips
@@ -101,10 +105,16 @@ export function compileProject(project: Project): PlaybackModel {
       chorus: t.chorus,
       notes,
       ...(controls.length ? { controls } : {}),
+      ...(t.busId && buses.has(t.busId) ? { bus: buses.get(t.busId)! } : {}),
     };
   });
   const lr = project.loopRegion;
-  const master = masterControls(project.master, Math.max(endTick, lr?.endTick ?? 0), project.ppq);
+  const laneEnd = Math.max(endTick, lr?.endTick ?? 0);
+  const master = masterControls(project.master, laneEnd, project.ppq);
+  const busModels = (project.buses ?? []).slice(0, MAX_BUSES).map((b) => {
+    const controls = masterControls(b, laneEnd, project.ppq);
+    return { volume: b.volume, ...(controls.length ? { controls } : {}), ...(b.echo ? { echo: { ...b.echo } } : {}) };
+  });
   return {
     ppq: project.ppq,
     tempoMap: normalizeTempoMap(project.tempoMap),
@@ -115,6 +125,7 @@ export function compileProject(project: Project): PlaybackModel {
     tracks,
     ...(master.length ? { masterControls: master } : {}),
     ...(project.master.echo ? { echo: { ...project.master.echo } } : {}),
+    ...(busModels.length ? { buses: busModels } : {}),
     ...(project.sections.length ? { sections: compileSections(project, endTick) } : {}),
   };
 }
@@ -123,6 +134,7 @@ export function compileMixer(project: Project): MixerModel {
   return {
     masterVolume: project.master.volume,
     tracks: project.tracks.map(({ volume, pan, mute, solo, reverb, chorus }) => ({ volume, pan, mute, solo, reverb, chorus })),
+    ...(project.buses?.length ? { buses: project.buses.slice(0, MAX_BUSES).map((b) => b.volume) } : {}),
   };
 }
 
@@ -143,14 +155,23 @@ export function isMixerOnlyChange(prev: Project, next: Project): boolean {
     prev.paramMappings !== next.paramMappings ||
     prev.master.automation !== next.master.automation ||
     prev.master.echo !== next.master.echo ||
-    prev.tracks.length !== next.tracks.length
+    prev.tracks.length !== next.tracks.length ||
+    (prev.buses?.length ?? 0) !== (next.buses?.length ?? 0)
   ) {
     return false;
   }
-  return prev.tracks.every((a, i) => {
-    const b = next.tracks[i];
-    return a.id === b.id && a.program === b.program && a.isDrum === b.isDrum && a.automation === b.automation;
+  // A bus's volume is a mixer value; its lanes and echo aren't.
+  const busesSame = (prev.buses ?? []).every((a, i) => {
+    const b = next.buses![i];
+    return a.id === b.id && a.automation === b.automation && a.echo === b.echo;
   });
+  return (
+    busesSame &&
+    prev.tracks.every((a, i) => {
+      const b = next.tracks[i];
+      return a.id === b.id && a.program === b.program && a.isDrum === b.isDrum && a.automation === b.automation && a.busId === b.busId;
+    })
+  );
 }
 
 /**

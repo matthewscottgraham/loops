@@ -1,7 +1,7 @@
 // Automation in the timeline: which lanes each track (and the master) shows,
 // saved with the project; the selected points, the automation clipboard, and
 // the edits (bound to the project store, so each is an undo step). Lanes are
-// keyed by owner: a track's id, or MASTER_ID for the master's lanes.
+// keyed by owner: a track's or bus's id, or MASTER_ID for the master's lanes.
 
 import { create } from "zustand";
 import {
@@ -51,7 +51,8 @@ export const useAutomation = create<AutomationView>()(() => ({ selected: null, l
 
 const project = () => useProject.getState().project;
 /** The track with this id, or the master for MASTER_ID (in a draft, the draft's own object, to edit). */
-export const ownerById = (p: Project, id: string): LaneOwner | undefined => (id === MASTER_ID ? p.master : p.tracks.find((t) => t.id === id));
+export const ownerById = (p: Project, id: string): LaneOwner | undefined =>
+  id === MASTER_ID ? p.master : (p.tracks.find((t) => t.id === id) ?? p.buses?.find((b) => b.id === id));
 const trackById = ownerById;
 const edit = (...args: Parameters<ReturnType<typeof useProject.getState>["edit"]>) => useProject.getState().edit(...args);
 const pointsOf = (ref: LaneRef) => {
@@ -120,7 +121,7 @@ export function focusLane(ref: LaneRef) {
   if (lane?.trackId !== ref.trackId || lane.param !== ref.param) useAutomation.setState({ lane: ref, selected: selected && sameLane(selected, ref) ? selected : null });
   setFocus("automation");
   selectClips([]);
-  if (ref.trackId !== MASTER_ID) selectTrack(ref.trackId);
+  if (useProject.getState().project.tracks.some((t) => t.id === ref.trackId)) selectTrack(ref.trackId);
 }
 
 const sameLane = (a: LaneRef, b: LaneRef) => a.trackId === b.trackId && a.param === b.param;

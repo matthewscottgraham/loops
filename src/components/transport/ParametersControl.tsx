@@ -6,7 +6,7 @@
 // (model/parameters.ts).
 
 import { useRef, useState } from "react";
-import { KIND_LABEL, MASTER_KINDS, TRACK_KINDS, addMapping, formatTargetLevel, isTrackTarget, removeMapping, setMappingEnds } from "../../model/parameters";
+import { BUS_KINDS, KIND_LABEL, MASTER_KINDS, TRACK_KINDS, addMapping, formatTargetLevel, isBusTarget, isTrackTarget, removeMapping, setMappingEnds } from "../../model/parameters";
 import type { ParamMapping, ParamTarget, Parameter, Project } from "../../model/types";
 import { addParameter, removeParameter, renameParameter, setParameterDefault, setParameterValue, useParameterValues } from "../../state/parameters";
 import { useProject } from "../../state/project";
@@ -18,11 +18,11 @@ const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 function targetName(p: Project, t: ParamTarget): string {
   if (t.kind === "tempo") return KIND_LABEL.tempo;
-  const owner = isTrackTarget(t) ? (p.tracks.find((x) => x.id === t.trackId)?.name ?? "Track") : "Master";
+  const owner = isTrackTarget(t) ? (p.tracks.find((x) => x.id === t.trackId)?.name ?? "Track") : isBusTarget(t) ? (p.buses?.find((b) => b.id === t.busId)?.name ?? "Bus") : "Master";
   return `${owner} ${KIND_LABEL[t.kind].toLowerCase()}`;
 }
 
-const targetKey = (t: ParamTarget) => (isTrackTarget(t) ? `${t.kind}:${t.trackId}` : t.kind);
+const targetKey = (t: ParamTarget) => (isTrackTarget(t) ? `${t.kind}:${t.trackId}` : isBusTarget(t) ? `${t.kind}:${t.busId}` : t.kind);
 
 export function ParametersControl() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -78,6 +78,7 @@ function ParameterRow({ parameter }: { parameter: Parameter }) {
       label: t.name,
       choices: TRACK_KINDS.map((kind) => ({ kind, trackId: t.id }) as ParamTarget),
     })),
+    ...(project.buses ?? []).map((b) => ({ label: b.name, choices: BUS_KINDS.map((kind) => ({ kind, busId: b.id }) as ParamTarget) })),
     { label: "Master", choices: MASTER_KINDS.map((kind) => ({ kind }) as ParamTarget) },
   ]
     .map((g) => ({ label: g.label, choices: g.choices.filter((t) => !taken.has(targetKey(t))).map((t) => ({ key: targetKey(t), label: KIND_LABEL[t.kind], target: t })) }))

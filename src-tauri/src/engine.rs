@@ -14,7 +14,7 @@ use rustysynth::SoundFont;
 use serde::Serialize;
 
 use loops_engine::metronome::MetronomeSettings;
-use loops_engine::model::{JumpWhen, MixerModel, PlaybackModel};
+use loops_engine::model::{JumpWhen, MixerModel, PlaybackModel, MAX_BUSES};
 use loops_engine::player::{self, Controller, Endpoint, Player, Shared};
 use loops_engine::soundfont::{self, PresetInfo};
 
@@ -130,7 +130,7 @@ impl Engine {
             _ => return Err("The audio engine isn't running.".into()),
         };
         let (soundfont, list) = read_soundfont(path)?;
-        let synths = player::synths(&soundfont, sample_rate)
+        let synths = player::synths(&soundfont, sample_rate, MAX_BUSES)
             .map_err(|e| format!("This SoundFont can't be used: {e:?}"))?;
         *self.presets.lock().unwrap() = list;
         *self.soundfont.lock().unwrap() = Some(Loaded { soundfont, path: path.to_path_buf() });
@@ -212,7 +212,7 @@ fn open_stream(setup: StreamSetup) -> Result<(cpal::Stream, u32, String, String)
     let (loaded, list) = loaded?;
     let soundfont_label = soundfont_name(&loaded.path);
     *presets.lock().unwrap() = list;
-    let synths = player::synths(&loaded.soundfont, sample_rate).map_err(|e| format!("synth init failed: {e:?}"))?;
+    let synths = player::synths(&loaded.soundfont, sample_rate, MAX_BUSES).map_err(|e| format!("synth init failed: {e:?}"))?;
     *current_soundfont.lock().unwrap() = Some(loaded);
 
     let player = Player::new(endpoint, synths, sample_rate, metronome);
@@ -300,10 +300,12 @@ mod tests {
                 channel: 0, program: 0, mix: TrackMix { volume: 0.8, pan: 0.0, mute: false, solo: false, reverb: 0.3, chorus: 0.0 },
                 notes: (0..4).map(|i| NoteIn { tick: i * 960, duration: 480, pitch: 60 + i as u8 * 4, velocity: 90 }).collect(),
                 controls: vec![],
+                bus: 0,
             }],
             no_clicks: false,
             master_controls: vec![],
             echo: None,
+            buses: vec![],
             sections: vec![],
             parameter_values: vec![],
             mappings: vec![],

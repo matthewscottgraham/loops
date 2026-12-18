@@ -71,7 +71,7 @@ impl Editor {
     fn new() -> Editor {
         let soundfont = Arc::new(sf2::load(&SOUNDFONT).unwrap());
         let (controller, endpoint) = player::link();
-        let player = Player::new(endpoint, player::synths(&soundfont, RATE).unwrap(), RATE, MetronomeSettings::default());
+        let player = Player::new(endpoint, player::synths(&soundfont, RATE, loops_engine::model::MAX_BUSES).unwrap(), RATE, MetronomeSettings::default());
         Editor { controller, player, models: content().songs.into_iter().map(|s| s.model).collect() }
     }
 

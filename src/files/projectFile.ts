@@ -7,7 +7,7 @@ import { keyAt } from "../model/keys";
 import { SCALES } from "../model/scales";
 import { normalizeMeterMap, normalizeTempoMap } from "../model/time";
 import { MASTER_PARAMS, normalizePoints, PARAM_ORDER, paramsFor } from "../model/automation";
-import { ECHO_DEFAULT, ECHO_LIMITS, MASTER_ID, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Section, type SectionEnd, type Track } from "../model/types";
+import { ECHO_DEFAULT, ECHO_LIMITS, MASTER_ID, MAX_BUSES, type Bus, MAX_TRANSPOSE, PPQ, type AutoParam, type Automation, type ChordPart, type ChordRhythm, type Clip, type Master, type Note, type Pattern, type Project, type ProjectView, type Section, type SectionEnd, type Track } from "../model/types";
 import { cleanDrumRows } from "../model/drumKit";
 import { splitRepeats } from "../model/clips";
 import { dropDeadSources, MAX_SONGS, singleSongDocument } from "../model/songs";
@@ -172,9 +172,19 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
       };
       const automation = readAutomation(t.automation, PARAM_ORDER);
       if (automation) track.automation = automation;
+      if (typeof t.busId === "string") track.busId = t.busId;
       return track;
     });
   const trackIds = new Set(tracks.map((t) => t.id));
+  const buses = readBuses(p.buses);
+  const busIds = new Set(buses.map((b) => b.id));
+  // A track's bus must be there, and drum tracks (one shared channel) share the first one's.
+  const drumBus = tracks.find((t) => t.isDrum)?.busId;
+  for (const t of tracks) {
+    const busId = t.isDrum ? drumBus : t.busId;
+    if (busId && busIds.has(busId)) t.busId = busId;
+    else delete t.busId;
+  }
 
   const patterns: Record<string, Pattern> = {};
   /** Chords saved by root and type (before chords were scale degrees): made degrees once the keys are read. */
@@ -278,7 +288,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     .map((s): Section => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, "Section").slice(0, 40), ...readSectionEnd(s.end) }))
     .sort((a, b) => a.tick - b.tick)
     .filter((s, i, all) => i === 0 || s.tick !== all[i - 1].tick);
-  const paramMappings = readMappings(p.paramMappings, new Set(tracks.map((t) => t.id)));
+  const paramMappings = readMappings(p.paramMappings, new Set(tracks.map((t) => t.id)), busIds);
 
   // An end may only go to a section that's still there; going to itself is looping.
   const ids = new Set(sections.map((s) => s.id));
@@ -296,6 +306,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     meterMap: normalizeMeterMap(meterMap.length ? meterMap : [{ bar: 0, num: 4, den: 4 }]),
     master: readMaster(p.master),
     tracks,
+    ...(buses.length ? { buses } : {}),
     patterns,
     clips,
     loopRegion: lr ? { startTick: Math.round(num(lr.startTick, 0, 0)), endTick: Math.round(num(lr.endTick, 0, 0)), enabled: bool(lr.enabled) } : null,
@@ -304,15 +315,15 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     sections,
     ...(paramMappings ? { paramMappings } : {}),
     ...readStinger(p),
-    ...readView(p.view, tracks),
+    ...readView(p.view, tracks, buses),
     ...readDrumSounds(p.drumSounds),
   };
 }
 
 /** The master volume, its filter and echo lanes if it has any, and the echo's timing if set. */
-function readMaster(v: unknown): Master {
+function readMaster(v: unknown, volume = 0.8): Master {
   const raw = isObj(v) ? v : {};
-  const master: Master = { volume: num(raw.volume, 0.8, 0, 1) };
+  const master: Master = { volume: num(raw.volume, volume, 0, 1) };
   const automation = readAutomation(raw.automation, MASTER_PARAMS);
   if (automation) master.automation = automation;
   if (isObj(raw.echo)) {
@@ -322,6 +333,16 @@ function readMaster(v: unknown): Master {
     };
   }
   return master;
+}
+
+/** The song's buses: at most MAX_BUSES, unique ids, each read like the master (at full volume by default). */
+function readBuses(v: unknown): Bus[] {
+  const out: Bus[] = [];
+  for (const b of arr(v).filter(isObj)) {
+    if (out.length >= MAX_BUSES || typeof b.id !== "string" || !b.id || b.id === MASTER_ID || out.some((x) => x.id === b.id)) continue;
+    out.push({ id: b.id, name: str(b.name, `Bus ${out.length + 1}`).slice(0, 40), ...readMaster(b, 1) });
+  }
+  return out;
 }
 
 /** How the song plays as a stinger: its hit point and whose tempo. */
@@ -337,7 +358,7 @@ function readDrumSounds(v: unknown): Pick<Project, "drumSounds"> {
 }
 
 /** How the project was left on screen: the lanes each track shows (known tracks and parameters only, once each), and the follow toggle. */
-function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
+function readView(v: unknown, tracks: Track[], buses: Bus[]): Pick<Project, "view"> {
   if (!isObj(v)) return {};
   const view: ProjectView = {};
   const raw = isObj(v.lanes) ? v.lanes : null;
@@ -350,6 +371,7 @@ function readView(v: unknown, tracks: Track[]): Pick<Project, "view"> {
     };
     for (const t of tracks) keep(t.id, paramsFor(t));
     keep(MASTER_ID, MASTER_PARAMS);
+    for (const b of buses) keep(b.id, MASTER_PARAMS);
     if (Object.keys(lanes).length) view.lanes = lanes;
   }
   // Only "off" is worth keeping: on is the default.
