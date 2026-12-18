@@ -7,9 +7,10 @@ import type { EngineStatus } from "../../engine/types";
 import { soundfontCommands } from "../../state/soundfont";
 import { useTransport } from "../../state/transport";
 import { Popover } from "../Popover";
+import { t } from "../../i18n";
 
 const summary = (s: EngineStatus) =>
-  s.state === "loading" ? "Loading sounds…" : s.state === "error" ? "No audio" : "Audio ready";
+  s.state === "loading" ? t("Loading sounds…") : s.state === "error" ? t("No audio") : t("Audio ready");
 
 export function AudioStatus() {
   const status = useTransport((s) => s.status);
@@ -28,7 +29,7 @@ export function AudioStatus() {
         className={`audio-status ${status.state}`}
         aria-label={summary(status)}
         aria-expanded={!!at}
-        title={`${summary(status)}: click for details`}
+        title={t("{status}: click for details", { status: summary(status) })}
         ref={button}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
@@ -40,27 +41,27 @@ export function AudioStatus() {
       </button>
       {at && (
         <Popover at={at} onClose={close} anchor={button.current}>
-          <div className="audio-panel" role="dialog" aria-label="Audio">
+          <div className="audio-panel" role="dialog" aria-label={t("Audio")}>
             <div className="audio-panel-title">{summary(status)}</div>
             {status.state === "ready" && (
               <dl>
-                <dt>Output</dt>
+                <dt>{t("Output")}</dt>
                 <dd>{status.device}</dd>
                 {status.sampleRate > 0 && (
                   <>
-                    <dt>Rate</dt>
+                    <dt>{t("Rate")}</dt>
                     <dd>{status.sampleRate / 1000} kHz</dd>
                   </>
                 )}
-                <dt>Sounds</dt>
-                <dd>{status.soundfont || "Built-in"}</dd>
+                <dt>{t("Sounds")}</dt>
+                <dd>{status.soundfont || t("Built-in")}</dd>
               </dl>
             )}
             {status.state === "error" && <p className="audio-error">{status.message}</p>}
-            {status.state === "loading" && <p className="audio-note">Playback starts once it's loaded.</p>}
+            {status.state === "loading" && <p className="audio-note">{t("Playback starts once it's loaded.")}</p>}
             <div className="audio-actions">
-              <button onClick={pick(soundfontCommands.choose)}>Choose SoundFont…</button>
-              <button onClick={pick(soundfontCommands.useBundled)}>Use built-in</button>
+              <button onClick={pick(soundfontCommands.choose)}>{t("Choose SoundFont…")}</button>
+              <button onClick={pick(soundfontCommands.useBundled)}>{t("Use built-in")}</button>
             </div>
           </div>
         </Popover>

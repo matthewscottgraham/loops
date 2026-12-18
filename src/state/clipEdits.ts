@@ -19,6 +19,7 @@ import { newId } from "../model/types";
 import { useProject } from "./project";
 import { useTransport } from "./transport";
 import { selectClips, selectTrack, useView } from "./view";
+import { t } from "../i18n";
 
 let clipboard: ClipboardData | null = null;
 
@@ -43,7 +44,7 @@ export const clipEdits = {
   /** Make an empty loop on a track and select it; returns the new clip's id. */
   create(trackId: string, startTick: number, lengthTicks: number): string {
     const id = newId("clip");
-    edit("New loop", (d) => void createClip(d, trackId, startTick, lengthTicks, { clip: id }));
+    edit(t("New loop"), (d) => void createClip(d, trackId, startTick, lengthTicks, { clip: id }));
     selectClips([id]);
     selectTrack(trackId);
     return id;
@@ -52,7 +53,7 @@ export const clipEdits = {
   deleteSelected() {
     const ids = selectedClips();
     if (!ids.length) return false;
-    edit(ids.length > 1 ? "Delete clips" : "Delete clip", (d) => deleteClips(d, ids));
+    edit(ids.length > 1 ? t("Delete clips") : t("Delete clip"), (d) => deleteClips(d, ids));
     selectClips([]);
     return true;
   },
@@ -61,7 +62,7 @@ export const clipEdits = {
     const ids = selectedClips();
     if (!ids.length) return;
     const created = freshIds(ids.length);
-    edit("Duplicate", (d) => void duplicateClips(d, ids, created));
+    edit(t("Duplicate"), (d) => void duplicateClips(d, ids, created));
     selectClips(created);
   },
 
@@ -76,12 +77,12 @@ export const clipEdits = {
         .map((c) => c.id);
     }
     if (!ids.length) return;
-    edit("Split at playhead", (d) => void splitClips(d, ids, tick));
+    edit(t("Split at playhead"), (d) => void splitClips(d, ids, tick));
   },
 
   makeUniqueSelected() {
     const ids = selectedClips();
-    if (ids.length) edit("Make unique", (d) => makeUnique(d, ids));
+    if (ids.length) edit(t("Make unique"), (d) => makeUnique(d, ids));
   },
 
   /** Move the selected clips by `semitones`; `null` resets them. Repeats merge into one undo step. */
@@ -91,7 +92,7 @@ export const clipEdits = {
     const p = project();
     const pitched = p.clips.some((c) => ids.includes(c.id) && !p.tracks.find((t) => t.id === c.trackId)?.isDrum);
     if (!pitched) return false;
-    edit(semitones === null ? "Reset transpose" : "Transpose", (d) => void transposeClips(d, ids, semitones), { coalesceKey: `transpose:${ids.join(",")}` });
+    edit(semitones === null ? t("Reset transpose") : t("Transpose"), (d) => void transposeClips(d, ids, semitones), { coalesceKey: `transpose:${ids.join(",")}` });
     return true;
   },
 
@@ -99,12 +100,12 @@ export const clipEdits = {
     const ids = selectedClips();
     if (!ids.length) return false;
     const muting = project().clips.some((c) => ids.includes(c.id) && !c.muted);
-    edit(muting ? (ids.length > 1 ? "Mute clips" : "Mute clip") : ids.length > 1 ? "Unmute clips" : "Unmute clip", (d) => toggleClipsMuted(d, ids));
+    edit(muting ? (ids.length > 1 ? t("Mute clips") : t("Mute clip")) : ids.length > 1 ? t("Unmute clips") : t("Unmute clip"), (d) => toggleClipsMuted(d, ids));
     return true;
   },
 
   rename(patternId: string, name: string) {
-    edit("Rename loop", (d) => renamePattern(d, patternId, name));
+    edit(t("Rename loop"), (d) => renamePattern(d, patternId, name));
   },
 
   copy() {
@@ -116,7 +117,7 @@ export const clipEdits = {
   cut() {
     if (!clipEdits.copy()) return false;
     const ids = selectedClips();
-    edit("Cut", (d) => deleteClips(d, ids));
+    edit(t("Cut"), (d) => deleteClips(d, ids));
     selectClips([]);
     return true;
   },
@@ -131,7 +132,7 @@ export const clipEdits = {
     if (!data || !trackId) return false;
     const tick = snapTick(p.ppq, p.meterMap, at?.tick ?? playheadTick(), useView.getState().snap);
     const created = freshIds(data.clips.length);
-    edit("Paste", (d) => void pasteClipboard(d, data, trackId, tick, created));
+    edit(t("Paste"), (d) => void pasteClipboard(d, data, trackId, tick, created));
     selectClips(created);
     return true;
   },

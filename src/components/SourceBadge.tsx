@@ -3,6 +3,7 @@
 
 import { loopSourceInfo, updateLoopFromSource, useSongs } from "../state/songs";
 import type { Pattern } from "../model/types";
+import { t } from "../i18n";
 
 export function SourceBadge({ pattern, compact = false }: { pattern: Pattern; compact?: boolean }) {
   // Other songs change when switching or copying into them.
@@ -19,10 +20,10 @@ export function SourceBadge({ pattern, compact = false }: { pattern: Pattern; co
         e.stopPropagation();
         updateLoopFromSource(pattern.id);
       }}
-      title={`Changed in “${info.songName}”. Update takes its notes again, replacing edits made here.`}
-      aria-label={`Changed in ${info.songName}: update this loop`}
+      title={t("Changed in “{songName}”. Update takes its notes again, replacing edits made here.", { songName: info.songName })}
+      aria-label={t("Changed in {songName}: update this loop", { songName: info.songName })}
     >
-      {compact ? "Update" : <>Changed in “{info.songName}” · <strong>Update</strong></>}
+      {compact ? t("Update") : <>{t("Changed in “{songName}”", { songName: info.songName })} · <strong>{t("Update")}</strong></>}
     </button>
   );
 }

@@ -4,7 +4,7 @@ import { formatDb, formatPan } from "../model/gm";
 import { addBus, setTrackBus } from "../model/buses";
 import { DEFAULT_REVERB, MAX_BUSES, type Track } from "../model/types";
 import { useProject } from "../state/project";
-import { DEFAULT_VOLUME, INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
+import { DEFAULT_VOLUME, instrumentLimitHint, trackEdits } from "../state/trackEdits";
 import { selectTrack, useView } from "../state/view";
 import { InlineEdit } from "./InlineEdit";
 import { InstrumentCard } from "./InstrumentCard";
@@ -17,6 +17,7 @@ import { toggleAutomation } from "../state/automation";
 import { switchSong, useSongs } from "../state/songs";
 import { askChoice } from "../files/askChoice";
 import { fileIO } from "../files/io";
+import { t } from "../i18n";
 
 /** What's open, where, and the button that opened it (a second press on it closes; none for a right-click). */
 type Open = { kind: "menu" | "instrument" | "fx"; at: { x: number; y: number }; anchor: HTMLElement | null } | null;
@@ -62,49 +63,49 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
             }}
           />
         ) : (
-          <div className="name" onDoubleClick={() => setRenaming(true)} title="Double-click to rename">
+          <div className="name" onDoubleClick={() => setRenaming(true)} title={t("Double-click to rename")}>
             {track.name}
           </div>
         )}
         <button
           className="instrument"
           onClick={(e) => openAt("instrument", e)}
-          title="Choose instrument"
-          aria-label={`Instrument for ${track.name}: ${instrumentName(track, lists)}`}
+          title={t("Choose instrument")}
+          aria-label={t("Instrument for {track}: {instrument}", { track: track.name, instrument: instrumentName(track, lists) })}
           aria-haspopup="dialog"
           aria-expanded={open?.kind === "instrument"}
         >
-          {track.isDrum && <span className="kind-tag" title="Drum track (MIDI channel 10)">DRUMS</span>}
+          {track.isDrum && <span className="kind-tag" title={t("Drum track (MIDI channel 10)")}>{t("DRUMS")}</span>}
           <span className="label">{instrumentName(track, lists)}</span>
           <CaretIcon />
         </button>
-        <button className="more ghost" onClick={(e) => openAt("menu", e)} title="Track options" aria-label={`Options for ${track.name}`} aria-haspopup="menu" aria-expanded={open?.kind === "menu"}>
+        <button className="more ghost" onClick={(e) => openAt("menu", e)} title={t("Track options")} aria-label={t("Options for {track}", { track: track.name })} aria-haspopup="menu" aria-expanded={open?.kind === "menu"}>
           <MoreIcon />
         </button>
       </div>
       <div className="controls">
-        <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => trackEdits.toggleMute(track)} title="Mute" aria-label={`Mute ${track.name}`} aria-pressed={track.mute}>
+        <button className={`ms mute ${track.mute ? "on" : ""}`} onClick={() => trackEdits.toggleMute(track)} title={t("Mute")} aria-label={t("Mute {track}", { track: track.name })} aria-pressed={track.mute}>
           M
         </button>
-        <button className={`ms solo ${track.solo ? "on" : ""}`} onClick={() => trackEdits.toggleSolo(track)} title="Solo" aria-label={`Solo ${track.name}`} aria-pressed={track.solo}>
+        <button className={`ms solo ${track.solo ? "on" : ""}`} onClick={() => trackEdits.toggleSolo(track)} title={t("Solo")} aria-label={t("Solo {track}", { track: track.name })} aria-pressed={track.solo}>
           S
         </button>
         <button
           className={`ms fx ${fxChanged(track) ? "flagged" : ""} ${open?.kind === "fx" ? "open" : ""}`}
-          aria-label={`Effects for ${track.name}`}
+          aria-label={t("Effects for {track}", { track: track.name })}
           aria-haspopup="dialog"
           aria-expanded={open?.kind === "fx"}
           onClick={(e) => openAt("fx", e)}
-          title={`Effects: reverb ${pct(track.reverb)}, chorus ${pct(track.chorus)}`}
+          title={t("Effects: reverb {reverb}, chorus {chorus}", { reverb: pct(track.reverb), chorus: pct(track.chorus) })}
         >
           FX
         </button>
         <button
           className={`ms auto ${anyAutomation ? "flagged" : ""} ${lanesOpen ? "on" : ""}`}
           onClick={() => toggleAutomation(track.id)}
-          aria-label={`Automation for ${track.name}`}
+          aria-label={t("Automation for {track}", { track: track.name })}
           aria-expanded={lanesOpen}
-          title={`${lanesOpen ? "Hide" : "Show"} automation lanes (A)${anyAutomation ? ": this track has automation" : ""}`}
+          title={lanesOpen ? (anyAutomation ? t("Hide automation lanes (A): this track has automation") : t("Hide automation lanes (A)")) : anyAutomation ? t("Show automation lanes (A): this track has automation") : t("Show automation lanes (A)")}
         >
           A
         </button>
@@ -112,26 +113,26 @@ export function TrackHeader({ track, index, count }: { track: Track; index: numb
       <div className="mix">
         {/* Visible names for the sliders; aria-label still gives the track. */}
         <div className="mix-field vol-field">
-          <span className="mix-label" aria-hidden="true">Volume</span>
+          <span className="mix-label" aria-hidden="true">{t("Volume")}</span>
           <input
             type="range" min={0} max={1} step={0.005} value={track.volume} className="vol"
             style={levelFill(track.volume)}
-            aria-label={`${track.name} volume`}
+            aria-label={t("{track} volume", { track: track.name })}
             aria-valuetext={formatDb(track.volume)}
-            title={`Volume ${formatDb(track.volume)} (double-click to reset)`}
+            title={t("Volume {db} (double-click to reset)", { db: formatDb(track.volume) })}
             onChange={(e) => trackEdits.volume(track, Number(e.target.value))}
             onDoubleClick={() => trackEdits.volume(track, DEFAULT_VOLUME)}
           />
         </div>
         <div className="mix-field pan-field">
-          <span className="mix-label" aria-hidden="true">Pan</span>
+          <span className="mix-label" aria-hidden="true">{t("Pan")}</span>
           <input
             type="range" min={-1} max={1} step={0.02} value={track.pan} className="pan"
             style={panFill(track.pan)}
-            aria-label={`${track.name} pan`}
-            aria-valuetext={panAuto ? "Automated" : formatPan(track.pan)}
+            aria-label={t("{track} pan", { track: track.name })}
+            aria-valuetext={panAuto ? t("Automated") : formatPan(track.pan)}
             disabled={panAuto}
-            title={panAuto ? "Pan is automated: change it on its lane" : `Pan ${formatPan(track.pan)} (double-click to centre)`}
+            title={panAuto ? t("Pan is automated: change it on its lane") : t("Pan {pan} (double-click to centre)", { pan: formatPan(track.pan) })}
             onChange={(e) => trackEdits.pan(track, Number(e.target.value))}
             onDoubleClick={() => trackEdits.pan(track, 0)}
           />
@@ -167,18 +168,18 @@ function FxPanel({ track: initial }: { track: Track }) {
         type="range" min={0} max={1} step={0.01} value={value}
         style={levelFill(value)}
         disabled={automated}
-        title={automated ? `${label} is automated: change it on its lane` : "Double-click to reset"}
+        title={automated ? t("{label} is automated: change it on its lane", { label }) : t("Double-click to reset")}
         onChange={(e) => set(Number(e.target.value))}
         onDoubleClick={() => set(reset)}
       />
-      <span className="fx-value">{automated ? "Auto" : pct(value)}</span>
+      <span className="fx-value">{automated ? t("Auto") : pct(value)}</span>
     </label>
   );
   return (
     <div className="fx-panel">
-      {row("Reverb", track.reverb, (v) => trackEdits.reverb(track, v), DEFAULT_REVERB, isAutomated(track, "reverb"))}
-      {row("Chorus", track.chorus, (v) => trackEdits.chorus(track, v), 0, isAutomated(track, "chorus"))}
-      {track.isDrum && <p className="fx-note">Drum tracks share one channel, so they share these: the highest setting wins.</p>}
+      {row(t("Reverb"), track.reverb, (v) => trackEdits.reverb(track, v), DEFAULT_REVERB, isAutomated(track, "reverb"))}
+      {row(t("Chorus"), track.chorus, (v) => trackEdits.chorus(track, v), 0, isAutomated(track, "chorus"))}
+      {track.isDrum && <p className="fx-note">{t("Drum tracks share one channel, so they share these: the highest setting wins.")}</p>}
     </div>
   );
 }
@@ -186,35 +187,36 @@ function FxPanel({ track: initial }: { track: Track }) {
 /** Ask whether to bring the clips, copy, then offer to go and see it. */
 async function copyToSong(track: Track, songId: string, songName: string) {
   const how = await askChoice<"clips" | "track" | null>(
-    `Copy “${track.name}” to “${songName}”`,
-    "Bring its clips too? They go at the same bars, with the loops they play (linked back to this song, so they can update) and its automation.",
+    t("Copy “{track}” to “{songName}”", { track: track.name, songName }),
+    t("Bring its clips too? They go at the same bars, with the loops they play (linked back to this song, so they can update) and its automation."),
     [
-      { label: "Cancel", value: null },
-      { label: "Track Only", value: "track" },
-      { label: "With Clips", value: "clips", primary: true },
+      { label: t("Cancel"), value: null },
+      { label: t("Track Only"), value: "track" },
+      { label: t("With Clips"), value: "clips", primary: true },
     ],
     null,
   );
   if (!how) return;
   const outcome = trackEdits.copyToSong(track, songId, how === "clips");
-  if (!outcome.tracks) return void (await fileIO.showMessage("Couldn't copy the track", outcome.skipped.join("\n") || "Nothing was copied."));
-  const go = await askChoice(`Copied to “${songName}”`, "Undo there takes it back.", [{ label: "Stay Here", value: false }, { label: `Go to “${songName}”`, value: true, primary: true }], false);
+  if (!outcome.tracks) return void (await fileIO.showMessage(t("Couldn't copy the track"), outcome.skipped.join("\n") || t("Nothing was copied.")));
+  const go = await askChoice(t("Copied to “{songName}”", { songName }), t("Undo there takes it back."), [{ label: t("Stay Here"), value: false }, { label: t("Go to “{songName}”", { songName }), value: true, primary: true }], false);
   if (go) await switchSong(songId);
 }
 
 /** Where the track plays: on no bus, on one of the song's, or on a new one. Drum tracks move together. */
 function busItems(track: Track, buses: { id: string; name: string }[], edit: ReturnType<typeof useProject.getState>["edit"]): MenuItem[] {
-  const title = track.isDrum ? "Drum tracks share a channel, so they share a bus" : undefined;
-  const label = track.isDrum ? "Drums" : "Track";
+  const title = track.isDrum ? t("Drum tracks share a channel, so they share a bus") : undefined;
+  const toMaster = track.isDrum ? t("Drums to master") : t("Track to master");
+  const toBus = (bus: string) => (track.isDrum ? t("Drums to {bus}", { bus }) : t("Track to {bus}", { bus }));
   return [
-    { label: "No bus", checked: !track.busId, title, onSelect: () => edit(`${label} to master`, (d) => setTrackBus(d, track.id, null)) },
-    ...buses.map((b) => ({ label: b.name, checked: track.busId === b.id, title, onSelect: () => edit(`${label} to ${b.name}`, (d) => setTrackBus(d, track.id, b.id)) })),
+    { label: t("No bus"), checked: !track.busId, title, onSelect: () => edit(toMaster, (d) => setTrackBus(d, track.id, null)) },
+    ...buses.map((b) => ({ label: b.name, checked: track.busId === b.id, title, onSelect: () => edit(toBus(b.name), (d) => setTrackBus(d, track.id, b.id)) })),
     {
-      label: "New bus",
+      label: t("New bus"),
       disabled: buses.length >= MAX_BUSES,
-      title: buses.length >= MAX_BUSES ? `A song can have ${MAX_BUSES} buses` : title,
+      title: buses.length >= MAX_BUSES ? t("A song can have {n} buses", { n: MAX_BUSES }) : title,
       onSelect: () =>
-        edit("New bus", (d) => {
+        edit(t("New bus"), (d) => {
           const id = addBus(d);
           if (id) setTrackBus(d, track.id, id);
         }),
@@ -230,21 +232,21 @@ function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; i
   const activeSong = useSongs((s) => s.activeId);
   const others = songs.filter((s) => s.id !== activeSong);
   const items: (MenuItem | "separator")[] = [
-    { label: "Rename", onSelect: onRename },
+    { label: t("Rename"), onSelect: onRename },
     {
-      label: "Duplicate",
+      label: t("Duplicate"),
       onSelect: () => trackEdits.duplicate(track),
       disabled: !track.isDrum && !canMelodic,
-      title: !track.isDrum && !canMelodic ? INSTRUMENT_LIMIT_HINT : undefined,
+      title: !track.isDrum && !canMelodic ? instrumentLimitHint() : undefined,
     },
-    ...(others.length ? (["separator", ...others.map((song) => ({ label: `Copy to “${song.name}”…`, onSelect: () => void copyToSong(track, song.id, song.name), title: "Copy this track to another song of the project" }))] as (MenuItem | "separator")[]) : []),
+    ...(others.length ? (["separator", ...others.map((song) => ({ label: t("Copy to “{song}”…", { song: song.name }), onSelect: () => void copyToSong(track, song.id, song.name), title: t("Copy this track to another song of the project") }))] as (MenuItem | "separator")[]) : []),
     "separator",
     ...busItems(track, project.buses ?? [], edit),
     "separator",
-    { label: "Move up", onSelect: () => trackEdits.move(track, -1), disabled: index === 0 },
-    { label: "Move down", onSelect: () => trackEdits.move(track, 1), disabled: index === count - 1 },
+    { label: t("Move up"), onSelect: () => trackEdits.move(track, -1), disabled: index === 0 },
+    { label: t("Move down"), onSelect: () => trackEdits.move(track, 1), disabled: index === count - 1 },
     "separator",
-    { label: "Delete track", onSelect: () => trackEdits.remove(track), danger: true },
+    { label: t("Delete track"), onSelect: () => trackEdits.remove(track), danger: true },
   ];
   return (
     <>
@@ -255,7 +257,7 @@ function TrackMenu({ track, index, count, onClose, onRename }: { track: Track; i
             key={c}
             className={`swatch ${c === track.color ? "current" : ""}`}
             style={{ background: c }}
-            title="Track colour"
+            title={t("Track colour")}
             onClick={() => {
               trackEdits.setColor(track, c);
               onClose();

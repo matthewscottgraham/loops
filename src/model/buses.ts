@@ -4,11 +4,12 @@
 // on an Immer draft.
 
 import { MAX_BUSES, newId, type Bus, type Project } from "./types";
+import { t } from "../i18n";
 
 /** A bus name not taken yet: "Bus 1", "Bus 2"… */
 export function nextBusName(p: Project): string {
   const names = new Set((p.buses ?? []).map((b) => b.name));
-  for (let i = 1; ; i++) if (!names.has(`Bus ${i}`)) return `Bus ${i}`;
+  for (let i = 1; ; i++) if (!names.has(t("Bus {n}", { n: i }))) return t("Bus {n}", { n: i });
 }
 
 /** Add a bus at full volume, effects at rest. Returns its id, or null when the song has MAX_BUSES. */

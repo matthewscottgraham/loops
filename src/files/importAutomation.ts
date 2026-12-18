@@ -23,9 +23,9 @@ export interface ImportedMix {
   chorus?: number;
   automation?: Track["automation"];
   /** Changing controllers a drum track can't follow (they share channel 10). */
-  drumLosses: string[];
+  drumLosses: AutoParam[];
   /** Lanes too dense to keep. */
-  dropped: string[];
+  dropped: AutoParam[];
 }
 
 /** Longer than this between changes, a value counts as held (a 32nd note). */
@@ -131,8 +131,8 @@ const LANE_FOR: [number, AutoParam, number][] = [
 
 export function mixFromControls(events: ControlEvent[], isDrum: boolean): ImportedMix {
   const automation: Partial<Record<AutoParam, AutoPoint[]>> = {};
-  const drumLosses: string[] = [];
-  const dropped: string[] = [];
+  const drumLosses: AutoParam[] = [];
+  const dropped: AutoParam[] = [];
   const setLane = (param: AutoParam, s: Step[]) => {
     const points = normalizePoints(stepsToPoints(s));
     if (points.length > MAX_POINTS) dropped.push(param);

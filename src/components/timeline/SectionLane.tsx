@@ -16,13 +16,14 @@ import { selectClips } from "../../state/view";
 import { InlineEdit } from "../InlineEdit";
 import { Menu, Popover, type MenuItem } from "../Popover";
 import { laneX } from "./laneX";
+import { msg, t } from "../../i18n";
 
-const SECTION_NAMES = ["Intro", "Verse", "Chorus", "Bridge", "Outro"];
+const SECTION_NAMES = [msg("Intro"), msg("Verse"), msg("Chorus|section"), msg("Bridge"), msg("Outro")];
 
 /** A name for a new section: the next common one not used yet. */
 export function suggestSectionName(p: Project): string {
   const used = new Set(p.sections.map((s) => s.name));
-  return SECTION_NAMES.find((n) => !used.has(n)) ?? `Section ${p.sections.length + 1}`;
+  return SECTION_NAMES.map((n) => t(n)).find((n) => !used.has(n)) ?? t("Section {n}", { n: p.sections.length + 1 });
 }
 
 export function SectionLane({ project, k }: { project: Project; k: number }) {
@@ -43,41 +44,41 @@ export function SectionLane({ project, k }: { project: Project; k: number }) {
     const current = sections[i].end;
     const setEnd = (label: string, end: SectionEnd | null) => edit(label, (d) => setSectionEnd(d, id, end));
     const ends: MenuItem[] = [
-      { label: "Carry on at the end", checked: !current, title: "Play on into what follows", onSelect: () => setEnd(`“${name}” carries on`, null) },
-      { label: "Loop at the end", checked: current?.kind === "loop", title: "Repeat until a jump or signal moves on", onSelect: () => setEnd(`Loop “${name}”`, { kind: "loop" }) },
+      { label: t("Carry on at the end"), checked: !current, title: t("Play on into what follows"), onSelect: () => setEnd(t("“{name}” carries on", { name }), null) },
+      { label: t("Loop at the end"), checked: current?.kind === "loop", title: t("Repeat until a jump or signal moves on"), onSelect: () => setEnd(t("Loop “{name}”", { name }), { kind: "loop" }) },
       ...sections
         .filter((s) => s.id !== id)
         .map((s): MenuItem => ({
-          label: `Then go to “${s.name}”`,
+          label: t("Then go to “{to}”", { to: s.name }),
           checked: current?.kind === "goTo" && current.sectionId === s.id,
-          title: `At the end of “${name}”, carry on from “${s.name}”`,
-          onSelect: () => setEnd(`“${name}” goes to “${s.name}”`, { kind: "goTo", sectionId: s.id }),
+          title: t("At the end of “{name}”, carry on from “{to}”", { name, to: s.name }),
+          onSelect: () => setEnd(t("“{name}” goes to “{to}”", { name, to: s.name }), { kind: "goTo", sectionId: s.id }),
         })),
     ];
     const jump = (when: JumpWhen) => () => void jumpTo(start, when);
     const jumps: (MenuItem | "separator")[] = playing
       ? [
           "separator",
-          { label: "Jump here now", onSelect: jump("now") },
-          { label: "Jump here at the next beat", onSelect: jump("beat") },
-          { label: "Jump here at the next bar", onSelect: jump("bar") },
-          { label: "Jump here when this part ends", title: "When the section playing now ends (or the song, outside sections)", onSelect: jump("sectionEnd") },
+          { label: t("Jump here now"), onSelect: jump("now") },
+          { label: t("Jump here at the next beat"), onSelect: jump("beat") },
+          { label: t("Jump here at the next bar"), onSelect: jump("bar") },
+          { label: t("Jump here when this part ends"), title: t("When the section playing now ends (or the song, outside sections)"), onSelect: jump("sectionEnd") },
         ]
       : [];
     return [
       ...ends,
       ...jumps,
       "separator",
-      { label: "Loop this section", onSelect: () => edit("Loop section", (d) => setLoopRegion(d, start, end)) },
+      { label: t("Loop this section"), onSelect: () => edit(t("Loop section"), (d) => setLoopRegion(d, start, end)) },
       {
-        label: "Select its clips",
+        label: t("Select its clips"),
         onSelect: () => selectClips(project.clips.filter((c) => c.startTick >= start && c.startTick < end).map((c) => c.id)),
       },
-      { label: "Rename", onSelect: () => setRenaming(id) },
+      { label: t("Rename"), onSelect: () => setRenaming(id) },
       "separator",
-      { label: "Duplicate section", title: "Insert a linked copy after it; the rest moves later", onSelect: () => edit(`Duplicate “${name}”`, (d) => void duplicateSection(d, id)) },
-      { label: "Remove marker", title: "Keep the music, drop the name", onSelect: () => edit("Remove section marker", (d) => removeSection(d, id)) },
-      { label: "Delete section and its bars", danger: true, title: "Remove these bars and move the rest of the song up", onSelect: () => edit(`Delete “${name}”`, (d) => deleteSection(d, id)) },
+      { label: t("Duplicate section"), title: t("Insert a linked copy after it; the rest moves later"), onSelect: () => edit(t("Duplicate “{name}”", { name }), (d) => void duplicateSection(d, id)) },
+      { label: t("Remove marker"), title: t("Keep the music, drop the name"), onSelect: () => edit(t("Remove section marker"), (d) => removeSection(d, id)) },
+      { label: t("Delete section and its bars"), danger: true, title: t("Remove these bars and move the rest of the song up"), onSelect: () => edit(t("Delete “{name}”", { name }), (d) => deleteSection(d, id)) },
     ];
   };
 
@@ -104,14 +105,14 @@ export function SectionLane({ project, k }: { project: Project; k: number }) {
             onCancel={() => setRenaming(null)}
             onCommit={(name) => {
               setRenaming(null);
-              if (name.trim()) edit("Rename section", (d) => renameSection(d, s.id, name));
+              if (name.trim()) edit(t("Rename section"), (d) => renameSection(d, s.id, name));
             }}
           />
         ) : (
           <div key={s.id} className="section-span" style={{ left, width }}>
           <button
             className="section"
-            title={`${s.name}: click for options, double-click to rename`}
+            title={t("{section}: click for options, double-click to rename", { section: s.name })}
             onClick={(e) => setMenu({ id: s.id, at: { x: e.clientX, y: e.clientY + 8 } })}
             onDoubleClick={(e) => {
               e.stopPropagation();
@@ -133,7 +134,7 @@ export function SectionLane({ project, k }: { project: Project; k: number }) {
           onCommit={(name) => {
             const tick = draft;
             setDraft(null);
-            if (name.trim()) edit("Add section", (d) => addSection(d, tick, name));
+            if (name.trim()) edit(t("Add section"), (d) => addSection(d, tick, name));
           }}
         />
       )}
@@ -152,7 +153,7 @@ function EndMark({ section, sections }: { section: Section; sections: Section[] 
   if (!end) return null;
   if (end.kind === "loop") {
     return (
-      <span className="section-end" role="img" aria-label={`${section.name} loops`} title={`“${section.name}” loops until told otherwise`}>
+      <span className="section-end" role="img" aria-label={t("{section} loops", { section: section.name })} title={t("“{section}” loops until told otherwise", { section: section.name })}>
         ↻
       </span>
     );
@@ -160,7 +161,7 @@ function EndMark({ section, sections }: { section: Section; sections: Section[] 
   const target = sections.find((s) => s.id === end.sectionId);
   if (!target) return null;
   return (
-    <span className="section-end" title={`At its end, “${section.name}” goes to “${target.name}”`}>
+    <span className="section-end" title={t("At its end, “{section}” goes to “{target}”", { section: section.name, target: target.name })}>
       → {target.name}
     </span>
   );

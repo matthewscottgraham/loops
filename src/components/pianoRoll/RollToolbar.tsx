@@ -23,6 +23,7 @@ import { InlineEdit } from "../InlineEdit";
 import { GridSelect } from "../ToolShelf";
 import { EditorSwitch } from "../transport/ViewSwitch";
 import { SourceBadge } from "../SourceBadge";
+import { t } from "../../i18n";
 
 export function RollToolbar({ target }: { target: RollTarget }) {
   const { project, clip, pattern, track } = target;
@@ -64,8 +65,8 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         className={`small roll-play ${looping ? "on" : ""}`}
         onClick={() => void toggleLoopPlayback()}
         disabled={!ready}
-        title={looping ? "Stop (⇧Space)" : "Play this loop (⇧Space)"}
-        aria-label="Play this loop"
+        title={looping ? t("Stop (⇧Space)") : t("Play this loop (⇧Space)")}
+        aria-label={t("Play this loop")}
         aria-pressed={looping}
       >
         {looping ? <StopIcon size={10} /> : <PlayIcon size={12} />}
@@ -86,22 +87,22 @@ export function RollToolbar({ target }: { target: RollTarget }) {
           onCancel={() => setRenaming(false)}
         />
       ) : (
-        <span className="roll-name" onDoubleClick={() => setRenaming(true)} title="Double-click to rename">
+        <span className="roll-name" onDoubleClick={() => setRenaming(true)} title={t("Double-click to rename")}>
           {pattern.name}
         </span>
       )}
       </span>
       {!phone && <EditorSwitch target={target} />}
       {!track.isDrum && (clip.transpose ?? 0) !== 0 && (
-        <span className="roll-group linked-note" title="This clip plays the loop transposed. Change it from the clip's menu.">
-          Plays {formatTranspose(clip.transpose!)}
-          <span className="linked-word"> in this clip</span>
+        <span className="roll-group linked-note" title={t("This clip plays the loop transposed. Change it from the clip's menu.")}>
+          {t("Plays")} {formatTranspose(clip.transpose!)}
+          <span className="linked-word"> {t("in this clip")}</span>
         </span>
       )}
       <SourceBadge pattern={pattern} compact={phone} />
       {clip.muted && (
-        <span className="roll-group linked-note" title="This clip is muted in the song; audition still plays it">
-          Muted<span className="linked-word"> in the song</span>
+        <span className="roll-group linked-note" title={t("This clip is muted in the song; audition still plays it")}>
+          {t("Muted")}<span className="linked-word"> {t("in the song")}</span>
         </span>
       )}
 
@@ -110,10 +111,10 @@ export function RollToolbar({ target }: { target: RollTarget }) {
           className={`roll-menu-button ${card?.kind === "view" ? "open" : ""}`}
           aria-haspopup="dialog"
           aria-expanded={card?.kind === "view"}
-          title="What's drawn behind the notes"
+          title={t("What's drawn behind the notes")}
           onClick={(e) => toggleCard("view", e)}
         >
-          View <CaretIcon />
+          {t("View")} <CaretIcon />
         </button>
       )}
 
@@ -122,10 +123,10 @@ export function RollToolbar({ target }: { target: RollTarget }) {
           className={`roll-menu-button ${card?.kind === "key" ? "open" : ""}`}
           aria-haspopup="dialog"
           aria-expanded={card?.kind === "key"}
-          title="Suggest the key these notes are in"
+          title={t("Suggest the key these notes are in")}
           onClick={(e) => toggleCard("key", e)}
         >
-          {phone ? "Key" : "Find Key"} <CaretIcon />
+          {phone ? t("Key") : t("Find Key")} <CaretIcon />
         </button>
       )}
 
@@ -133,31 +134,31 @@ export function RollToolbar({ target }: { target: RollTarget }) {
         className={`roll-menu-button roll-length ${card?.kind === "length" ? "open" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={card?.kind === "length"}
-        aria-label={`Grid ${gridLabel(grid)}, loop length ${barsLabel} ${bars === 1 ? "bar" : "bars"}`}
-        title="Change the grid or the loop length"
+        aria-label={bars === 1 ? t("Grid {grid}, loop length {bars} bar", { grid: gridLabel(grid), bars: barsLabel }) : t("Grid {grid}, loop length {bars} bars", { grid: gridLabel(grid), bars: barsLabel })}
+        title={t("Change the grid or the loop length")}
         onClick={(e) => toggleCard("length", e)}
       >
-        <span className="roll-menu-label">Grid</span> {gridLabel(grid)}
+        <span className="roll-menu-label">{t("Grid")}</span> {gridLabel(grid)}
         <span className="roll-menu-sep" aria-hidden="true">·</span>
-        {barsLabel} {bars === 1 ? "bar" : "bars"} <CaretIcon />
+        {bars === 1 ? t("{n} bar", { n: barsLabel }) : t("{n} bars", { n: barsLabel })} <CaretIcon />
       </button>
 
 
       {/* Links sit at the right: they're about the clip, not how the loop is drawn. */}
       {linked > 1 && (
         <span className="roll-group roll-linked">
-          <span className="linked-note" title={`${linked} clips play this loop; edits change all of them`}>
-            <LinkIcon size={12} /> {linked}<span className="linked-word"> linked</span>
+          <span className="linked-note" title={t("{n} clips play this loop; edits change all of them", { n: linked })}>
+            <LinkIcon size={12} /> {linked}<span className="linked-word"> {t("linked")}</span>
           </span>
-          <button onClick={noteEdits.makeUnique} title="Give this clip its own copy of the loop (⌘U)">
-            Make unique
+          <button onClick={noteEdits.makeUnique} title={t("Give this clip its own copy of the loop (⌘U)")}>
+            {t("Make unique")}
           </button>
         </span>
       )}
       </div>
       {!phone && (
         <div className="roll-toolbar-end">
-          <button className="small ghost" onClick={showSequence} title="Close the editor (Esc, or E to bring it back)" aria-label="Close the editor">
+          <button className="small ghost" onClick={showSequence} title={t("Close the editor (Esc, or E to bring it back)")} aria-label={t("Close the editor")}>
             <CloseIcon size={12} />
           </button>
         </div>
@@ -165,21 +166,21 @@ export function RollToolbar({ target }: { target: RollTarget }) {
       {card && (
         <Popover at={card.at} anchor={card.anchor} onClose={() => setCard(null)}>
           {card.kind === "view" ? (
-            <div className="roll-card" role="dialog" aria-label="View">
-              <div className="roll-card-title">Show</div>
+            <div className="roll-card" role="dialog" aria-label={t("View")}>
+              <div className="roll-card-title">{t("Show")}</div>
               {othersApply && (
-                <label title="Draw the notes other tracks play here, faintly, for reference">
+                <label title={t("Draw the notes other tracks play here, faintly, for reference")}>
                   <input type="checkbox" checked={showOthers} onChange={toggleOtherTracks} />
-                  Other tracks
+                  {t("Other tracks")}
                 </label>
               )}
               {keyApplies && (
-                <label title={key ? `Shade the rows by the key here (${keyName(key)}): notes in it lighter, the rest darker` : undefined}>
+                <label title={key ? t("Shade the rows by the key here ({key}): notes in it lighter, the rest darker", { key: keyName(key) }) : undefined}>
                   <input type="checkbox" checked={highlightKey && key !== null} disabled={!key} onChange={toggleHighlightKey} />
-                  Highlight key{key ? ` (${keyName(key)})` : ""}
+                  {t("Highlight key")}{key ? ` (${keyName(key)})` : ""}
                 </label>
               )}
-              {keyApplies && !key && <p className="roll-card-note">The song has no key here yet: set one in the Key lane.</p>}
+              {keyApplies && !key && <p className="roll-card-note">{t("The song has no key here yet: set one in the Key lane.")}</p>}
             </div>
           ) : card.kind === "key" ? (
             <FindKeyCard
@@ -213,16 +214,16 @@ function FindKeyCard({ notes, barTicks, songKey, fromBar, onUse }: { notes: Note
   const result = useMemo(() => findKey(notes, barTicks), [notes, barTicks]);
   if (!result) {
     return (
-      <div className="roll-card key-card" role="dialog" aria-label="Find key">
-        <div className="roll-card-title">Find key</div>
-        <p className="roll-card-note">Add at least three different notes first.</p>
+      <div className="roll-card key-card" role="dialog" aria-label={t("Find key")}>
+        <div className="roll-card-title">{t("Find key")}</div>
+        <p className="roll-card-note">{t("Add at least three different notes first.")}</p>
       </div>
     );
   }
   const [best, ...others] = result.guesses;
   return (
-    <div className="roll-card key-card" role="dialog" aria-label="Find key">
-      <div className="roll-card-title">{result.clear ? "These notes sound like" : "A close call: most likely"}</div>
+    <div className="roll-card key-card" role="dialog" aria-label={t("Find key")}>
+      <div className="roll-card-title">{result.clear ? t("These notes sound like") : t("A close call: most likely")}</div>
       <ul className="key-guesses">
         {[best, ...others].map((g, i) => {
           const current = sameKey(songKey, g.key);
@@ -230,10 +231,10 @@ function FindKeyCard({ notes, barTicks, songKey, fromBar, onUse }: { notes: Note
             <li key={`${g.key.root}-${g.key.scale}`} className={i === 0 ? "best" : undefined}>
               <span className="key-guess-name">{keyName(g.key)}</span>
               {current ? (
-                <span className="key-guess-current">Song's key here</span>
+                <span className="key-guess-current">{t("Song's key here")}</span>
               ) : (
-                <button className={i === 0 ? "small primary" : "small"} onClick={() => onUse(g.key)} title={`Make ${keyName(g.key)} the song's key from bar ${fromBar}`}>
-                  Use
+                <button className={i === 0 ? "small primary" : "small"} onClick={() => onUse(g.key)} title={t("Make {key} the song's key from bar {bar}", { key: keyName(g.key), bar: fromBar })}>
+                  {t("Use")}
                 </button>
               )}
             </li>
@@ -241,7 +242,7 @@ function FindKeyCard({ notes, barTicks, songKey, fromBar, onUse }: { notes: Note
         })}
       </ul>
       <p className="roll-card-note">
-        Use makes it the song's key from bar {fromBar}. This loop keeps its notes; other loops there follow the new key.
+        {t("Use makes it the song's key from bar {bar}. This loop keeps its notes; other loops there follow the new key.", { bar: fromBar })}
       </p>
     </div>
   );
@@ -258,14 +259,14 @@ function LengthCard({ bars, label, onSet }: { bars: number; label: string; onSet
     else setText(label);
   };
   return (
-    <div className="roll-card" role="dialog" aria-label="Grid and loop length">
-      <label className="roll-card-field" title="Grid for drawing, moving and quantizing">
-        <span className="roll-card-title">Grid</span>
+    <div className="roll-card" role="dialog" aria-label={t("Grid and loop length")}>
+      <label className="roll-card-field" title={t("Grid for drawing, moving and quantizing")}>
+        <span className="roll-card-title">{t("Grid")}</span>
         <GridSelect />
       </label>
-      <div className="roll-card-title">Loop length</div>
+      <div className="roll-card-title">{t("Loop length")}</div>
       <div className="roll-card-row">
-        <button className="small" onClick={() => onSet(bars - 1)} disabled={bars <= 1} aria-label="One bar shorter">
+        <button className="small" onClick={() => onSet(bars - 1)} disabled={bars <= 1} aria-label={t("One bar shorter")}>
           −
         </button>
         <input
@@ -273,17 +274,17 @@ function LengthCard({ bars, label, onSet }: { bars: number; label: string; onSet
           type="text"
           inputMode="decimal"
           value={text}
-          aria-label="Bars"
+          aria-label={t("Bars")}
           onChange={(e) => setText(e.target.value)}
           onBlur={commit}
           onKeyDown={(e) => e.key === "Enter" && commit()}
         />
-        <span>{bars === 1 ? "bar" : "bars"}</span>
-        <button className="small" onClick={() => onSet(Math.floor(bars) + 1)} aria-label="One bar longer">
+        <span>{bars === 1 ? t("bar") : t("bars")}</span>
+        <button className="small" onClick={() => onSet(Math.floor(bars) + 1)} aria-label={t("One bar longer")}>
           +
         </button>
       </div>
-      <p className="roll-card-note">Or drag the end marker in the ruler for finer steps.</p>
+      <p className="roll-card-note">{t("Or drag the end marker in the ruler for finer steps.")}</p>
     </div>
   );
 }

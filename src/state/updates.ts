@@ -4,6 +4,7 @@
 
 import { create } from "zustand";
 import { updates as defaultUpdates, type UpdateInfo, type Updates } from "../updates/api";
+import { t } from "../i18n";
 
 export type UpdateStatus =
   | { kind: "idle" }
@@ -43,7 +44,7 @@ export async function checkForUpdates(manual: boolean, api: Updates = defaultUpd
     if (info && (manual || !useUpdates.getState().later.includes(info.version))) set({ kind: "available", info });
     else if (manual) set({ kind: "latest", version: await api.currentVersion() });
   } catch (e) {
-    if (manual) set({ kind: "error", message: `Couldn't check for updates: ${message(e)}`, info: null });
+    if (manual) set({ kind: "error", message: t("Couldn't check for updates: {message}", { message: message(e) }), info: null });
     else if (useUpdates.getState().status.kind === "checking") set({ kind: "idle" });
   }
 }
@@ -64,7 +65,7 @@ export async function installUpdate(settle: () => Promise<boolean>, api: Updates
       else set({ kind: "downloading", info, fraction: p.total ? Math.min(1, p.downloaded / p.total) : null });
     });
   } catch (e) {
-    set({ kind: "error", message: `Couldn't install Crusty Loops ${info.version}: ${message(e)}`, info });
+    set({ kind: "error", message: t("Couldn't install Crusty Loops {version}: {message}", { version: info.version, message: message(e) }), info });
   }
 }
 

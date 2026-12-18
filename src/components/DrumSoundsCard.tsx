@@ -5,6 +5,7 @@
 
 import { DRUM_GROUPS, DRUM_PRESETS, drumName, matchingPreset, setDrumSounds, songDrumSounds } from "../model/drumKit";
 import { useProject } from "../state/project";
+import { t } from "../i18n";
 
 interface Props {
   /** The song's chosen sounds (absent: the rock kit). */
@@ -23,38 +24,38 @@ export function DrumSoundsCard({ sounds, used, onHear }: Props) {
 
   const toggle = (pitch: number) => {
     if (on.has(pitch)) {
-      choose(`Hide ${drumName(pitch)}`, chosen.filter((p) => p !== pitch));
+      choose(t("Hide {sound}", { sound: drumName(pitch) }), chosen.filter((p) => p !== pitch));
     } else {
-      choose(`Show ${drumName(pitch)}`, [...chosen, pitch]);
+      choose(t("Show {sound}", { sound: drumName(pitch) }), [...chosen, pitch]);
       onHear(pitch);
     }
   };
 
   return (
-    <div className="roll-card drum-sounds-card" role="dialog" aria-label="Drum sounds">
-      <div className="roll-card-title">Drum sounds</div>
-      <p className="roll-card-note">For every drum loop in the song.</p>
-      <div className="drum-presets" role="group" aria-label="Preset kits">
+    <div className="roll-card drum-sounds-card" role="dialog" aria-label={t("Drum sounds")}>
+      <div className="roll-card-title">{t("Drum sounds")}</div>
+      <p className="roll-card-note">{t("For every drum loop in the song.")}</p>
+      <div className="drum-presets" role="group" aria-label={t("Preset kits")}>
         {DRUM_PRESETS.map((p) => (
           <button
             key={p.id}
             className={`small ${preset?.id === p.id ? "on" : ""}`}
             aria-pressed={preset?.id === p.id}
-            onClick={() => choose(`${p.name} kit`, p.pitches)}
-            title={`Show the ${p.name.toLowerCase()} kit's sounds: ${p.pitches.map(drumName).join(", ")}`}
+            onClick={() => choose(t("{kit} kit", { kit: t(p.name) }), p.pitches)}
+            title={t("Show the {kit} kit's sounds: {sounds}", { kit: t(p.name), sounds: p.pitches.map(drumName).join(", ") })}
           >
-            {p.name}
+            {t(p.name)}
           </button>
         ))}
       </div>
       <div className="drum-sound-groups">
         {DRUM_GROUPS.map((g) => (
           <fieldset key={g.name} className="drum-sound-group">
-            <legend>{g.name}</legend>
+            <legend>{t(g.name)}</legend>
             {g.pitches.map((pitch) => {
               const locked = used.has(pitch);
               return (
-                <label key={pitch} className={locked ? "locked" : ""} title={locked ? `${drumName(pitch)} plays in this loop: clear its steps to hide it` : `MIDI ${pitch}`}>
+                <label key={pitch} className={locked ? "locked" : ""} title={locked ? t("{sound} plays in this loop: clear its steps to hide it", { sound: drumName(pitch) }) : `MIDI ${pitch}`}>
                   <input type="checkbox" checked={on.has(pitch) || locked} disabled={locked} onChange={() => toggle(pitch)} />
                   {drumName(pitch)}
                 </label>
@@ -63,7 +64,7 @@ export function DrumSoundsCard({ sounds, used, onHear }: Props) {
           </fieldset>
         ))}
       </div>
-      {used.size > 0 && <p className="roll-card-note">Sounds this loop plays stay shown.</p>}
+      {used.size > 0 && <p className="roll-card-note">{t("Sounds this loop plays stay shown.")}</p>}
     </div>
   );
 }

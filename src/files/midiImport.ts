@@ -5,18 +5,24 @@
 import { DRUM_CHANNEL } from "../model/compile";
 import { GM_PROGRAMS } from "../model/gm";
 import { barTicksFor, barToTick, meterAtBar, normalizeMeterMap, normalizeTempoMap, tickToBar } from "../model/time";
-import { PPQ, type MeterChange, type Note, type Project, type TempoChange } from "../model/types";
+import { autoLabel } from "../model/automation";
+import { PPQ, type AutoParam, type MeterChange, type Note, type Project, type TempoChange } from "../model/types";
 
 export type { ImportResult };
 import { buildImportedProject, type ImportedTrack, type ImportResult } from "./importCommon";
 import { mixFromControls, type ControlEvent } from "./importAutomation";
 import { readMidi, type MidiEvent } from "./smf";
+import { t, tn } from "../i18n";
 
 
 const VALID_DENS = [1, 2, 4, 8, 16, 32];
 /** Controllers the importer reads: modulation, volume, pan, expression, reverb, chorus. */
 const MIXER_CCS = new Set([1, 7, 10, 11, 91, 93]);
-const list = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}` : xs[0]);
+/** Lanes by name, as in "pan and reverb". */
+const list = (params: AutoParam[]) => {
+  const xs = params.map((p) => autoLabel(p).toLowerCase());
+  return xs.length > 1 ? t("{list} and {last}", { list: xs.slice(0, -1).join(", "), last: xs[xs.length - 1] }) : xs[0];
+};
 
 interface Group {
   trackIndex: number;
@@ -32,13 +38,13 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
   const file = readMidi(bytes);
   const warnings: string[] = [];
   const scale = PPQ / file.ppq;
-  const t = (tick: number) => Math.round(tick * scale);
+  const scaled = (tick: number) => Math.round(tick * scale);
   const all = file.tracks.flatMap((events, trackIndex) => events.map((e) => ({ e, trackIndex })));
 
   // Conductor data can live in any track.
-  const tempoMap = conductorTempo(all.map((x) => x.e), t);
-  const { meterMap, skipped } = conductorMeter(all.map((x) => x.e), t);
-  if (skipped) warnings.push(`${skipped} time signature change${skipped > 1 ? "s were" : " was"} unusual and left out.`);
+  const tempoMap = conductorTempo(all.map((x) => x.e), scaled);
+  const { meterMap, skipped } = conductorMeter(all.map((x) => x.e), scaled);
+  if (skipped) warnings.push(tn("{n} time signature change was unusual and left out.", "{n} time signature changes were unusual and left out.", skipped));
   const keyEvent = all.map((x) => x.e).find((e) => e.type === "keySignature");
 
   // Notes and controls, grouped by source track and channel.
@@ -61,7 +67,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
       const stack = open.get(`${channel}:${pitch}`);
       const on = stack?.shift();
       if (!on) return;
-      group(channel).notes.push({ pitch, startTick: t(on.tick), durationTicks: Math.max(1, t(tick) - t(on.tick)), velocity: on.velocity });
+      group(channel).notes.push({ pitch, startTick: scaled(on.tick), durationTicks: Math.max(1, scaled(tick) - scaled(on.tick)), velocity: on.velocity });
     };
     for (const e of events) {
       switch (e.type) {
@@ -80,7 +86,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
           break;
         }
         case "controller": {
-          if (MIXER_CCS.has(e.controller)) group(e.channel).controls.push({ tick: t(e.tick), controller: e.controller, value: e.value });
+          if (MIXER_CCS.has(e.controller)) group(e.channel).controls.push({ tick: scaled(e.tick), controller: e.controller, value: e.value });
           break;
         }
       }
@@ -89,7 +95,7 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
     for (const [k, stack] of open) {
       const [channel, pitch] = k.split(":").map(Number);
       for (const on of stack) {
-        group(channel).notes.push({ pitch, startTick: t(on.tick), durationTicks: Math.max(t(lastTick) - t(on.tick), PPQ), velocity: on.velocity });
+        group(channel).notes.push({ pitch, startTick: scaled(on.tick), durationTicks: Math.max(scaled(lastTick) - scaled(on.tick), PPQ), velocity: on.velocity });
       }
     }
   });
@@ -114,12 +120,12 @@ export function importMidi(bytes: Uint8Array, name: string): ImportResult {
   }
   const tracks: ImportedTrack[] = used.map((g) => {
     const isDrum = g.channel === DRUM_CHANNEL;
-    let trackName = g.name || (isDrum ? "Drums" : GM_PROGRAMS[g.program ?? 0]);
-    if ((perTrack.get(g.trackIndex) ?? 0) > 1 && g.name) trackName = `${g.name} (ch ${g.channel + 1})`;
-    if (!g.name && !isDrum && g.program === null) trackName = `Channel ${g.channel + 1}`;
+    let trackName = g.name || (isDrum ? t("Drums") : GM_PROGRAMS[g.program ?? 0]);
+    if ((perTrack.get(g.trackIndex) ?? 0) > 1 && g.name) trackName = t("{name} (ch {n})", { name: g.name, n: g.channel + 1 });
+    if (!g.name && !isDrum && g.program === null) trackName = t("Channel {n}", { n: g.channel + 1 });
     const { drumLosses, dropped, ...mix } = mixFromControls(g.controls, isDrum);
-    if (drumLosses.length) warnings.push(`${trackName}: drum tracks share one channel, so changing ${list(drumLosses)} can't be followed; the first value is used.`);
-    if (dropped.length) warnings.push(`${trackName}: ${list(dropped)} changed too often to keep as automation.`);
+    if (drumLosses.length) warnings.push(t("{track}: drum tracks share one channel, so changing {params} can't be followed; the first value is used.", { track: trackName, params: list(drumLosses) }));
+    if (dropped.length) warnings.push(t("{track}: {params} changed too often to keep as automation.", { track: trackName, params: list(dropped) }));
     return { name: trackName, isDrum, program: g.program ?? 0, ...mix, notes: g.notes };
   });
   return buildImportedProject({ name, tempoMap, meterMap, key }, tracks, warnings);

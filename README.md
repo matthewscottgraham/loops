@@ -14,6 +14,7 @@ Sketch songs from MIDI loops on macOS, Windows, iPhone and iPad, and make music 
 - **Songs:** a project holds several songs, each with its own undo history. Switch, add, duplicate or reorder them from the song button in the top bar, and preview one there without leaving the song you're in. Copy tracks and loops between songs, and update a copy when its source changes.
 - **Interactive music:** a section can loop or go to another when it ends. Parameters (Intensity, Danger…) are 0–1 controls that move track volumes and sends, a bus's or the master's volume, filters and echo, or the tempo. Signals start songs, jump to sections at the next beat, bar or section end (cut or crossfade), set parameters, fade out, or play stingers that land on their hit point. Play mode fires them as a game would.
 - **For games:** File → Export Bank for Games… writes every song with its parameters, signals and the sounds it uses as one `.loopsbank`. The runtime (`crates/loops-runtime`, MIT) plays it from C, and the Unity package wraps it (see [Unity](#unity)).
+- **English and Spanish:** pick a language in Settings, or follow the system.
 - **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark in Settings (⌘, on the Mac, the button at the end of the top bar, or the File menu on iPhone and iPad).
 - **Files:** projects save as `.loops` files; on the Mac, new ones are packages with a file per song, made for git (File → Export as Single File… makes one to send). There is Open Recent and autosave, and crash recovery keeps a copy of changes not saved yet. Imports MIDI (controller changes become automation lanes) and brings tracks and loops over from other Loops songs (File → Import from Project…). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
 
@@ -115,7 +116,8 @@ The images above come from `npm run screenshots` (needs Google Chrome). It build
 | `crates/loops-runtime/` | Plays exported banks in games (MIT): a C library ([header](crates/loops-runtime/include/loops.h)) and `loops-render`, which plays a bank to a WAV file |
 | `integrations/unity/` | The Unity package (MIT): `LoopsPlayer`, the `.loopsbank` importer, an inspector and a sample |
 | `src-tauri/src/engine.rs` | The app's audio output: opens the device with cpal and drives the engine |
-| `src-tauri/src/` | File I/O and dialogs, settings, menus |
+| `src/i18n/` | The UI's text: `t()`, the language setting and the Spanish table |
+| `src-tauri/src/` | File I/O and dialogs, settings, menus (`i18n.rs` translates them) |
 
 ## Licence
 

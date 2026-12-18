@@ -2,6 +2,7 @@
 // natively (Rust, via Tauri) in the app and with browser equivalents in the
 // browser preview; see ./index.ts for which one is used.
 
+import { t } from "../../i18n";
 /** "projectCopy" is a project to send, not the one being worked on. */
 export type FileKind = "project" | "projectCopy" | "midi" | "audio" | "bank";
 
@@ -25,8 +26,17 @@ export interface SavedFile {
 /** A save was refused: the file was changed outside the app since it was read or written. */
 export class ChangedOutsideError extends Error {
   constructor() {
-    super("The file was changed outside Crusty Loops.");
+    super(t("The file was changed outside Crusty Loops."));
   }
+}
+
+/** The save-changes question, already in the language in use. */
+export interface UnsavedQuestion {
+  title: string;
+  message: string;
+  save: string;
+  discard: string;
+  cancel: string;
 }
 
 export type UnsavedChoice = "save" | "discard" | "cancel";
@@ -70,8 +80,8 @@ export interface FileIO {
   openRecent(index: number): Promise<OpenedFile | null>;
   clearRecent(): Promise<void>;
 
-  /** "Save changes?" before `action` (e.g. "quit"). */
-  askUnsaved(name: string, action: string): Promise<UnsavedChoice>;
+  /** "Save changes?" before something that would lose them; `question` says what (see unsavedQuestion). */
+  askUnsaved(question: UnsavedQuestion): Promise<UnsavedChoice>;
   showMessage(title: string, message: string, error?: boolean): Promise<void>;
   /**
    * A two-button question; true for `ok`. `destructive`: `ok` can't be

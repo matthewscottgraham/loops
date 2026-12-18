@@ -3,6 +3,7 @@
 // the original can be offered as "Update from source" (docs/V2.md §3).
 
 import { newId, type LoopsDocument, type Pattern, type Project, type Song } from "./types";
+import { t } from "../i18n";
 
 /** Most songs a project keeps. */
 export const MAX_SONGS = 100;
@@ -15,7 +16,7 @@ export function singleSongDocument(project: Project, name = project.name, id = n
 /** The name for a new song: "Song N", N the first free number from the song count up. */
 export function nextSongName(songs: { name: string }[]): string {
   const names = new Set(songs.map((s) => s.name));
-  for (let i = songs.length + 1; ; i++) if (!names.has(`Song ${i}`)) return `Song ${i}`;
+  for (let i = songs.length + 1; ; i++) if (!names.has(t("Song {n}", { n: i }))) return t("Song {n}", { n: i });
 }
 
 export function uniqueSongName(songs: { name: string }[], base: string): string {

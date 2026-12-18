@@ -13,6 +13,7 @@ import { chordViewActive, closeCard, gridTicksNow, loopShown, showLoop, showSequ
 import { seek, stop, useTransport } from "./state/transport";
 import { toggleLoopPlayback, togglePlayback } from "./state/playback";
 import { selectClips, useView } from "./state/view";
+import { t } from "./i18n";
 
 // ⌘-shortcuts match the typed letter (as macOS does), so they follow the keyboard layout.
 const META_COMMANDS: Record<string, CommandId> = {
@@ -113,7 +114,7 @@ function onKey(e: KeyboardEvent) {
       else void togglePlayback();
       break;
     case "KeyL":
-      useProject.getState().edit("Toggle loop", toggleLoop);
+      useProject.getState().edit(t("Toggle loop"), toggleLoop);
       break;
     case "KeyK":
       toggleMetronome();

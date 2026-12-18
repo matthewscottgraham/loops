@@ -3,6 +3,7 @@
 import { engine } from "../engine/api";
 import { fileIO } from "../files/io";
 import { useTransport } from "./transport";
+import { t } from "../i18n";
 
 async function refresh() {
   const status = await engine.status();
@@ -14,7 +15,7 @@ async function run(action: () => Promise<unknown>) {
   try {
     await action();
   } catch (e) {
-    await fileIO.showMessage("Couldn't load that SoundFont", e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage(t("Couldn't load that SoundFont"), e instanceof Error ? e.message : String(e), true);
   }
   await refresh();
 }

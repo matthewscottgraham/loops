@@ -7,6 +7,7 @@ import type { Project } from "../../model/types";
 import { useProject } from "../../state/project";
 import { InlineEdit } from "../InlineEdit";
 import { laneX } from "./laneX";
+import { t } from "../../i18n";
 
 export function TempoLane({ project, k }: { project: Project; k: number }) {
   const edit = useProject((s) => s.edit);
@@ -32,36 +33,36 @@ export function TempoLane({ project, k }: { project: Project; k: number }) {
             const tick = draft;
             setDraft(null);
             const v = Number(s);
-            if (s.trim() !== "" && Number.isFinite(v) && v > 0) edit("Add tempo change", (d) => addTempoChange(d, tick, v));
+            if (s.trim() !== "" && Number.isFinite(v) && v > 0) edit(t("Add tempo change"), (d) => addTempoChange(d, tick, v));
           }}
         />
       )}
-      {tempoMap.map((t) =>
-        editing === t.tick ? (
+      {tempoMap.map((change) =>
+        editing === change.tick ? (
           <InlineEdit
-            key={t.tick}
-            value={String(t.bpm)}
-            style={{ left: t.tick * k }}
+            key={change.tick}
+            value={String(change.bpm)}
+            style={{ left: change.tick * k }}
             onCancel={() => setEditing(null)}
             onCommit={(s) => {
               setEditing(null);
               if (s.trim() === "") {
-                edit("Remove tempo change", (d) => removeTempoChange(d, t.tick));
+                edit(t("Remove tempo change"), (d) => removeTempoChange(d, change.tick));
                 return;
               }
               const v = Number(s);
-              if (Number.isFinite(v) && v > 0) edit("Change tempo", (d) => addTempoChange(d, t.tick, v));
+              if (Number.isFinite(v) && v > 0) edit(t("Change tempo"), (d) => addTempoChange(d, change.tick, v));
             }}
           />
         ) : (
           <button
-            key={t.tick}
+            key={change.tick}
             className="marker"
-            style={{ left: t.tick * k }}
-            onClick={() => setEditing(t.tick)}
+            style={{ left: change.tick * k }}
+            onClick={() => setEditing(change.tick)}
             onDoubleClick={(e) => e.stopPropagation()}
           >
-            {Math.round(t.bpm * 100) / 100}
+            {Math.round(change.bpm * 100) / 100}
             <span className="unit">bpm</span>
           </button>
         ),

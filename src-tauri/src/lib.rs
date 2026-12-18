@@ -2,6 +2,7 @@ mod atomic;
 mod engine;
 mod files;
 mod frame;
+mod i18n;
 mod package;
 mod settings;
 mod updates;
@@ -20,6 +21,8 @@ use serde::Serialize;
 use tauri::path::BaseDirectory;
 #[cfg(desktop)]
 use tauri::menu::{AboutMetadata, CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
+#[cfg(desktop)]
+use i18n::tr;
 use tauri::ipc::{Channel, Response};
 use tauri::{Emitter, Manager, RunEvent, State, WindowEvent};
 
@@ -228,6 +231,10 @@ fn metronome(app: tauri::AppHandle) -> MetronomeSettings {
 
 const APPEARANCES: [&str; 3] = ["system", "light", "dark"];
 
+/// The appearance last ticked (an index into APPEARANCES), so a rebuilt menu
+/// (a new language, a changed Open Recent list) ticks it again.
+static TICKED_APPEARANCE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// A check item anywhere in the menu tree (`Menu::get` only looks at the top level).
 #[cfg(desktop)]
 fn find_check_item(items: &[tauri::menu::MenuItemKind<tauri::Wry>], id: &str) -> Option<CheckMenuItem<tauri::Wry>> {
@@ -240,13 +247,22 @@ fn find_check_item(items: &[tauri::menu::MenuItemKind<tauri::Wry>], id: &str) ->
     })
 }
 
+/// Rebuild the native menus in `language` ("en" or "es"). The UI owns the setting.
+#[tauri::command]
+fn set_language(app: tauri::AppHandle, language: String) -> Result<(), String> {
+    i18n::set(&language)?;
+    refresh_menu(&app);
+    Ok(())
+}
+
 /// Tick `appearance` ("system", "light" or "dark") in Crusty Loops → Appearance.
 /// The UI owns the setting; this only keeps the native menu in step.
 #[tauri::command]
 fn set_appearance_menu(app: tauri::AppHandle, appearance: String) -> Result<(), String> {
-    if !APPEARANCES.contains(&appearance.as_str()) {
+    let Some(index) = APPEARANCES.iter().position(|a| *a == appearance) else {
         return Err(format!("Unknown appearance: {appearance}"));
-    }
+    };
+    TICKED_APPEARANCE.store(index, Ordering::Relaxed);
     #[cfg(desktop)]
     if let Some(menu) = app.menu() {
         let items = menu.items().map_err(|e| e.to_string())?;
@@ -321,7 +337,7 @@ pub(crate) fn refresh_menu(app: &tauri::AppHandle) {
 #[cfg(desktop)]
 fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
     let recent = settings::load(app).recent;
-    let menu = Submenu::new(app, "Open Recent", true)?;
+    let menu = Submenu::new(app, tr("Open Recent"), true)?;
     for (i, path) in recent.iter().enumerate() {
         let label = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         menu.append(&MenuItem::with_id(app, format!("recent:{i}"), label, true, None::<&str>)?)?;
@@ -329,7 +345,7 @@ fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
     if !recent.is_empty() {
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
-    menu.append(&MenuItem::with_id(app, "clear-recent", "Clear Menu", !recent.is_empty(), None::<&str>)?)?;
+    menu.append(&MenuItem::with_id(app, "clear-recent", tr("Clear Menu"), !recent.is_empty(), None::<&str>)?)?;
     Ok(menu)
 }
 
@@ -337,15 +353,16 @@ fn recent_menu(app: &tauri::AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
 /// (emitted to the UI as `menu` events), not the webview's text undo.
 #[cfg(desktop)]
 fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
-    // Ticks are set by the UI (set_appearance_menu), which owns the setting.
+    // The UI owns the setting and sends it with set_appearance_menu.
+    let ticked = |name: &str| APPEARANCES[TICKED_APPEARANCE.load(Ordering::Relaxed)] == name;
     let appearance_menu = Submenu::with_items(
         app,
-        "Appearance",
+        tr("Appearance"),
         true,
         &[
-            &CheckMenuItem::with_id(app, "appearance-system", "Match System", true, true, None::<&str>)?,
-            &CheckMenuItem::with_id(app, "appearance-light", "Light", true, false, None::<&str>)?,
-            &CheckMenuItem::with_id(app, "appearance-dark", "Dark", true, false, None::<&str>)?,
+            &CheckMenuItem::with_id(app, "appearance-system", tr("Match System"), true, ticked("system"), None::<&str>)?,
+            &CheckMenuItem::with_id(app, "appearance-light", tr("Light"), true, ticked("light"), None::<&str>)?,
+            &CheckMenuItem::with_id(app, "appearance-dark", tr("Dark"), true, ticked("dark"), None::<&str>)?,
         ],
     )?;
     let app_menu = Submenu::with_items(
@@ -355,118 +372,118 @@ fn build_menu(app: &tauri::AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         &[
             &PredefinedMenuItem::about(
                 app,
-                Some("About Crusty Loops"),
+                Some(tr("About Crusty Loops")),
                 Some(AboutMetadata {
                     name: Some("Crusty Loops".into()),
                     version: Some(app.package_info().version.to_string()),
-                    comments: Some("A sketchpad for loops and song ideas.".into()),
-                    credits: Some("Sounds: GeneralUser GS by S. Christian Collins.".into()),
+                    comments: Some(tr("A sketchpad for loops and song ideas.").into()),
+                    credits: Some(tr("Sounds: GeneralUser GS by S. Christian Collins.").into()),
                     ..Default::default()
                 }),
             )?,
-            &MenuItem::with_id(app, "acknowledgements", "Acknowledgements", true, None::<&str>)?,
-            &MenuItem::with_id(app, "check-updates", "Check for Updates\u{2026}", true, None::<&str>)?,
+            &MenuItem::with_id(app, "acknowledgements", tr("Acknowledgements"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "check-updates", tr("Check for Updates\u{2026}"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "settings", "Settings\u{2026}", true, Some("CmdOrCtrl+,"))?,
+            &MenuItem::with_id(app, "settings", tr("Settings\u{2026}"), true, Some("CmdOrCtrl+,"))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "choose-soundfont", "Choose SoundFont…", true, None::<&str>)?,
-            &MenuItem::with_id(app, "bundled-soundfont", "Use Built-in SoundFont", true, None::<&str>)?,
+            &MenuItem::with_id(app, "choose-soundfont", tr("Choose SoundFont…"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "bundled-soundfont", tr("Use Built-in SoundFont"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &appearance_menu,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::hide(app, i18n::system("Hide Crusty Loops"))?,
+            &PredefinedMenuItem::hide_others(app, i18n::system("Hide Others"))?,
             &PredefinedMenuItem::separator(app)?,
             // Custom so unsaved changes can be dealt with first.
-            &MenuItem::with_id(app, "quit", "Quit Crusty Loops", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "quit", tr("Quit Crusty Loops"), true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let file_menu = Submenu::with_items(
         app,
-        "File",
+        tr("File"),
         true,
         &[
-            &MenuItem::with_id(app, "new", "New\u{2026}", true, Some("CmdOrCtrl+N"))?,
-            &MenuItem::with_id(app, "open", "Open…", true, Some("CmdOrCtrl+O"))?,
+            &MenuItem::with_id(app, "new", tr("New\u{2026}"), true, Some("CmdOrCtrl+N"))?,
+            &MenuItem::with_id(app, "open", tr("Open…"), true, Some("CmdOrCtrl+O"))?,
             &recent_menu(app)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "save", "Save", true, Some("CmdOrCtrl+S"))?,
-            &MenuItem::with_id(app, "save-as", "Save As…", true, Some("CmdOrCtrl+Shift+S"))?,
+            &MenuItem::with_id(app, "save", tr("Save"), true, Some("CmdOrCtrl+S"))?,
+            &MenuItem::with_id(app, "save-as", tr("Save As…"), true, Some("CmdOrCtrl+Shift+S"))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "import-midi", "Import MIDI…", true, Some("CmdOrCtrl+I"))?,
-            &MenuItem::with_id(app, "import-from-project", "Import from Project…", true, None::<&str>)?,
-            &MenuItem::with_id(app, "export-midi", "Export MIDI…", true, Some("CmdOrCtrl+Shift+E"))?,
-            &MenuItem::with_id(app, "export-loop", "Export Selected Loop as MIDI…", true, None::<&str>)?,
-            &MenuItem::with_id(app, "export-region", "Export Loop Region as MIDI…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "import-midi", tr("Import MIDI…"), true, Some("CmdOrCtrl+I"))?,
+            &MenuItem::with_id(app, "import-from-project", tr("Import from Project…"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-midi", tr("Export MIDI…"), true, Some("CmdOrCtrl+Shift+E"))?,
+            &MenuItem::with_id(app, "export-loop", tr("Export Selected Loop as MIDI…"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-region", tr("Export Loop Region as MIDI…"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "export-audio", "Export Audio…", true, Some("CmdOrCtrl+Alt+E"))?,
-            &MenuItem::with_id(app, "export-loop-audio", "Export Selected Loop as Audio…", true, None::<&str>)?,
-            &MenuItem::with_id(app, "export-region-audio", "Export Loop Region as Audio…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-audio", tr("Export Audio…"), true, Some("CmdOrCtrl+Alt+E"))?,
+            &MenuItem::with_id(app, "export-loop-audio", tr("Export Selected Loop as Audio…"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-region-audio", tr("Export Loop Region as Audio…"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "export-bank", "Export Bank for Games…", true, None::<&str>)?,
-            &MenuItem::with_id(app, "export-project", "Export as Single File…", true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-bank", tr("Export Bank for Games…"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "export-project", tr("Export as Single File…"), true, None::<&str>)?,
         ],
     )?;
     let song_menu = Submenu::with_items(
         app,
-        "Song",
+        tr("Song"),
         true,
         &[
-            &MenuItem::with_id(app, "song-new", "New Song", true, Some("CmdOrCtrl+Alt+N"))?,
-            &MenuItem::with_id(app, "song-duplicate", "Duplicate Song", true, None::<&str>)?,
-            &MenuItem::with_id(app, "song-rename", "Rename Song\u{2026}", true, None::<&str>)?,
+            &MenuItem::with_id(app, "song-new", tr("New Song"), true, Some("CmdOrCtrl+Alt+N"))?,
+            &MenuItem::with_id(app, "song-duplicate", tr("Duplicate Song"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "song-rename", tr("Rename Song\u{2026}"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "song-next", "Next Song", true, Some("CmdOrCtrl+Shift+]"))?,
-            &MenuItem::with_id(app, "song-previous", "Previous Song", true, Some("CmdOrCtrl+Shift+["))?,
+            &MenuItem::with_id(app, "song-next", tr("Next Song"), true, Some("CmdOrCtrl+Shift+]"))?,
+            &MenuItem::with_id(app, "song-previous", tr("Previous Song"), true, Some("CmdOrCtrl+Shift+["))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "song-import", "Import from Another Song\u{2026}", true, None::<&str>)?,
+            &MenuItem::with_id(app, "song-import", tr("Import from Another Song\u{2026}"), true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "song-delete", "Delete Song\u{2026}", true, None::<&str>)?,
+            &MenuItem::with_id(app, "song-delete", tr("Delete Song\u{2026}"), true, None::<&str>)?,
         ],
     )?;
     let edit_menu = Submenu::with_items(
         app,
-        "Edit",
+        tr("Edit"),
         true,
         &[
-            &MenuItem::with_id(app, "undo", "Undo", true, Some("CmdOrCtrl+Z"))?,
-            &MenuItem::with_id(app, "redo", "Redo", true, Some("CmdOrCtrl+Shift+Z"))?,
+            &MenuItem::with_id(app, "undo", tr("Undo"), true, Some("CmdOrCtrl+Z"))?,
+            &MenuItem::with_id(app, "redo", tr("Redo"), true, Some("CmdOrCtrl+Shift+Z"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::cut(app, i18n::system("Cut"))?,
+            &PredefinedMenuItem::copy(app, i18n::system("Copy"))?,
+            &PredefinedMenuItem::paste(app, i18n::system("Paste"))?,
             // Custom so it can select clips when no text field is focused.
-            &MenuItem::with_id(app, "select-all", "Select All", true, Some("CmdOrCtrl+A"))?,
+            &MenuItem::with_id(app, "select-all", tr("Select All"), true, Some("CmdOrCtrl+A"))?,
         ],
     )?;
     let clip_menu = Submenu::with_items(
         app,
-        "Clip",
+        tr("Clip"),
         true,
         &[
-            &MenuItem::with_id(app, "duplicate", "Duplicate", true, Some("CmdOrCtrl+D"))?,
-            &MenuItem::with_id(app, "split", "Split at Playhead", true, Some("CmdOrCtrl+T"))?,
-            &MenuItem::with_id(app, "make-unique", "Make Unique", true, Some("CmdOrCtrl+U"))?,
-            &MenuItem::with_id(app, "extract-loop", "Extract Loop from Loop Region", true, Some("CmdOrCtrl+E"))?,
+            &MenuItem::with_id(app, "duplicate", tr("Duplicate"), true, Some("CmdOrCtrl+D"))?,
+            &MenuItem::with_id(app, "split", tr("Split at Playhead"), true, Some("CmdOrCtrl+T"))?,
+            &MenuItem::with_id(app, "make-unique", tr("Make Unique"), true, Some("CmdOrCtrl+U"))?,
+            &MenuItem::with_id(app, "extract-loop", tr("Extract Loop from Loop Region"), true, Some("CmdOrCtrl+E"))?,
         ],
     )?;
     let window_menu = Submenu::with_items(
         app,
-        "Window",
+        tr("Window"),
         true,
         &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::fullscreen(app, None)?,
-            &PredefinedMenuItem::close_window(app, None)?,
+            &PredefinedMenuItem::minimize(app, i18n::system("Minimize"))?,
+            &PredefinedMenuItem::fullscreen(app, i18n::system("Enter Full Screen"))?,
+            &PredefinedMenuItem::close_window(app, i18n::system("Close Window"))?,
         ],
     )?;
     let help_menu = Submenu::with_items(
         app,
-        "Help",
+        tr("Help"),
         true,
         &[
-            &MenuItem::with_id(app, "help", "Getting Started", true, None::<&str>)?,
-            &MenuItem::with_id(app, "shortcuts", "Keyboard Shortcuts", true, Some("CmdOrCtrl+/"))?,
+            &MenuItem::with_id(app, "help", tr("Getting Started"), true, None::<&str>)?,
+            &MenuItem::with_id(app, "shortcuts", tr("Keyboard Shortcuts"), true, Some("CmdOrCtrl+/"))?,
         ],
     )?;
     Menu::with_items(app, &[&app_menu, &file_menu, &song_menu, &edit_menu, &clip_menu, &window_menu, &help_menu])
@@ -683,6 +700,7 @@ pub fn run() {
             metronome,
             set_metronome,
             set_appearance_menu,
+            set_language,
             updates::check_update,
             updates::install_update,
             choose_soundfont,

@@ -69,6 +69,12 @@ export function onMenu(cb: (id: string) => void): () => void {
   return () => void unlisten.then((stop) => stop());
 }
 
+/** Rebuild the native menus in `language` ("en" or "es"), then tick the appearance again. No-op outside Tauri. */
+export async function syncLanguageMenu(language: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke<void>("set_language", { language }).catch(() => {});
+}
+
 /** Tick the chosen appearance in the native Crusty Loops → Appearance menu. No-op outside Tauri. */
 export async function syncAppearanceMenu(appearance: "system" | "light" | "dark"): Promise<void> {
   if (!isTauri()) return;

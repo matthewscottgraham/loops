@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { loadLicenses } from "../about/licenses";
 import { useView } from "../state/view";
 import { useEscapeToClose } from "./useEscapeToClose";
+import { t } from "../i18n";
 
 export const openAcknowledgements = () => useView.setState({ acknowledgementsOpen: true, shortcutsOpen: false });
 const close = () => useView.setState({ acknowledgementsOpen: false });
@@ -32,24 +33,23 @@ export function Acknowledgements() {
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && close()}>
       <div className="acknowledgements" role="dialog" aria-modal="true" aria-labelledby="ack-title">
         <header>
-          <h2 id="ack-title">Acknowledgements</h2>
-          <button ref={done} onClick={close} title="Close (Esc)">
-            Done
+          <h2 id="ack-title">{t("Acknowledgements")}</h2>
+          <button ref={done} onClick={close} title={t("Close (Esc)")}>
+            {t("Done")}
           </button>
         </header>
         <p className="ack-intro">
-          Crusty Loops is free software under the GNU General Public License, version 3 or later. Its sounds are GeneralUser GS by S. Christian
-          Collins, and it is built with the open-source libraries below, each under its own licence.
+          {t("Crusty Loops is free software under the GNU General Public License, version 3 or later. Its sounds are GeneralUser GS by S. Christian Collins, and it is built with the open-source libraries below, each under its own licence.")}
         </p>
-        {loaded.state === "loading" && <p className="ack-note">Loading…</p>}
+        {loaded.state === "loading" && <p className="ack-note">{t("Loading…")}</p>}
         {loaded.state === "error" && (
           <p className="ack-note ack-error" role="alert">
-            Couldn't show the licences: {loaded.message}
+            {t("Couldn't show the licences:")} {loaded.message}
           </p>
         )}
         {loaded.state === "ready" && (
           // Focusable, so the keyboard can scroll it.
-          <pre className="ack-text" tabIndex={0} aria-label="Licence texts">
+          <pre className="ack-text" tabIndex={0} aria-label={t("Licence texts")}>
             {loaded.text}
           </pre>
         )}

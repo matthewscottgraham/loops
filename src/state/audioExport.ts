@@ -6,6 +6,7 @@ import { create } from "zustand";
 import { engine } from "../engine/api";
 import type { BankContent, PlaybackModel } from "../engine/types";
 import { exportFile, fileIO, shareFile, shareInsteadOfSave } from "../files/io";
+import { t } from "../i18n";
 
 export type AudioExportState =
   | { phase: "idle" }
@@ -37,7 +38,7 @@ export async function renderAndExport(job: AudioJob): Promise<void> {
     });
   } catch (e) {
     idle();
-    await fileIO.showMessage("Can't export audio", e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage(t("Can't export audio"), e instanceof Error ? e.message : String(e), true);
     return;
   }
   if (!bytes) return idle(); // cancelled
@@ -57,7 +58,7 @@ export async function makeAndExportBank(content: BankContent, fileName: string):
   try {
     bytes = await engine.exportBank(content);
   } catch (e) {
-    await fileIO.showMessage("Can't export the bank", e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage(t("Can't export the bank"), e instanceof Error ? e.message : String(e), true);
     return;
   }
   await saveOrShare("bank", fileName, bytes);
@@ -79,7 +80,7 @@ export async function shareRenderedAudio() {
   try {
     if (await shareFile(s.kind, s.fileName, s.bytes)) idle();
   } catch (e) {
-    await fileIO.showMessage("Can't share", e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage(t("Can't share"), e instanceof Error ? e.message : String(e), true);
   }
 }
 

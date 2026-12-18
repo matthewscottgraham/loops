@@ -5,6 +5,7 @@
 
 import { GM_DRUM_NAMES } from "./gm";
 import type { Project } from "./types";
+import { msg, t } from "../i18n";
 
 export interface DrumGroup {
   name: string;
@@ -13,13 +14,13 @@ export interface DrumGroup {
 
 /** Every GM drum sound, grouped as a kit is laid out (the Sounds card's order). */
 export const DRUM_GROUPS: DrumGroup[] = [
-  { name: "Kicks and snares", pitches: [36, 35, 38, 40, 37, 39] },
-  { name: "Hi-hats", pitches: [42, 46, 44] },
-  { name: "Toms", pitches: [41, 43, 45, 47, 48, 50] },
-  { name: "Cymbals", pitches: [49, 57, 51, 59, 53, 55, 52] },
-  { name: "Hand percussion", pitches: [54, 56, 82, 69, 70, 75, 76, 77, 80, 81, 83, 84, 85, 58] },
-  { name: "Latin", pitches: [60, 61, 62, 63, 64, 65, 66, 67, 68, 73, 74, 78, 79, 86, 87, 71, 72] },
-  { name: "Effects and clicks", pitches: [27, 28, 29, 30, 31, 32, 33, 34] },
+  { name: msg("Kicks and snares"), pitches: [36, 35, 38, 40, 37, 39] },
+  { name: msg("Hi-hats"), pitches: [42, 46, 44] },
+  { name: msg("Toms"), pitches: [41, 43, 45, 47, 48, 50] },
+  { name: msg("Cymbals"), pitches: [49, 57, 51, 59, 53, 55, 52] },
+  { name: msg("Hand percussion"), pitches: [54, 56, 82, 69, 70, 75, 76, 77, 80, 81, 83, 84, 85, 58] },
+  { name: msg("Latin"), pitches: [60, 61, 62, 63, 64, 65, 66, 67, 68, 73, 74, 78, 79, 86, 87, 71, 72] },
+  { name: msg("Effects and clicks"), pitches: [27, 28, 29, 30, 31, 32, 33, 34] },
 ];
 
 const ORDER = new Map(DRUM_GROUPS.flatMap((g) => g.pitches).map((p, i) => [p, i]));
@@ -34,11 +35,11 @@ export interface DrumPreset {
 export const ROCK_KIT = [36, 38, 42, 46, 44, 41, 45, 48, 49, 57, 51];
 
 export const DRUM_PRESETS: DrumPreset[] = [
-  { id: "rock", name: "Rock", pitches: ROCK_KIT },
-  { id: "standard", name: "Standard", pitches: [36, 38, 39, 42, 46, 44, 41, 45, 48, 49, 51, 54, 56] },
-  { id: "hiphop", name: "Hip-hop", pitches: [36, 38, 37, 39, 42, 46, 54, 56] },
-  { id: "jazz", name: "Jazz", pitches: [35, 38, 37, 42, 44, 41, 45, 49, 51, 59, 53] },
-  { id: "latin", name: "Latin", pitches: [36, 37, 42, 60, 61, 62, 63, 64, 65, 66, 56, 69, 70, 75] },
+  { id: "rock", name: msg("Rock"), pitches: ROCK_KIT },
+  { id: "standard", name: msg("Standard"), pitches: [36, 38, 39, 42, 46, 44, 41, 45, 48, 49, 51, 54, 56] },
+  { id: "hiphop", name: msg("Hip-hop"), pitches: [36, 38, 37, 39, 42, 46, 54, 56] },
+  { id: "jazz", name: msg("Jazz"), pitches: [35, 38, 37, 42, 44, 41, 45, 49, 51, 59, 53] },
+  { id: "latin", name: msg("Latin"), pitches: [36, 37, 42, 60, 61, 62, 63, 64, 65, 66, 56, 69, 70, 75] },
 ];
 
 /** Kit order: grouped as above; anything else after, lowest first. */
@@ -50,7 +51,7 @@ export function drumRows(chosen: readonly number[] | undefined, used: Iterable<n
 }
 
 /** A sound's name (a note number off the GM map shows as one). */
-export const drumName = (pitch: number) => GM_DRUM_NAMES[pitch] ?? `Note ${pitch}`;
+export const drumName = (pitch: number) => (GM_DRUM_NAMES[pitch] ? t(GM_DRUM_NAMES[pitch]) : t("Note {pitch}", { pitch }));
 
 /** The sounds every step grid in the song offers (the song's choice, or the rock kit). */
 export const songDrumSounds = (sounds: readonly number[] | undefined) => sounds ?? ROCK_KIT;

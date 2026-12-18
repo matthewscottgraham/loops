@@ -5,6 +5,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { shareInsteadOfSave } from "../files/io";
+import { t } from "../i18n";
 
 export interface UpdateInfo {
   version: string;
@@ -41,7 +42,7 @@ const noUpdates: Updates = {
   currentVersion: async () => "",
   check: async () => null,
   install: async () => {
-    throw new Error("This version can't update itself.");
+    throw new Error(t("This version can't update itself."));
   },
 };
 

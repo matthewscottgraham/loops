@@ -6,9 +6,10 @@ import { browserFileIO } from "./browser";
 import { withInAppQuestions } from "./inAppQuestions";
 import { tauriFileIO } from "./tauri";
 import type { FileIO, FileKind } from "./types";
+import { t } from "../../i18n";
 
 export { ChangedOutsideError } from "./types";
-export type { FileIO, FileKind, OpenedFile, Recovered, UnsavedChoice } from "./types";
+export type { FileIO, FileKind, OpenedFile, Recovered, UnsavedChoice, UnsavedQuestion } from "./types";
 
 /**
  * iPhone and iPad (in the app or Safari), plus phone/tablet browsers: there is
@@ -38,7 +39,7 @@ const MIME: Record<FileKind, string> = { project: "application/json", projectCop
 export async function shareFile(kind: FileKind, fileName: string, bytes: Uint8Array): Promise<boolean> {
   const file = new File([bytes as BlobPart], fileName, { type: MIME[kind] });
   if (!navigator.canShare?.({ files: [file] })) {
-    await fileIO.showMessage("Can't share", "This device can't share files from Crusty Loops.", true);
+    await fileIO.showMessage(t("Can't share"), t("This device can't share files from Crusty Loops."), true);
     return false;
   }
   try {

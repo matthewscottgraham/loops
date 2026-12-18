@@ -6,6 +6,7 @@ import { askName } from "../files/askName";
 import { fileIO } from "../files/io";
 import { beginSongImport } from "./projectImport";
 import { addSong, deleteSong, duplicateSong, switchSong, useSongs, renameSong } from "./songs";
+import { t } from "../i18n";
 
 const active = () => {
   const { entries, activeId } = useSongs.getState();
@@ -25,20 +26,20 @@ export const songCommands = {
   duplicate: () => void duplicateSong(active().id),
   async rename() {
     const song = active();
-    const name = await askName("Rename Song", song.name, "Rename");
+    const name = await askName(t("Rename Song"), song.name, t("Rename"));
     if (name) renameSong(song.id, name);
   },
   async remove() {
     const song = active();
     if (useSongs.getState().entries.length < 2) {
-      await fileIO.showMessage("Can't delete the only song", "A project always has at least one song.");
+      await fileIO.showMessage(t("Can't delete the only song"), t("A project always has at least one song."));
       return;
     }
     const ok = await fileIO.ask(
-      `Delete “${song.name}”?`,
-      "The song and its undo history go. Loops copied from it into other songs keep their notes. This can't be undone.",
-      "Delete",
-      "Cancel",
+      t("Delete “{song}”?", { song: song.name }),
+      t("The song and its undo history go. Loops copied from it into other songs keep their notes. This can't be undone."),
+      t("Delete"),
+      t("Cancel"),
       true,
     );
     if (ok) await deleteSong(song.id);
@@ -46,6 +47,6 @@ export const songCommands = {
   next: () => step(1),
   previous: () => step(-1),
   async importFromSong() {
-    if (!beginSongImport()) await fileIO.showMessage("No other songs", "Add a song first (Song → New Song), then copy tracks and loops between them.");
+    if (!beginSongImport()) await fileIO.showMessage(t("No other songs"), t("Add a song first (Song → New Song), then copy tracks and loops between them."));
   },
 };

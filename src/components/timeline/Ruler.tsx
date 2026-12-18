@@ -9,6 +9,7 @@ import { useProject } from "../../state/project";
 import { seek } from "../../state/transport";
 import { laneX } from "./laneX";
 import { PlayheadHandle } from "./Playhead";
+import { t } from "../../i18n";
 
 export function Ruler({ project, bars, k }: { project: Project; bars: ReturnType<typeof barLines>; k: number }) {
   const edit = useProject((s) => s.edit);
@@ -32,10 +33,10 @@ export function Ruler({ project, bars, k }: { project: Project; bars: ReturnType
       const x = laneX(ev, el);
       const b = snapToBar(ppq, meterMap, x / k);
       if (Math.abs(x - startX) < 4 || a === b) {
-        const t = x / k;
-        if (lr && t >= lr.startTick && t <= lr.endTick) edit("Toggle loop", toggleLoop);
+        const tick = x / k;
+        if (lr && tick >= lr.startTick && tick <= lr.endTick) edit(t("Toggle loop"), toggleLoop);
       } else {
-        edit("Set loop region", (d) => setLoopRegion(d, a, b));
+        edit(t("Set loop region"), (d) => setLoopRegion(d, a, b));
       }
     };
     el.addEventListener("pointermove", move);
@@ -71,7 +72,7 @@ export function Ruler({ project, bars, k }: { project: Project; bars: ReturnType
 
   return (
     <div className="lane ruler">
-      <div className="loop-strip" onPointerDown={onLoopPointerDown} title="Drag to set the loop region; click it to toggle looping">
+      <div className="loop-strip" onPointerDown={onLoopPointerDown} title={t("Drag to set the loop region; click it to toggle looping")}>
         {shown && shown.endTick > shown.startTick && (
           <div
             className={`loop-region ${shown.enabled ? "on" : ""}`}
@@ -79,8 +80,8 @@ export function Ruler({ project, bars, k }: { project: Project; bars: ReturnType
           />
         )}
       </div>
-      <div className="bar-numbers" onPointerDown={onScrubPointerDown} title="Click or drag to move the playhead (⌘ ignores the beat grid)">
-        {project.hitTick !== undefined && <i className="hit-point" role="img" aria-label="Stinger hit point" title="Stinger hit point" style={{ left: project.hitTick * k }} />}
+      <div className="bar-numbers" onPointerDown={onScrubPointerDown} title={t("Click or drag to move the playhead (⌘ ignores the beat grid)")}>
+        {project.hitTick !== undefined && <i className="hit-point" role="img" aria-label={t("Stinger hit point")} title={t("Stinger hit point")} style={{ left: project.hitTick * k }} />}
         <PlayheadHandle k={k} />
         {bars.map((b) => {
           const x = b.tick * k;

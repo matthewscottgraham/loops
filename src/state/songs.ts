@@ -18,6 +18,7 @@ import { useProject } from "./project";
 import { closeRoll } from "./roll";
 import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
+import { t } from "../i18n";
 
 interface SongEntry extends Song {
   past: HistoryEntry[];
@@ -187,12 +188,12 @@ export function loopSourceInfo(pattern: Pattern): { songName: string; changed: b
 /** Update from source: the loop takes its source's notes, length, key and chords again (one undo step; edits made to the copy go). */
 export function updateLoopFromSource(patternId: string) {
   const songs = currentSongs();
-  useProject.getState().edit("Update from source", (d) => void updateFromSource(d, patternId, songs));
+  useProject.getState().edit(t("Update from source"), (d) => void updateFromSource(d, patternId, songs));
 }
 
 /** Stop a copied loop following its source. */
 export function unlinkLoop(patternId: string) {
-  useProject.getState().edit("Unlink loop", (d) => {
+  useProject.getState().edit(t("Unlink loop"), (d) => {
     const p = d.patterns[patternId];
     if (p) delete p.source;
   });

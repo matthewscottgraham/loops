@@ -9,14 +9,15 @@ import { gridLabel, ROLL_GRIDS, type RollGrid } from "../model/notes";
 import { closeCard, setGrid, toggleCard, useRoll, type RollTarget } from "../state/roll";
 import { ChordCard } from "./ChordCard";
 import { ChordIcon, CloseIcon } from "./Icons";
+import { t } from "../i18n";
 
 export function ToolShelf({ isDrum }: { isDrum: boolean }) {
   const card = useRoll((s) => s.card);
   const chordsView = useRoll((s) => s.chordView === "chords");
   if (isDrum || chordsView) return null;
   return (
-    <div className="tool-shelf" role="toolbar" aria-label="Tools" aria-orientation="vertical">
-      <ShelfButton label="Chord" hint="Add chords and arpeggios" active={card === "chord"} onClick={() => toggleCard("chord")}>
+    <div className="tool-shelf" role="toolbar" aria-label={t("Tools")} aria-orientation="vertical">
+      <ShelfButton label={t("Chord")} hint={t("Add chords and arpeggios")} active={card === "chord"} onClick={() => toggleCard("chord")}>
         <ChordIcon size={15} />
       </ShelfButton>
     </div>
@@ -37,11 +38,11 @@ export function ToolCard({ target }: { target: RollTarget }) {
   const chordsView = useRoll((s) => s.chordView === "chords");
   if (!card || target.track.isDrum) return null;
   return (
-    <section className={`tool-card ${chordsView ? "narrow" : ""}`} aria-label="Chord">
+    <section className={`tool-card ${chordsView ? "narrow" : ""}`} aria-label={t("Chord")}>
       <header>
-        <h3>Chord</h3>
+        <h3>{t("Chord")}</h3>
         {!chordsView && (
-          <button className="small ghost" onClick={closeCard} title="Close (Esc)" aria-label="Close">
+          <button className="small ghost" onClick={closeCard} title={t("Close (Esc)")} aria-label={t("Close")}>
             <CloseIcon size={12} />
           </button>
         )}
@@ -54,7 +55,7 @@ export function ToolCard({ target }: { target: RollTarget }) {
 function GridSelect() {
   const grid = useRoll((s) => s.grid);
   return (
-    <select value={grid} onChange={(e) => setGrid(e.target.value as RollGrid)} aria-label="Grid">
+    <select value={grid} onChange={(e) => setGrid(e.target.value as RollGrid)} aria-label={t("Grid")}>
       {ROLL_GRIDS.map((g) => (
         <option key={g} value={g}>
           {gridLabel(g)}

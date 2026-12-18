@@ -428,22 +428,17 @@ fn alert(app: &AppHandle, message: impl Into<String>) -> tauri_plugin_dialog::Me
     builder
 }
 
-/// "Save changes?" Returns "save", "discard" or "cancel".
+/// "Save changes?" Returns "save", "discard" or "cancel". The text comes from
+/// the UI, in the language in use.
 #[tauri::command]
-pub async fn ask_unsaved(app: AppHandle, name: String, action: String) -> String {
-    let result = answer(|done| {
-        alert(&app, format!("Your changes will be lost if you don't save them before you {action}."))
-            .title(format!("Save changes to \u{201c}{name}\u{201d}?"))
-            .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::YesNoCancelCustom("Save".into(), "Don't Save".into(), "Cancel".into()))
-            .show_with_result(done)
-    })
-    .await;
+pub async fn ask_unsaved(app: AppHandle, title: String, message: String, save: String, discard: String, cancel: String) -> String {
+    let buttons = MessageDialogButtons::YesNoCancelCustom(save.clone(), discard.clone(), cancel);
+    let result = answer(|done| alert(&app, message).title(title).kind(MessageDialogKind::Warning).buttons(buttons).show_with_result(done)).await;
     match result.unwrap_or(MessageDialogResult::Cancel) {
         MessageDialogResult::Yes | MessageDialogResult::Ok => "save",
         MessageDialogResult::No => "discard",
-        MessageDialogResult::Custom(s) if s == "Save" => "save",
-        MessageDialogResult::Custom(s) if s == "Don't Save" => "discard",
+        MessageDialogResult::Custom(s) if s == save => "save",
+        MessageDialogResult::Custom(s) if s == discard => "discard",
         _ => "cancel",
     }
     .into()

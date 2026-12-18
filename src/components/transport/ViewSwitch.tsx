@@ -10,6 +10,7 @@ import { useProject } from "../../state/project";
 import { closeRoll, rollTarget, setChordView, showLoop, useRoll, type RollTarget } from "../../state/roll";
 import { useCompact } from "../../compact";
 import { useView } from "../../state/view";
+import { t } from "../../i18n";
 
 type Choice = { id: string; label: string; title: string; on: boolean; pick: () => void };
 
@@ -30,10 +31,10 @@ export function EditorSwitch({ target }: { target: RollTarget }) {
   const chordView = useRoll((s) => s.chordView);
   if (target.track.isDrum) return null;
   const editors: Choice[] = [
-    { id: "notes", label: "Notes", title: "Edit the loop note by note", on: chordView === "notes", pick: () => setChordView("notes") },
-    { id: "chords", label: "Chords", title: "Lay out the key's chords and set their rhythm", on: chordView === "chords", pick: () => setChordView("chords") },
+    { id: "notes", label: t("Notes"), title: t("Edit the loop note by note"), on: chordView === "notes", pick: () => setChordView("notes") },
+    { id: "chords", label: t("Chords"), title: t("Lay out the key's chords and set their rhythm"), on: chordView === "chords", pick: () => setChordView("chords") },
   ];
-  return <Radios label="Loop editor" choices={editors} />;
+  return <Radios label={t("Loop editor")} choices={editors} />;
 }
 
 /** The top bar's switches; phone only. */
@@ -47,13 +48,13 @@ export function ViewSwitch() {
   const loop = page === "loop";
 
   const pages: Choice[] = [
-    { id: "sequence", label: "Sequence", title: "Close the loop and go back to the whole song", on: !loop, pick: closeRoll },
-    { id: "loop", label: "Loop", title: `Edit ${target.pattern.name} (E)`, on: loop, pick: showLoop },
+    { id: "sequence", label: t("Sequence"), title: t("Close the loop and go back to the whole song"), on: !loop, pick: closeRoll },
+    { id: "loop", label: t("Loop"), title: t("Edit {name} (E)", { name: target.pattern.name }), on: loop, pick: showLoop },
   ];
 
   return (
     <div className="group view-switches">
-      <Radios label="View" choices={pages} />
+      <Radios label={t("View")} choices={pages} />
       {loop && <EditorSwitch target={target} />}
     </div>
   );

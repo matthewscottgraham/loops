@@ -6,6 +6,7 @@
 import type { EngineMapping } from "../engine/types";
 import { formatCutoff } from "./automation";
 import { MAX_BUSES, newId, type BusParamKind, type MasterParamKind, type ParamMapping, type ParamTarget, type Parameter, type Project, type TrackParamKind } from "./types";
+import { msg, t } from "../i18n";
 
 export const MAX_PARAMETERS = 64;
 export const MAX_MAPPINGS = 1024;
@@ -26,18 +27,18 @@ const masterKind = (kind: ParamTarget["kind"]): ParamTarget["kind"] =>
 
 /** What a target is called, without its track ("Volume", "Low-pass"). */
 export const KIND_LABEL: Record<ParamTarget["kind"], string> = {
-  trackVolume: "Volume",
-  trackReverb: "Reverb",
-  trackChorus: "Chorus",
-  masterVolume: "Volume",
-  masterLowpass: "Low-pass",
-  masterHighpass: "High-pass",
-  masterEcho: "Echo",
-  busVolume: "Volume",
-  busLowpass: "Low-pass",
-  busHighpass: "High-pass",
-  busEcho: "Echo",
-  tempo: "Tempo",
+  trackVolume: msg("Volume"),
+  trackReverb: msg("Reverb"),
+  trackChorus: msg("Chorus"),
+  masterVolume: msg("Volume"),
+  masterLowpass: msg("Low-pass"),
+  masterHighpass: msg("High-pass"),
+  masterEcho: msg("Echo"),
+  busVolume: msg("Volume"),
+  busLowpass: msg("Low-pass"),
+  busHighpass: msg("High-pass"),
+  busEcho: msg("Echo"),
+  tempo: msg("Tempo"),
 };
 
 /** A tempo level (0–1) as a multiple of the song's tempo: half, through as set at 0.5, to double (as the engine does). */
@@ -138,8 +139,8 @@ export function compileParameters(p: Project, parameters: Parameter[], values: R
 /** A parameter name not taken yet ("Intensity", then "Parameter 2"…). */
 export function nextParameterName(parameters: Parameter[]): string {
   const names = new Set(parameters.map((x) => x.name));
-  if (!names.has("Intensity")) return "Intensity";
-  for (let i = parameters.length + 1; ; i++) if (!names.has(`Parameter ${i}`)) return `Parameter ${i}`;
+  if (!names.has(t("Intensity"))) return t("Intensity");
+  for (let i = parameters.length + 1; ; i++) if (!names.has(t("Parameter {n}", { n: i }))) return t("Parameter {n}", { n: i });
 }
 
 // ── Reading files ────────────────────────────────────────────────────────
@@ -153,7 +154,7 @@ export function readParameters(v: unknown): Parameter[] {
   const ids = new Set<string>();
   for (const x of (Array.isArray(v) ? v : []).filter(isObj)) {
     if (out.length >= MAX_PARAMETERS || !goodId(x.id) || ids.has(x.id)) continue;
-    const name = (typeof x.name === "string" ? x.name : "").trim().slice(0, 40) || `Parameter ${out.length + 1}`;
+    const name = (typeof x.name === "string" ? x.name : "").trim().slice(0, 40) || t("Parameter {n}", { n: out.length + 1 });
     ids.add(x.id);
     out.push({ id: x.id, name, default: unit(typeof x.default === "number" ? x.default : 0) });
   }

@@ -12,10 +12,12 @@ import { MASTER_ID, PPQ, type Project } from "./model/types";
 import { singleSongDocument } from "./model/songs";
 import { beginProjectImport } from "./state/projectImport";
 import { isAppearance, setAppearance } from "./theme/applyTheme";
+import { t } from "./i18n";
 
 const BAR = PPQ * 4;
 
-const track = (name: string) => useProject.getState().project.tracks.find((t) => t.name === name)!;
+/** A demo track by its English name (the demo names its tracks in the language in use). */
+const track = (name: string) => useProject.getState().project.tracks.find((tr) => tr.name === t(name))!;
 const clipOn = (name: string) => useProject.getState().project.clips.find((c) => c.trackId === track(name).id)!;
 
 /** A few automation lanes with points, open under Bass and Keys. */

@@ -1,7 +1,9 @@
 // A small "name this" dialog for iOS, which has no save dialog to type a file
 // name into. Resolves to the trimmed name, or null if cancelled.
 
-export function askName(title: string, initial: string, action = "Save"): Promise<string | null> {
+import { t } from "../i18n";
+
+export function askName(title: string, initial: string, action = t("Save")): Promise<string | null> {
   return new Promise((resolve) => {
     const overlay = document.createElement("div");
     overlay.className = "overlay";
@@ -10,7 +12,7 @@ export function askName(title: string, initial: string, action = "Save"): Promis
         <h2></h2>
         <input type="text" autocomplete="off" autocapitalize="words" spellcheck="false" />
         <div class="name-dialog-buttons">
-          <button type="button" class="cancel">Cancel</button>
+          <button type="button" class="cancel"></button>
           <button type="submit" class="primary"></button>
         </div>
       </form>`;
@@ -19,6 +21,7 @@ export function askName(title: string, initial: string, action = "Save"): Promis
     const ok = overlay.querySelector<HTMLButtonElement>("button.primary")!;
     overlay.querySelector("h2")!.textContent = title;
     ok.textContent = action;
+    overlay.querySelector("button.cancel")!.textContent = t("Cancel");
     input.value = initial;
 
     const done = (value: string | null) => {

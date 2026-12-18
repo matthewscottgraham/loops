@@ -24,6 +24,7 @@ import { SectionLane } from "./timeline/SectionLane";
 import { TempoLane } from "./timeline/TempoLane";
 import { TempoTap } from "./timeline/TempoTap";
 import { useTimelineZoom } from "./timeline/useTimelineZoom";
+import { t } from "../i18n";
 
 const MIN_BARS = 32;
 const EXTRA_BARS = 8;
@@ -77,25 +78,25 @@ export function Timeline() {
               className="add-track-button"
               aria-haspopup="dialog"
               aria-expanded={addingTrack}
-              title="Add an instrument or drum track"
+              title={t("Add an instrument or drum track")}
               onClick={() => setAddingTrack(true)}
             >
-              + Add Track
+              {t("+ Add Track")}
             </button>
-            <label className="snap" title="Snap clips to the grid">
-              <span className="snap-label">Snap</span>
-              <select value={snap} aria-label="Snap" onChange={(e) => setSnap(e.target.value as SnapMode)}>
-                <option value="bar">Bar</option>
-                <option value="beat">Beat</option>
+            <label className="snap" title={t("Snap clips to the grid")}>
+              <span className="snap-label">{t("Snap")}</span>
+              <select value={snap} aria-label={t("Snap")} onChange={(e) => setSnap(e.target.value as SnapMode)}>
+                <option value="bar">{t("Bar")}</option>
+                <option value="beat">{t("Beat")}</option>
                 <option value="16th">1/16</option>
-                <option value="off">Off</option>
+                <option value="off">{t("Off")}</option>
               </select>
             </label>
             <button
               className={`ghost follow-toggle ${follows ? "on" : ""}`}
               aria-pressed={follows}
-              aria-label="Automation follows clips"
-              title={follows ? "Automation follows clips: moving, copying or pasting a clip takes the automation under it. Click to leave automation in place." : "Automation stays put when clips move. Click to make it follow clips."}
+              aria-label={t("Automation follows clips")}
+              title={follows ? t("Automation follows clips: moving, copying or pasting a clip takes the automation under it. Click to leave automation in place.") : t("Automation stays put when clips move. Click to make it follow clips.")}
               onClick={() => setAutomationFollows(!follows)}
             >
               <FollowIcon />
@@ -104,22 +105,22 @@ export function Timeline() {
           <Ruler project={project} bars={bars} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click to mark a section; click one for options">Sections</div>
+          <div className="row-header label" title={t("Double-click to mark a section; click one for options")}>{t("Sections")}</div>
           <SectionLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click to add a tempo change; click one to edit">
-            Tempo
+          <div className="row-header label" title={t("Double-click to add a tempo change; click one to edit")}>
+            {t("Tempo")}
             <TempoTap />
           </div>
           <TempoLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click to add a time signature change; click one to edit">Signature</div>
+          <div className="row-header label" title={t("Double-click to add a time signature change; click one to edit")}>{t("Signature")}</div>
           <MeterLane project={project} k={k} />
         </div>
         <div className="row lane-row">
-          <div className="row-header label" title="Double-click to change key from that bar; click one to edit">Key</div>
+          <div className="row-header label" title={t("Double-click to change key from that bar; click one to edit")}>{t("Key")}</div>
           <KeyLane project={project} k={k} />
         </div>
 
@@ -128,7 +129,7 @@ export function Timeline() {
         <Playhead k={k} scrollRef={scrollRef} />
       </div>
     </div>
-    <ZoomControls className="floating" fits="the song" onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
+    <ZoomControls className="floating" fit={t("Zoom to fit the song")} onZoomOut={() => zoomBy(1 / 1.25)} onZoomIn={() => zoomBy(1.25)} onFit={fitSong} />
     </div>
     {addingTrack && <InstrumentCard onClose={() => setAddingTrack(false)} />}
     {loopsPanel && <LoopsPanel />}

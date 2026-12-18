@@ -10,6 +10,7 @@ import { setParameterValue } from "./parameters";
 import { useProject } from "./project";
 import { switchSong, useSongs } from "./songs";
 import { fadeOut, jumpTo, playSong, playStinger, seek, stop, useTransport } from "./transport";
+import { t } from "../i18n";
 
 const signals = () => useSongs.getState().signals;
 const update = (id: string, f: (s: Signal) => Signal) => useSongs.setState({ signals: signals().map((s) => (s.id === id ? f(s) : s)) });
@@ -53,14 +54,14 @@ const sectionTick = (songId: string, sectionId: string) => songNow(songId)?.sect
 /** Why an action won't run, or null if it will. */
 export function actionProblem(a: SignalAction): string | null {
   const { parameters } = useSongs.getState();
-  if (a.kind === "playSong" && !songNow(a.songId)) return "Song missing";
+  if (a.kind === "playSong" && !songNow(a.songId)) return t("Song missing");
   if (a.kind === "stinger") {
     const song = songNow(a.songId);
-    if (!song) return "Song missing";
-    if (songEndTick(song) === 0) return "Song is empty";
+    if (!song) return t("Song missing");
+    if (songEndTick(song) === 0) return t("Song is empty");
   }
-  if (a.kind === "goToSection" && sectionTick(a.songId, a.sectionId) === undefined) return "Section missing";
-  if (a.kind === "setParameter" && !parameters.some((p) => p.id === a.parameterId)) return "Parameter missing";
+  if (a.kind === "goToSection" && sectionTick(a.songId, a.sectionId) === undefined) return t("Section missing");
+  if (a.kind === "setParameter" && !parameters.some((p) => p.id === a.parameterId)) return t("Parameter missing");
   return null;
 }
 

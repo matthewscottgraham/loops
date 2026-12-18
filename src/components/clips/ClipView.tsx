@@ -8,6 +8,7 @@ import type { Key } from "../../model/scales";
 import { LinkIcon } from "../Icons";
 import { InlineEdit } from "../InlineEdit";
 import { formatTranspose } from "../../model/clips";
+import { t } from "../../i18n";
 
 interface ClipViewProps {
   clip: Clip;
@@ -59,7 +60,7 @@ export const ClipView = memo(
             <span className="clip-name">{pattern.name}</span>
           )}
           {shift !== 0 && <span className="clip-badge">{formatTranspose(shift)}</span>}
-          {clip.muted && <span className="clip-badge">Muted</span>}
+          {clip.muted && <span className="clip-badge">{t("Muted")}</span>}
         </div>
         <svg className="notes" viewBox={`0 0 ${Math.max(1, clip.lengthTicks)} 100`} preserveAspectRatio="none">
           {notes.map((n, i) => (
@@ -75,7 +76,7 @@ export const ClipView = memo(
           ))}
         </svg>
         {!ghost && (
-          <div className="edge" title="Drag to change the loop's length" />
+          <div className="edge" title={t("Drag to change the loop's length")} />
         )}
       </div>
     );

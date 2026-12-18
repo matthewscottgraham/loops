@@ -3,6 +3,7 @@
 
 import { useEffect, useRef } from "react";
 import { cancelAudioExport, discardRenderedAudio, shareRenderedAudio, useAudioExport } from "../state/audioExport";
+import { t } from "../i18n";
 
 export function AudioExportDialog() {
   const state = useAudioExport();
@@ -24,10 +25,10 @@ export function AudioExportDialog() {
         <div className="choice-dialog audio-export" role="dialog" aria-modal="true" aria-labelledby="audio-export-title">
           <h2 id="audio-export-title">{state.title}</h2>
           <progress max={100} value={percent} aria-labelledby="audio-export-title" aria-valuetext={`${percent}%`} />
-          <p aria-live="polite">{state.cancelling ? "Cancelling…" : `Rendering audio… ${percent}%`}</p>
+          <p aria-live="polite">{state.cancelling ? t("Cancelling…") : t("Rendering audio… {percent}%", { percent })}</p>
           <div className="name-dialog-buttons">
             <button ref={first} type="button" onClick={cancelAudioExport} disabled={state.cancelling}>
-              Cancel
+              {t("Cancel")}
             </button>
           </div>
         </div>
@@ -38,14 +39,14 @@ export function AudioExportDialog() {
   return (
     <div className="overlay" onKeyDown={onKeyDown}>
       <div className="choice-dialog audio-export" role="dialog" aria-modal="true" aria-labelledby="audio-export-title" aria-describedby="audio-export-ready">
-        <h2 id="audio-export-title">{state.kind === "bank" ? "Bank ready" : "Audio ready"}</h2>
-        <p id="audio-export-ready">{state.fileName} is ready to share: send it to Files, AirDrop or another app.</p>
+        <h2 id="audio-export-title">{state.kind === "bank" ? t("Bank ready") : t("Audio ready")}</h2>
+        <p id="audio-export-ready">{t("{fileName} is ready to share: send it to Files, AirDrop or another app.", { fileName: state.fileName })}</p>
         <div className="name-dialog-buttons">
           <button type="button" onClick={discardRenderedAudio}>
-            Close
+            {t("Close")}
           </button>
           <button ref={first} type="button" className="primary" onClick={() => void shareRenderedAudio()}>
-            Share…
+            {t("Share…")}
           </button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 // Standard MIDI File (SMF) reading and writing at the event level.
 // Times are absolute ticks in the file's own resolution.
 
+import { t } from "../i18n";
 export type MidiEvent =
   | { tick: number; type: "noteOn"; channel: number; pitch: number; velocity: number }
   | { tick: number; type: "noteOff"; channel: number; pitch: number; velocity: number }
@@ -32,7 +33,7 @@ class Reader {
     return this.pos >= this.end;
   }
   byte() {
-    if (this.pos >= this.end) throw new MidiError("Unexpected end of MIDI data");
+    if (this.pos >= this.end) throw new MidiError(t("The MIDI file is cut short."));
     return this.d[this.pos++];
   }
   peek() {
@@ -51,10 +52,10 @@ class Reader {
       v = (v << 7) | (b & 0x7f);
       if (!(b & 0x80)) return v;
     }
-    throw new MidiError("Bad variable-length number");
+    throw new MidiError(t("The MIDI file is damaged."));
   }
   bytes(n: number) {
-    if (this.pos + n > this.end) throw new MidiError("Unexpected end of MIDI data");
+    if (this.pos + n > this.end) throw new MidiError(t("The MIDI file is cut short."));
     const out = this.d.subarray(this.pos, this.pos + n);
     this.pos += n;
     return out;
@@ -68,7 +69,7 @@ export function readMidi(data: Uint8Array): MidiFile {
   const r = new Reader(data);
   // Some files have a RIFF wrapper (.rmi) or junk before the header.
   const start = findChunk(data, "MThd");
-  if (start < 0) throw new MidiError("Not a MIDI file");
+  if (start < 0) throw new MidiError(t("This isn't a MIDI file."));
   r.pos = start + 4;
   const headerLen = r.u32();
   const headerEnd = r.pos + headerLen;
@@ -76,8 +77,8 @@ export function readMidi(data: Uint8Array): MidiFile {
   const ntracks = r.u16();
   const division = r.u16();
   r.pos = headerEnd;
-  if (format > 2) throw new MidiError(`Unsupported MIDI format ${format}`);
-  if (division & 0x8000) throw new MidiError("SMPTE-timed MIDI files aren't supported");
+  if (format > 2) throw new MidiError(t("MIDI format {format} isn't supported.", { format }));
+  if (division & 0x8000) throw new MidiError(t("SMPTE-timed MIDI files aren't supported."));
   const ppq = division || 96;
 
   const tracks: MidiEvent[][] = [];
@@ -110,7 +111,7 @@ function readTrack(data: Uint8Array, start: number, end: number): MidiEvent[] {
     let status = r.peek();
     if (status & 0x80) r.pos++;
     else if (running) status = running;
-    else throw new MidiError("Data byte without a status byte");
+    else throw new MidiError(t("The MIDI file is damaged."));
 
     if (status === 0xff) {
       const type = r.byte();

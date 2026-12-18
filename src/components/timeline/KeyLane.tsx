@@ -9,6 +9,7 @@ import type { Project } from "../../model/types";
 import { useProject } from "../../state/project";
 import { Popover } from "../Popover";
 import { laneX } from "./laneX";
+import { t } from "../../i18n";
 
 export function KeyLane({ project, k }: { project: Project; k: number }) {
   const edit = useProject((s) => s.edit);
@@ -37,9 +38,9 @@ export function KeyLane({ project, k }: { project: Project; k: number }) {
           style={{ left: m.tick * k }}
           onClick={(e) => openAt(m.tick, e.currentTarget, e.clientX, e.clientY)}
           onDoubleClick={(e) => e.stopPropagation()}
-          title={m.tick === 0 ? "The song's key: click to change it" : "Key change: click to edit or remove it"}
+          title={m.tick === 0 ? t("The song's key: click to change it") : t("Key change: click to edit or remove it")}
         >
-          {m.key ? keyName(m.key) : "No key"}
+          {m.key ? keyName(m.key) : t("No key")}
         </button>
       ))}
       {open && (
@@ -47,9 +48,9 @@ export function KeyLane({ project, k }: { project: Project; k: number }) {
           <KeyEditor
             tick={open.tick}
             project={project}
-            onChange={(key) => edit(open.tick === 0 ? "Change key" : "Key change", (d) => setSongKey(d, open.tick, key))}
+            onChange={(key) => edit(open.tick === 0 ? t("Change key") : t("Key change"), (d) => setSongKey(d, open.tick, key))}
             onRemove={() => {
-              edit("Remove key change", (d) => setSongKey(d, open.tick, null));
+              edit(t("Remove key change"), (d) => setSongKey(d, open.tick, null));
               setOpen(null);
             }}
           />
@@ -67,21 +68,21 @@ function KeyEditor({ tick, project, onChange, onRemove }: { tick: number; projec
   const bar = tickToBar(project.ppq, project.meterMap, tick) + 1;
   return (
     <div className="marker-editor">
-      <div className="marker-editor-title">{isStart ? "Song key" : exists ? `Key from bar ${bar}` : `New key from bar ${bar}`}</div>
+      <div className="marker-editor-title">{isStart ? t("Song key") : exists ? t("Key from bar {bar}", { bar }) : t("New key from bar {bar}", { bar })}</div>
       <div className="marker-editor-row">
         <select
           value={key ? String(key.root) : ""}
           onChange={(e) => onChange(e.target.value === "" ? null : { root: Number(e.target.value), scale: key?.scale ?? "major" })}
-          aria-label="Key"
+          aria-label={t("Key")}
         >
-          {isStart && <option value="">None</option>}
+          {isStart && <option value="">{t("None")}</option>}
           {NOTE_NAMES.map((n, i) => (
             <option key={n} value={i}>
               {n}
             </option>
           ))}
         </select>
-        <select value={key?.scale ?? "major"} disabled={!key} onChange={(e) => key && onChange({ root: key.root, scale: e.target.value })} aria-label="Scale">
+        <select value={key?.scale ?? "major"} disabled={!key} onChange={(e) => key && onChange({ root: key.root, scale: e.target.value })} aria-label={t("Scale")}>
           {Object.entries(SCALES).map(([id, sc]) => (
             <option key={id} value={id}>
               {sc.name}
@@ -91,10 +92,10 @@ function KeyEditor({ tick, project, onChange, onRemove }: { tick: number; projec
       </div>
       {!isStart && exists && (
         <button className="danger-text" onClick={onRemove}>
-          Remove key change
+          {t("Remove key change")}
         </button>
       )}
-      {!exists && <p className="marker-editor-note">Pick a different key to add the change.</p>}
+      {!exists && <p className="marker-editor-note">{t("Pick a different key to add the change.")}</p>}
     </div>
   );
 }

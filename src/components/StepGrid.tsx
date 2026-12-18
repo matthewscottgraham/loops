@@ -19,6 +19,7 @@ import { newId, type Note } from "../model/types";
 import { useProject } from "../state/project";
 import { fitRollZoom, playheadInPattern, useRoll, zoomDrumRows, type RollTarget } from "../state/roll";
 import { useTransport } from "../state/transport";
+import { t } from "../i18n";
 
 const LABEL_W = 124;
 const HEADER_H = 22;
@@ -105,10 +106,10 @@ export function StepGrid({ target }: { target: RollTarget }) {
     const existing = cells.get(cellKey) ?? [];
     const edit = useProject.getState().edit;
     if (p.mode === "off" && existing.length) {
-      edit("Clear steps", (d) => deleteNotes(d, pattern.id, existing.map((n) => n.id)), { coalesceKey: p.key });
+      edit(t("Clear steps"), (d) => deleteNotes(d, pattern.id, existing.map((n) => n.id)), { coalesceKey: p.key });
     } else if (p.mode === "on" && !existing.length) {
       const velocity = defaultVelocity;
-      edit("Set steps", (d) => void addNote(d, pattern.id, { pitch, startTick: i * step, durationTicks: Math.min(step, ppq / 4), velocity }, newId("note")), {
+      edit(t("Set steps"), (d) => void addNote(d, pattern.id, { pitch, startTick: i * step, durationTicks: Math.min(step, ppq / 4), velocity }, newId("note")), {
         coalesceKey: p.key,
       });
       hit(pitch, velocity);
@@ -120,7 +121,7 @@ export function StepGrid({ target }: { target: RollTarget }) {
     const existing = cells.get(`${pitch}:${i}`) ?? [];
     if (!existing.length) return false;
     const v = nextVelocity(existing[0].velocity);
-    useProject.getState().edit("Change velocity", (d) => setVelocities(d, pattern.id, Object.fromEntries(existing.map((n) => [n.id, v]))));
+    useProject.getState().edit(t("Change velocity"), (d) => setVelocities(d, pattern.id, Object.fromEntries(existing.map((n) => [n.id, v]))));
     hit(pitch, v);
     return true;
   };
@@ -183,14 +184,14 @@ export function StepGrid({ target }: { target: RollTarget }) {
         })}
         {rows.map((pitch) => (
           <Row key={pitch}>
-            <button className="step-label" onClick={() => hit(pitch, 100)} title={`${drumName(pitch)} (MIDI ${pitch}): click to hear it`}>
+            <button className="step-label" onClick={() => hit(pitch, 100)} title={t("{sound} (MIDI {pitch}): click to hear it", { sound: drumName(pitch), pitch })}>
               {drumName(pitch)}
             </button>
             {Array.from({ length: steps }, (_, i) => {
               const notes = cells.get(`${pitch}:${i}`);
-              const t = i * step;
+              const tick = i * step;
               const v = notes ? Math.max(...notes.map((n) => n.velocity)) : 0;
-              const cls = ["step", t % barT === 0 ? "bar" : t % beatT === 0 ? "beat" : "", Math.floor(t / beatT) % 2 ? "odd-beat" : "", notes ? "on" : "", playStep === i ? "now" : ""]
+              const cls = ["step", tick % barT === 0 ? "bar" : tick % beatT === 0 ? "beat" : "", Math.floor(tick / beatT) % 2 ? "odd-beat" : "", notes ? "on" : "", playStep === i ? "now" : ""]
                 .filter(Boolean)
                 .join(" ");
               return (
@@ -205,20 +206,20 @@ export function StepGrid({ target }: { target: RollTarget }) {
                     e.preventDefault();
                     cycleVelocity(pitch, i);
                   }}
-                  title={notes ? `Velocity ${v} (${coarsePointer ? "long press" : "right-click"} to change)` : undefined}
+                  title={notes ? (coarsePointer ? t("Velocity {velocity} (long press to change)", { velocity: v }) : t("Velocity {velocity} (right-click to change)", { velocity: v })) : undefined}
                 />
               );
             })}
           </Row>
         ))}
       </div>
-      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoom(1 / 1.25)} onZoomIn={() => zoom(1.25)} onFit={fit} />
+      <ZoomControls className="floating" fit={t("Zoom to fit the loop")} onZoomOut={() => zoom(1 / 1.25)} onZoomIn={() => zoom(1.25)} onFit={fit} />
       <div className="step-footer">
         <button
           className={`roll-menu-button ${soundsCard ? "open" : ""}`}
           aria-haspopup="dialog"
           aria-expanded={!!soundsCard}
-          title="Drum sounds shown in every drum loop, or a preset kit"
+          title={t("Drum sounds shown in every drum loop, or a preset kit")}
           onClick={(e) => {
             if (soundsCard) return setSoundsCard(null);
             const r = e.currentTarget.getBoundingClientRect();
@@ -226,9 +227,9 @@ export function StepGrid({ target }: { target: RollTarget }) {
             setSoundsCard({ at: { x: r.left, y: r.top - 8 - 520 }, anchor: e.currentTarget });
           }}
         >
-          Sounds <span className="roll-menu-label">{rows.length}</span>
+          {t("Sounds")} <span className="roll-menu-label">{rows.length}</span>
         </button>
-        <span className="step-hint">{coarsePointer ? "Tap steps to set them, long press for accent / soft · steps follow the Grid setting" : "Click or drag to set steps · right-click a step for accent / soft · steps follow the Grid setting"}</span>
+        <span className="step-hint">{coarsePointer ? t("Tap steps to set them, long press for accent / soft · steps follow the Grid setting") : t("Click or drag to set steps · right-click a step for accent / soft · steps follow the Grid setting")}</span>
       </div>
       {soundsCard && (
         <Popover at={soundsCard.at} anchor={soundsCard.anchor} onClose={() => setSoundsCard(null)}>

@@ -3,6 +3,7 @@
 // localStorage for crash recovery. There are no paths to save back to.
 
 import type { FileIO, FileKind } from "./types";
+import { t } from "../../i18n";
 
 const ACCEPT: Record<FileKind, string> = { project: ".loops,.17t", projectCopy: ".loops", midi: ".mid,.midi", audio: ".wav", bank: ".loopsbank" };
 const RECOVERY_KEY = "loops-recovery";
@@ -34,13 +35,13 @@ export const browserFileIO: FileIO = {
     return null;
   },
   savePackage: async () => {
-    throw new Error("The browser preview can't save packages.");
+    throw new Error(t("The browser preview can't save packages."));
   },
   readIfChanged: async () => null,
   openRecent: async () => null,
   clearRecent: async () => {},
 
-  askUnsaved: async (name, action) => (window.confirm(`“${name}” has unsaved changes. Discard them and ${action}?`) ? "discard" : "cancel"),
+  askUnsaved: async (q) => (window.confirm(`${q.title}\n\n${q.message}`) ? "discard" : "cancel"),
   showMessage: async (title, message) => window.alert(`${title}\n\n${message}`),
   ask: async (title, message) => window.confirm(`${title}\n\n${message}`),
 

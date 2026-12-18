@@ -8,6 +8,7 @@ import { describeSource, importFromProject, type ImportOutcome, type ImportPlan,
 import type { LoopsDocument, Project } from "../model/types";
 import { useProject } from "./project";
 import { currentDocument } from "./songs";
+import { t } from "../i18n";
 
 type ImportState =
   | { phase: "idle" }
@@ -53,7 +54,7 @@ export function finishProjectImport(plan: ImportPlan): ImportOutcome | null {
   let outcome: ImportOutcome = { tracks: 0, loops: 0, skipped: [] };
   const from = s.fileName ?? s.doc.songs.find((x) => x.id === s.songId)?.name ?? "another song";
   const linkSongId = s.fileName === null ? s.songId : undefined;
-  useProject.getState().edit(`Import from ${from}`, (d) => void (outcome = importFromProject(d, s.source, { ...plan, linkSongId })));
+  useProject.getState().edit(t("Import from {from}", { from }), (d) => void (outcome = importFromProject(d, s.source, { ...plan, linkSongId })));
   useProjectImport.setState({ phase: "idle" });
   return outcome;
 }

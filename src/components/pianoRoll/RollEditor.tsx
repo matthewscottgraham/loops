@@ -25,6 +25,7 @@ import { displayNotes, minLength, otherTrackNotes, selectionWithDrag } from "./g
 import { RULER_H, VEL_BAR_H, VEL_BAR_H_COMPACT, VEL_H, VEL_H_COMPACT, type Drag, type Geometry } from "./types";
 import { useNotePreview } from "./useNotePreview";
 import { useRollGestures } from "./useRollGestures";
+import { t } from "../../i18n";
 
 /** One wheel line, for mice that report lines rather than pixels. */
 const WHEEL_LINE_PX = 16;
@@ -284,7 +285,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
   const addNoteAt = (tick: number, pitch: number) => {
     const r = useRoll.getState();
     const note = { id: newId("note"), pitch, startTick: tick, durationTicks: Math.max(minLength(geo), r.noteLength), velocity: r.velocity };
-    editLoop("Add note", (d, id) => void addNote(d, id, note, note.id));
+    editLoop(t("Add note"), (d, id) => void addNote(d, id, note, note.id));
     selectNotes([note.id]);
     previewOn(pitch, note.velocity);
     window.setTimeout(() => {
@@ -305,7 +306,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
       </div>
       <ZoomControls
         className="floating"
-        fits="the loop"
+        fit={t("Zoom to fit the loop")}
         onZoomOut={() => zoomRollX(1 / 1.25)}
         onZoomIn={() => zoomRollX(1.25)}
         onFit={() => {
@@ -313,18 +314,18 @@ export function RollEditor({ target }: { target: RollTarget }) {
           if (scrollRef.current) scrollRef.current.scrollLeft = 0;
         }}
       />
-      <button className={`roll-vel-toggle ${velOpen ? "open" : ""}`} onClick={toggleVelocity} aria-expanded={velOpen} title={velOpen ? "Hide the velocity lane" : "Show the velocity lane: how hard each note is played"}>
+      <button className={`roll-vel-toggle ${velOpen ? "open" : ""}`} onClick={toggleVelocity} aria-expanded={velOpen} title={velOpen ? t("Hide the velocity lane") : t("Show the velocity lane: how hard each note is played")}>
         <CaretIcon />
-        Velocity
+        {t("Velocity")}
       </button>
       {tapMenu && (
         <Popover at={tapMenu.at} onClose={() => setTapMenu(null)}>
           <Menu
             onClose={() => setTapMenu(null)}
             items={[
-              { label: "Add note here", onSelect: () => addNoteAt(tapMenu.tick, tapMenu.pitch) },
+              { label: t("Add note here"), onSelect: () => addNoteAt(tapMenu.tick, tapMenu.pitch) },
               {
-                label: "Paste here",
+                label: t("Paste here"),
                 disabled: !noteEdits.hasClipboard(),
                 onSelect: () => {
                   useRoll.setState({ insertTick: tapMenu.tick });
@@ -335,7 +336,7 @@ export function RollEditor({ target }: { target: RollTarget }) {
           />
         </Popover>
       )}
-      {velOpen && <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title="Drag to set velocity (only selected notes, if any)" />}
+      {velOpen && <canvas ref={velRef} className="roll-vel" style={{ width: px(size.w), height: px(velH) }} onPointerDown={onVelPointerDown} title={t("Drag to set velocity (only selected notes, if any)")} />}
     </div>
   );
 }

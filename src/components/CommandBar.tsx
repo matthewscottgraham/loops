@@ -14,6 +14,7 @@ import { engine } from "../engine/api";
 import { openAcknowledgements } from "./Acknowledgements";
 import { toggleHelp } from "./HelpCard";
 import { toggleSettings } from "./SettingsCard";
+import { t, tn } from "../i18n";
 
 /**
  * The File menu, top left on iPhone/iPad (the Mac has its menu bar). Saving
@@ -46,13 +47,13 @@ export function FileMenuButton() {
       <button
         ref={button}
         className={`file-menu-button ${phone ? "icon" : ""} ${at ? "open" : ""}`}
-        aria-label="File"
+        aria-label={t("File")}
         aria-haspopup="menu"
         aria-expanded={!!at}
-        title="New, open, save as, share and settings"
+        title={t("New, open, save as, share and settings")}
         onClick={() => (at ? close() : open("file"))}
       >
-        {phone ? <MenuIcon size={18} /> : "File"}
+        {phone ? <MenuIcon size={18} /> : t("File")}
       </button>
       {at && (
         <Popover at={at} onClose={close} anchor={button.current}>
@@ -61,31 +62,31 @@ export function FileMenuButton() {
             items={
               page === "file"
                 ? [
-                    { label: "New…", onSelect: fileCommands.newProject },
-                    { label: "Open…", onSelect: fileCommands.open },
-                    { label: "Save As…", onSelect: fileCommands.saveAs, title: "Save a copy under another name; changes save automatically" },
-                    { label: "Import from Project…", onSelect: fileCommands.importFromProject, title: "Bring tracks and loops over from another Crusty Loops project" },
+                    { label: t("New…"), onSelect: fileCommands.newProject },
+                    { label: t("Open…"), onSelect: fileCommands.open },
+                    { label: t("Save As…"), onSelect: fileCommands.saveAs, title: t("Save a copy under another name; changes save automatically") },
+                    { label: t("Import from Project…"), onSelect: fileCommands.importFromProject, title: t("Bring tracks and loops over from another Crusty Loops project") },
                     "separator",
-                    { label: "Share…", onSelect: () => open("share"), title: "Send the project, a MIDI file or audio to another device" },
+                    { label: t("Share…"), onSelect: () => open("share"), title: t("Send the project, a MIDI file or audio to another device") },
                     "separator",
-                    { label: "Settings…", onSelect: toggleSettings },
-                    { label: "Getting Started", onSelect: toggleHelp },
-                    { label: "Acknowledgements", onSelect: openAcknowledgements, title: "Licences of the sounds and libraries in Crusty Loops" },
+                    { label: t("Settings…"), onSelect: toggleSettings },
+                    { label: t("Getting Started"), onSelect: toggleHelp },
+                    { label: t("Acknowledgements"), onSelect: openAcknowledgements, title: t("Licences of the sounds and libraries in Crusty Loops") },
                   ]
                 : [
-                    { label: "Project (.loops)", onSelect: fileCommands.exportProject, title: "Opens in Crusty Loops on the Mac" },
+                    { label: t("Project (.loops)"), onSelect: fileCommands.exportProject, title: t("Opens in Crusty Loops on the Mac") },
                     "separator",
-                    { label: "Song as MIDI", onSelect: fileCommands.exportMidi, disabled: !hasClips },
-                    { label: "Selected loop as MIDI", onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },
-                    { label: "Loop region as MIDI", onSelect: fileCommands.exportRegion, disabled: !hasRegion || !hasClips },
+                    { label: t("Song as MIDI"), onSelect: fileCommands.exportMidi, disabled: !hasClips },
+                    { label: t("Selected loop as MIDI"), onSelect: () => fileCommands.exportLoop(), disabled: !hasLoop },
+                    { label: t("Loop region as MIDI"), onSelect: fileCommands.exportRegion, disabled: !hasRegion || !hasClips },
                     ...(engine.canRenderAudio
                       ? [
                           "separator" as const,
-                          { label: "Song as audio", onSelect: fileCommands.exportAudio, disabled: !hasClips, title: "A WAV file of what you hear" },
-                          { label: "Selected loop as audio", onSelect: () => fileCommands.exportLoopAudio(), disabled: !hasLoop, title: "One pass, ready to repeat" },
-                          { label: "Loop region as audio", onSelect: fileCommands.exportRegionAudio, disabled: !hasRegion || !hasClips },
+                          { label: t("Song as audio"), onSelect: fileCommands.exportAudio, disabled: !hasClips, title: t("A WAV file of what you hear") },
+                          { label: t("Selected loop as audio"), onSelect: () => fileCommands.exportLoopAudio(), disabled: !hasLoop, title: t("One pass, ready to repeat") },
+                          { label: t("Loop region as audio"), onSelect: fileCommands.exportRegionAudio, disabled: !hasRegion || !hasClips },
                           "separator" as const,
-                          { label: "Bank for games (.loopsbank)", onSelect: fileCommands.exportBank, title: "Every song, with its signals and sounds" },
+                          { label: t("Bank for games (.loopsbank)"), onSelect: fileCommands.exportBank, title: t("Every song, with its signals and sounds") },
                         ]
                       : []),
                   ]
@@ -128,34 +129,34 @@ export function SelectionBar() {
   let actions: Action[] = [];
   let what = "";
   if (inRoll && chordView === "chords" && chordIds.length) {
-    what = chordIds.length === 1 ? "1 chord" : `${chordIds.length} chords`;
+    what = tn("{n} chord", "{n} chords", chordIds.length);
     actions = [
-      { label: "Copy", run: chordEdits.copy },
-      { label: "Cut", run: chordEdits.cut },
-      { label: "Paste", run: chordEdits.paste, disabled: !chordEdits.hasClipboard(), title: "At the insert marker" },
-      { label: "Duplicate", run: chordEdits.duplicateSelected },
-      { label: "Delete", run: chordEdits.deleteSelected, danger: true },
+      { label: t("Copy"), run: chordEdits.copy },
+      { label: t("Cut"), run: chordEdits.cut },
+      { label: t("Paste"), run: chordEdits.paste, disabled: !chordEdits.hasClipboard(), title: t("At the insert marker") },
+      { label: t("Duplicate"), run: chordEdits.duplicateSelected },
+      { label: t("Delete"), run: chordEdits.deleteSelected, danger: true },
     ];
   } else if (inRoll && noteIds.length) {
-    what = noteIds.length === 1 ? "1 note" : `${noteIds.length} notes`;
+    what = tn("{n} note", "{n} notes", noteIds.length);
     actions = [
-      { label: "Copy", run: noteEdits.copy },
-      { label: "Cut", run: noteEdits.cut },
-      { label: "Paste", run: noteEdits.paste, disabled: !noteEdits.hasClipboard(), title: "At the insert point" },
-      { label: "Duplicate", run: noteEdits.duplicate },
-      { label: "Delete", run: noteEdits.deleteSelected, danger: true },
+      { label: t("Copy"), run: noteEdits.copy },
+      { label: t("Cut"), run: noteEdits.cut },
+      { label: t("Paste"), run: noteEdits.paste, disabled: !noteEdits.hasClipboard(), title: t("At the insert point") },
+      { label: t("Duplicate"), run: noteEdits.duplicate },
+      { label: t("Delete"), run: noteEdits.deleteSelected, danger: true },
     ];
   } else if (!inRoll && clipIds.length) {
     const linked = clips.some((c) => clipIds.includes(c.id) && clips.some((o) => o.id !== c.id && o.patternId === c.patternId));
-    what = clipIds.length === 1 ? "1 clip" : `${clipIds.length} clips`;
+    what = tn("{n} clip", "{n} clips", clipIds.length);
     actions = [
-      ...(clipIds.length === 1 ? [{ label: "Edit", run: () => openRoll(clipIds[0]), title: "Open the clip in the piano roll" }] : []),
-      { label: "Copy", run: clipEdits.copy },
-      { label: "Cut", run: clipEdits.cut },
-      { label: "Duplicate", run: clipEdits.duplicateSelected },
-      { label: "Split", run: clipEdits.splitSelected, title: "Split at the playhead" },
-      ...(linked ? [{ label: "Make unique", run: clipEdits.makeUniqueSelected }] : []),
-      { label: "Delete", run: clipEdits.deleteSelected, danger: true },
+      ...(clipIds.length === 1 ? [{ label: t("Edit"), run: () => openRoll(clipIds[0]), title: t("Open the clip in the piano roll") }] : []),
+      { label: t("Copy"), run: clipEdits.copy },
+      { label: t("Cut"), run: clipEdits.cut },
+      { label: t("Duplicate"), run: clipEdits.duplicateSelected },
+      { label: t("Split"), run: clipEdits.splitSelected, title: t("Split at the playhead") },
+      ...(linked ? [{ label: t("Make unique"), run: clipEdits.makeUniqueSelected }] : []),
+      { label: t("Delete"), run: clipEdits.deleteSelected, danger: true },
     ];
   }
   const lanes = useLanesBox(!inRoll && actions.length > 0);
@@ -165,7 +166,7 @@ export function SelectionBar() {
     <div
       className={`selection-bar ${inRoll ? "over-roll" : ""}`}
       role="toolbar"
-      aria-label={`Edit ${what}`}
+      aria-label={t("Edit {what}", { what })}
       style={lanes ? { left: lanes.left + lanes.width / 2, maxWidth: lanes.width - 16 } : undefined}
     >
       <span className="selection-count">{what}</span>

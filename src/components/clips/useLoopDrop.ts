@@ -8,6 +8,7 @@ import { dropTargets } from "../../dragOut";
 import { useProject } from "../../state/project";
 import { selectClips, selectTrack, useView } from "../../state/view";
 import { snapAtOrBefore } from "./previewClips";
+import { t } from "../../i18n";
 
 export interface LoopDrop {
   trackId: string;
@@ -47,7 +48,7 @@ export function useLoopDrop(containerRef: RefObject<HTMLDivElement | null>, k: n
         const at = laneAt(x, y);
         if (!at) return false;
         const id = newId("clip");
-        useProject.getState().edit("Place loop", (d) => void placePattern(d, patternId, at.trackId, at.tick, id));
+        useProject.getState().edit(t("Place loop"), (d) => void placePattern(d, patternId, at.trackId, at.tick, id));
         if (useProject.getState().project.clips.some((c) => c.id === id)) {
           selectClips([id]);
           selectTrack(at.trackId);

@@ -15,6 +15,7 @@ import { newId, type LoopsDocument, type Song } from "../model/types";
 import { liveMappings, readMappings, readParameters } from "../model/parameters";
 import { liveSignals, readSignals } from "../model/signals";
 import { addTrack } from "../model/actions";
+import { msg, t } from "../i18n";
 
 /**
  * Each bump means an older Loops would play the file wrong, so it refuses it.
@@ -65,18 +66,18 @@ const color = (v: unknown, fallback: string) => (typeof v === "string" && /^#[0-
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** The song a file was left on (the only one, before format 7). */
-export function parseProject(text: string, fallbackName = "Untitled"): Project {
+export function parseProject(text: string, fallbackName = t("Untitled")): Project {
   const doc = parseDocument(text, fallbackName);
   return doc.songs.find((s) => s.id === doc.activeSongId)!.project;
 }
 
 /** Read and check a .loops file: all its songs. Files from before format 7 hold one. */
-export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDocument {
+export function parseDocument(text: string, fallbackName = t("Untitled")): LoopsDocument {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new ProjectFileError("This file isn't a Crusty Loops project (it isn't valid JSON).");
+    throw new ProjectFileError(t("This file isn't a Crusty Loops project (it isn't valid JSON)."));
   }
   return readDocumentData(data, fallbackName);
 }
@@ -84,11 +85,11 @@ export function parseDocument(text: string, fallbackName = "Untitled"): LoopsDoc
 /** Check a document's parsed contents, whether from one file or a package (projectPackage.ts). */
 export function readDocumentData(data: unknown, fallbackName: string): LoopsDocument {
   if (!isObj(data) || (data.app !== APP && !OLD_APP_NAMES.includes(data.app as string)) || !isObj(data.project)) {
-    throw new ProjectFileError("This file isn't a Crusty Loops project.");
+    throw new ProjectFileError(t("This file isn't a Crusty Loops project."));
   }
   const format = num(data.format, 0);
   if (format > FILE_FORMAT) {
-    throw new ProjectFileError("This project was saved by a newer version of Crusty Loops.");
+    throw new ProjectFileError(t("This project was saved by a newer version of Crusty Loops."));
   }
   if (format < 7) {
     const project = migrate(data.project, fallbackName);
@@ -101,10 +102,10 @@ export function readDocumentData(data: unknown, fallbackName: string): LoopsDocu
     // Ids must be unique: a link to a song names it by id.
     const id = typeof s.id === "string" && s.id.length <= 100 && !ids.has(s.id) ? s.id : newId("song");
     ids.add(id);
-    const name = str(s.name, "").trim().slice(0, 60) || `Song ${songs.length + 1}`;
+    const name = str(s.name, "").trim().slice(0, 60) || t("Song {n}", { n: songs.length + 1 });
     songs.push({ id, name, project: { ...migrate(s, fallbackName), name } });
   }
-  if (!songs.length) throw new ProjectFileError("This project has no songs.");
+  if (!songs.length) throw new ProjectFileError(t("This project has no songs."));
   const active = typeof raw.activeSong === "string" && ids.has(raw.activeSong) ? raw.activeSong : songs[0].id;
   const parameters = readParameters(raw.parameters);
   for (const s of songs) {
@@ -158,7 +159,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
     .map((t) => {
       const track: Track = {
         id: t.id as string,
-        name: str(t.name, "Track"),
+        name: str(t.name, msg("Track")),
         color: color(t.color, "#38b8a8"),
         program: Math.round(num(t.program, 0, 0, 127)),
         isDrum: bool(t.isDrum),
@@ -232,7 +233,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
           arpRange: Math.round(num(rr.arpRange, 1, 1, 3)),
         }
       : undefined;
-    patterns[id] = { id, name: str(raw.name, "Loop"), lengthTicks: Math.round(num(raw.lengthTicks, ppq * 4, 1)), notes };
+    patterns[id] = { id, name: str(raw.name, msg("Loop")), lengthTicks: Math.round(num(raw.lengthTicks, ppq * 4, 1)), notes };
     const loopKey = readKey(raw.key);
     if (loopKey) patterns[id].key = loopKey;
     if (chords.length) patterns[id].chords = chords;
@@ -285,7 +286,7 @@ function migrate(p: Record<string, unknown>, fallbackName: string): Project {
   const sections = arr(p.sections)
     .filter(isObj)
     .filter((s) => typeof s.id === "string")
-    .map((s): Section => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, "Section").slice(0, 40), ...readSectionEnd(s.end) }))
+    .map((s): Section => ({ id: s.id as string, tick: Math.round(num(s.tick, 0, 0)), name: str(s.name, msg("Section")).slice(0, 40), ...readSectionEnd(s.end) }))
     .sort((a, b) => a.tick - b.tick)
     .filter((s, i, all) => i === 0 || s.tick !== all[i - 1].tick);
   const paramMappings = readMappings(p.paramMappings, new Set(tracks.map((t) => t.id)), busIds);
@@ -340,7 +341,7 @@ function readBuses(v: unknown): Bus[] {
   const out: Bus[] = [];
   for (const b of arr(v).filter(isObj)) {
     if (out.length >= MAX_BUSES || typeof b.id !== "string" || !b.id || b.id === MASTER_ID || out.some((x) => x.id === b.id)) continue;
-    out.push({ id: b.id, name: str(b.name, `Bus ${out.length + 1}`).slice(0, 40), ...readMaster(b, 1) });
+    out.push({ id: b.id, name: str(b.name, t("Bus {n}", { n: out.length + 1 })).slice(0, 40), ...readMaster(b, 1) });
   }
   return out;
 }
@@ -388,7 +389,7 @@ function readSectionEnd(v: unknown): { end?: SectionEnd } {
 }
 
 /** What File → New makes, and the app opens with: one instrument track, ready for a loop. */
-export function newProject(name = "Untitled"): Project {
+export function newProject(name = t("Untitled")): Project {
   const p = emptyProject(name);
   p.key = { ...DEFAULT_KEY };
   addTrack(p, { isDrum: false });
@@ -396,7 +397,7 @@ export function newProject(name = "Untitled"): Project {
 }
 
 /** A fresh, empty project. */
-export function emptyProject(name = "Untitled"): Project {
+export function emptyProject(name = t("Untitled")): Project {
   return {
     version: 1,
     ppq: PPQ,

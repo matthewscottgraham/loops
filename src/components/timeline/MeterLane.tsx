@@ -8,6 +8,7 @@ import type { Project } from "../../model/types";
 import { useProject } from "../../state/project";
 import { Popover } from "../Popover";
 import { laneX } from "./laneX";
+import { msg, t } from "../../i18n";
 
 export function MeterLane({ project, k }: { project: Project; k: number }) {
   const edit = useProject((s) => s.edit);
@@ -36,7 +37,7 @@ export function MeterLane({ project, k }: { project: Project; k: number }) {
           onDoubleClick={(e) => e.stopPropagation()}
           aria-haspopup="dialog"
           aria-expanded={open?.bar === m.bar}
-          title={m.bar === 0 ? "The song's time signature: click to change it" : "Time signature change: click to edit or remove it"}
+          title={m.bar === 0 ? t("The song's time signature: click to change it") : t("Time signature change: click to edit or remove it")}
         >
           {m.num}/{m.den}
         </button>
@@ -46,9 +47,9 @@ export function MeterLane({ project, k }: { project: Project; k: number }) {
           <MeterEditor
             bar={open.bar}
             project={project}
-            onChange={(num, den) => edit(open.bar === 0 ? "Change time signature" : "Time signature change", (d) => addMeterChange(d, open.bar, num, den))}
+            onChange={(num, den) => edit(open.bar === 0 ? t("Change time signature") : t("Time signature change"), (d) => addMeterChange(d, open.bar, num, den))}
             onRemove={() => {
-              edit("Remove time signature", (d) => removeMeterChange(d, open.bar));
+              edit(t("Remove time signature"), (d) => removeMeterChange(d, open.bar));
               setOpen(null);
             }}
           />
@@ -71,35 +72,35 @@ function MeterEditor({ bar, project, onChange, onRemove }: { bar: number; projec
   };
   return (
     <div className="marker-editor">
-      <div className="marker-editor-title">{isStart ? "Song time signature" : exists ? `Time signature from bar ${bar + 1}` : `New time signature from bar ${bar + 1}`}</div>
+      <div className="marker-editor-title">{isStart ? t("Song time signature") : exists ? t("Time signature from bar {bar}", { bar: bar + 1 }) : t("New time signature from bar {bar}", { bar: bar + 1 })}</div>
       <div className="marker-editor-row">
-        <select value={num} onChange={(e) => change(Number(e.target.value), den)} aria-label="Beats in a bar">
+        <select value={num} onChange={(e) => change(Number(e.target.value), den)} aria-label={t("Beats in a bar")}>
           {BEATS.map((b) => (
             <option key={b} value={b}>
-              {b} {b === 1 ? "beat" : "beats"}
+              {b} {b === 1 ? t("beat") : t("beats")}
             </option>
           ))}
         </select>
         <span className="marker-editor-sep" aria-hidden="true">
           /
         </span>
-        <select value={den} onChange={(e) => change(num, Number(e.target.value))} aria-label="Beat note value">
+        <select value={den} onChange={(e) => change(num, Number(e.target.value))} aria-label={t("Beat note value")}>
           {VALID_DENS.map((d) => (
             <option key={d} value={d}>
-              {NOTE_VALUES[d] ?? `1/${d}`}
+              {NOTE_VALUES[d] ? t(NOTE_VALUES[d]) : `1/${d}`}
             </option>
           ))}
         </select>
       </div>
       {!isStart && exists && (
         <button className="danger-text" onClick={onRemove}>
-          Remove time signature change
+          {t("Remove time signature change")}
         </button>
       )}
-      {!exists && <p className="marker-editor-note">Pick a different time signature to add the change.</p>}
+      {!exists && <p className="marker-editor-note">{t("Pick a different time signature to add the change.")}</p>}
     </div>
   );
 }
 
 /** How each beat value reads ("4" → quarter notes). */
-const NOTE_VALUES: Record<number, string> = { 1: "Whole notes", 2: "Halves", 4: "Quarters", 8: "Eighths", 16: "Sixteenths", 32: "32nds" };
+const NOTE_VALUES: Record<number, string> = { 1: msg("Whole notes"), 2: msg("Halves"), 4: msg("Quarters"), 8: msg("Eighths"), 16: msg("Sixteenths"), 32: msg("32nds") };

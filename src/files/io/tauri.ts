@@ -28,7 +28,7 @@ export const tauriFileIO: FileIO = {
   openRecent: (index) => opened("open_recent", { index }),
   clearRecent: () => invoke<void>("clear_recent"),
 
-  askUnsaved: (name, action) => invoke<UnsavedChoice>("ask_unsaved", { name, action }),
+  askUnsaved: (q) => invoke<UnsavedChoice>("ask_unsaved", { ...q }),
   showMessage: (title, message, error = false) => invoke<void>("show_message", { title, message, error }),
   ask: (title, message, ok, cancel, destructive = false) => invoke<boolean>("ask", { title, message, ok, cancel, destructive }),
 

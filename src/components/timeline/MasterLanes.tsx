@@ -8,6 +8,7 @@ import { MASTER_ID, MAX_BUSES, type Project } from "../../model/types";
 import { openLanes, toggleAutomation } from "../../state/automation";
 import { useProject } from "../../state/project";
 import { AutomationLane, type LaneOwnerView } from "./AutomationLane";
+import { t } from "../../i18n";
 
 export function MasterLanes({ project, k, width }: { project: Project; k: number; width: number }) {
   const lanes = openLanes(project, MASTER_ID);
@@ -20,28 +21,28 @@ export function MasterLanes({ project, k, width }: { project: Project; k: number
     <>
       <div className="row master-row">
         <div className="row-header label master-header">
-          <span>Master</span>
+          <span>{t("Master")}</span>
           <button
             className="ghost add-bus"
-            onClick={() => edit("Add bus", (d) => void addBus(d))}
+            onClick={() => edit(t("Add bus"), (d) => void addBus(d))}
             disabled={full}
-            aria-label="Add a bus"
-            title={full ? `A song can have ${MAX_BUSES} buses` : "Add a bus: tracks on it share its volume, filters and echo"}
+            aria-label={t("Add a bus")}
+            title={full ? t("A song can have {n} buses", { n: MAX_BUSES }) : t("Add a bus: tracks on it share its volume, filters and echo")}
           >
-            + Bus
+            {t("+ Bus")}
           </button>
           <button
             className={`ms auto ${automated ? "flagged" : ""} ${open ? "on" : ""}`}
             onClick={() => toggleAutomation(MASTER_ID)}
-            aria-label="Automation for the master: filters and echo"
+            aria-label={t("Automation for the master: filters and echo")}
             aria-expanded={open}
-            title={`${open ? "Hide" : "Show"} the master's lanes${automated ? ": the master has automation" : ""}`}
+            title={open ? (automated ? t("Hide the master's lanes: the master has automation") : t("Hide the master's lanes")) : automated ? t("Show the master's lanes: the master has automation") : t("Show the master's lanes")}
           >
             A
           </button>
         </div>
         <div className="lane master-lane">
-          {!open && <span className="master-hint">{automated ? "Master automation (A to show)" : "Filters and echo on the whole mix: A to add lanes"}</span>}
+          {!open && <span className="master-hint">{automated ? t("Master automation (A to show)") : t("Filters and echo on the whole mix: A to add lanes")}</span>}
         </div>
       </div>
       {lanes.map((param, slot) => (

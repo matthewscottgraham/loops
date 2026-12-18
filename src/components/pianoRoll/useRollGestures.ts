@@ -17,6 +17,7 @@ import { claimPress, HOLD_MS } from "../../touch";
 import { editLoop, noteEdits, rollTarget, selectNotes, useRoll, type RollTarget } from "../../state/roll";
 import { hitTest as hitTestNotes, marqueeSelection, minLength, pitchAtY as pitchAt } from "./geometry";
 import { DOUBLE_CLICK_MS, DRAG_THRESHOLD, type Drag, type Geometry, type Hit } from "./types";
+import { t } from "../../i18n";
 
 type RollState = ReturnType<typeof useRoll.getState>;
 
@@ -115,7 +116,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
       () => {
         setDrag(null);
         if (ids.size) {
-          edit(ids.size > 1 ? "Delete notes" : "Delete note", (d) => deleteNotes(d, pid, ids));
+          edit(ids.size > 1 ? t("Delete notes") : t("Delete note"), (d) => deleteNotes(d, pid, ids));
           selectNotes(useRoll.getState().selectedNoteIds.filter((id) => !ids.has(id)));
         }
       },
@@ -130,7 +131,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
     // quick tap-then-drag (select, then move it) stays a move.
     const deleteOnRelease = isDouble && !e.shiftKey;
     const deleteHit = () => {
-      edit("Delete note", (d) => deleteNotes(d, pid, [n.id]));
+      edit(t("Delete note"), (d) => deleteNotes(d, pid, [n.id]));
       selectNotes(useRoll.getState().selectedNoteIds.filter((id) => id !== n.id));
     };
 
@@ -187,9 +188,9 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         if (!moved || !d) return;
         if (d.kind === "move") {
           if (d.copy) noteEdits.copyTo(d.ids, d.dTick, d.dPitch);
-          else if (d.dTick || d.dPitch) editLoop(d.ids.length > 1 ? "Move notes" : "Move note", (dr, id) => moveNotes(dr, id, d.ids, d.dTick, d.dPitch));
+          else if (d.dTick || d.dPitch) editLoop(d.ids.length > 1 ? t("Move notes") : t("Move note"), (dr, id) => moveNotes(dr, id, d.ids, d.dTick, d.dPitch));
         } else if (d.kind === "resize" && d.dTick) {
-          edit(d.ids.length > 1 ? "Resize notes" : "Resize note", (dr) => resizeNotes(dr, pid, d.ids, d.edge, d.dTick, minLength(geo)));
+          edit(d.ids.length > 1 ? t("Resize notes") : t("Resize note"), (dr) => resizeNotes(dr, pid, d.ids, d.edge, d.dTick, minLength(geo)));
           const after = rollTarget()?.pattern.notes.find((m) => m.id === n.id);
           if (after) useRoll.setState({ noteLength: after.durationTicks });
         }
@@ -219,7 +220,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
         const d = dragRef.current;
         setDrag(null);
         if (d?.kind !== "draw") return;
-        editLoop("Add note", (dr, id) => void addNote(dr, id, d.note, d.note.id));
+        editLoop(t("Add note"), (dr, id) => void addNote(dr, id, d.note, d.note.id));
         selectNotes([d.note.id]);
         if (stretched) useRoll.setState({ noteLength: d.note.durationTicks });
       },
@@ -390,7 +391,7 @@ export function useRollGestures({ scrollRef, dragRef, target, geo, roll, request
     track(e, el, apply, () => {
       setDrag(null);
       if (Object.keys(values).length) {
-        edit("Change velocity", (d) => setVelocities(d, pattern.id, values));
+        edit(t("Change velocity"), (d) => setVelocities(d, pattern.id, values));
         const vs = Object.values(values);
         useRoll.setState({ velocity: vs[vs.length - 1] });
       }

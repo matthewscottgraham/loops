@@ -5,6 +5,7 @@ import { MAX_MELODIC_TRACKS, TRACK_COLORS } from "../model/actions";
 import { barToTick, tickToBar } from "../model/time";
 import { DEFAULT_REVERB, PPQ, newId, type MeterChange, type Note, type Project, type TempoChange, type Track } from "../model/types";
 import { emptyProject } from "./projectFile";
+import { t, tn } from "../i18n";
 
 export interface ImportResult {
   project: Project;
@@ -44,7 +45,7 @@ export function buildImportedProject(song: ImportedSong, sources: ImportedTrack[
   if (melodic.length > MAX_MELODIC_TRACKS) {
     const dropped = melodic.slice(MAX_MELODIC_TRACKS);
     warnings.push(
-      `Only ${MAX_MELODIC_TRACKS} instrument tracks fit; ${dropped.length} track${dropped.length > 1 ? "s were" : " was"} left out (${dropped.map((t) => t.name).join(", ")}).`,
+      tn("Only {max} instrument tracks fit; {n} track was left out ({names}).", "Only {max} instrument tracks fit; {n} tracks were left out ({names}).", dropped.length, { max: MAX_MELODIC_TRACKS, names: dropped.map((d) => d.name).join(", ") }),
     );
     const drop = new Set(dropped);
     used = used.filter((t) => !drop.has(t));
@@ -60,7 +61,7 @@ export function buildImportedProject(song: ImportedSong, sources: ImportedTrack[
 
   const names = new Set<string>();
   used.forEach((src, i) => {
-    const base = src.name.trim() || (src.isDrum ? "Drums" : `Track ${i + 1}`);
+    const base = src.name.trim() || (src.isDrum ? t("Drums") : t("Track {n}", { n: i + 1 }));
     let name = base.slice(0, 40);
     for (let n = 2; names.has(name); n++) name = `${base.slice(0, 36)} ${n}`;
     names.add(name);
@@ -89,7 +90,7 @@ export function buildImportedProject(song: ImportedSong, sources: ImportedTrack[
     project.clips.push({ id: newId("clip"), trackId, patternId: patId, startTick: 0, lengthTicks: endTick, offsetTicks: 0 });
   });
 
-  if (!used.length) warnings.push("The file has no notes.");
+  if (!used.length) warnings.push(t("The file has no notes."));
   return { project, warnings };
 }
 

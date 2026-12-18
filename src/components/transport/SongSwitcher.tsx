@@ -12,6 +12,7 @@ import { useView } from "../../state/view";
 import { addSong, duplicateSong, moveSong, switchSong, useSongs } from "../../state/songs";
 import { PlayIcon, StopIcon } from "../Icons";
 import { Menu, Popover, type MenuItem } from "../Popover";
+import { t, tn } from "../../i18n";
 
 export function SongSwitcher() {
   const entries = useSongs((s) => s.entries);
@@ -44,19 +45,19 @@ export function SongSwitcher() {
         e.id === activeId || !ready
           ? undefined
           : e.id === previewId
-            ? { label: `Stop “${e.name}”`, icon: <StopIcon size={11} />, pressed: true, onSelect: () => void stopSongPreview() }
-            : { label: `Preview “${e.name}”`, icon: <PlayIcon size={12} />, pressed: false, onSelect: () => void previewSong(e.id, e.project) },
+            ? { label: t("Stop “{name}”", { name: e.name }), icon: <StopIcon size={11} />, pressed: true, onSelect: () => void stopSongPreview() }
+            : { label: t("Preview “{name}”", { name: e.name }), icon: <PlayIcon size={12} />, pressed: false, onSelect: () => void previewSong(e.id, e.project) },
     })),
     "separator",
-    { label: "New Song", onSelect: () => void addSong(), disabled: full, title: "An empty song at this song's tempo and key" },
-    { label: `Duplicate “${active.name}”`, onSelect: () => void duplicateSong(active.id), disabled: full, title: "A copy of this song to try changes on" },
-    { label: "Rename…", onSelect: () => void songCommands.rename() },
-    { label: "Move Up", onSelect: () => moveSong(active.id, -1), disabled: index <= 0 },
-    { label: "Move Down", onSelect: () => moveSong(active.id, 1), disabled: index >= entries.length - 1 },
+    { label: t("New Song"), onSelect: () => void addSong(), disabled: full, title: t("An empty song at this song's tempo and key") },
+    { label: t("Duplicate “{name}”", { name: active.name }), onSelect: () => void duplicateSong(active.id), disabled: full, title: t("A copy of this song to try changes on") },
+    { label: t("Rename…"), onSelect: () => void songCommands.rename() },
+    { label: t("Move Up"), onSelect: () => moveSong(active.id, -1), disabled: index <= 0 },
+    { label: t("Move Down"), onSelect: () => moveSong(active.id, 1), disabled: index >= entries.length - 1 },
     "separator",
-    { label: "Import from Another Song…", onSelect: () => void songCommands.importFromSong(), disabled: entries.length < 2, title: "Copy tracks and loops from another song of this project" },
+    { label: t("Import from Another Song…"), onSelect: () => void songCommands.importFromSong(), disabled: entries.length < 2, title: t("Copy tracks and loops from another song of this project") },
     "separator",
-    { label: `Delete “${active.name}”…`, onSelect: () => void songCommands.remove(), disabled: entries.length < 2, danger: true },
+    { label: t("Delete “{name}”…", { name: active.name }), onSelect: () => void songCommands.remove(), disabled: entries.length < 2, danger: true },
   ];
 
   return (
@@ -66,8 +67,8 @@ export function SongSwitcher() {
         className={`song-switcher ${at ? "open" : ""}`}
         aria-haspopup="menu"
         aria-expanded={!!at}
-        aria-label={`Song: ${active.name}. ${entries.length} song${entries.length === 1 ? "" : "s"} in the project`}
-        title="Switch songs, or add, rename or delete one"
+        aria-label={tn("Song: {name}. {n} song in the project", "Song: {name}. {n} songs in the project", entries.length, { name: active.name })}
+        title={t("Switch songs, or add, rename or delete one")}
         onClick={() => (at ? close() : open())}
       >
         <span className="song-name">{active.name}</span>

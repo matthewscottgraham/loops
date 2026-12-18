@@ -6,23 +6,24 @@ import { MAX_COUNT_IN_BARS, setMetronome, toggleMetronome, useMetronome } from "
 import { CaretIcon, MetronomeIcon } from "../Icons";
 import { Popover } from "../Popover";
 import { levelFill } from "../rangeFill";
+import { t, tn } from "../../i18n";
 
 const COUNT_IN_CHOICES = Array.from({ length: MAX_COUNT_IN_BARS + 1 }, (_, bars) => bars);
-const countInLabel = (bars: number) => (bars === 0 ? "Off" : bars === 1 ? "1 bar" : `${bars} bars`);
+const countInLabel = (bars: number) => (bars === 0 ? t("Off") : tn("{n} bar", "{n} bars", bars));
 
 export function MetronomeControl() {
   const { enabled, countInBars } = useMetronome();
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const countIn = countInBars > 0 ? `; count-in ${countInLabel(countInBars)}` : "";
+  const title = countInBars > 0 ? t("Metronome (K); count-in {countIn}", { countIn: countInLabel(countInBars) }) : t("Metronome (K)");
 
   return (
     <div className="metronome-control">
       <button
         className={`metronome-toggle ${enabled ? "on" : ""}`}
         onClick={toggleMetronome}
-        title={`Metronome (K)${countIn}`}
-        aria-label="Metronome"
+        title={title}
+        aria-label={t("Metronome")}
         aria-pressed={enabled}
       >
         <MetronomeIcon />
@@ -30,10 +31,10 @@ export function MetronomeControl() {
       <button
         ref={menuButton}
         className={`metronome-menu-button ${at ? "open" : ""} ${countInBars > 0 ? "flagged" : ""}`}
-        aria-label="Metronome options: count-in and click volume"
+        aria-label={t("Metronome options: count-in and click volume")}
         aria-haspopup="dialog"
         aria-expanded={!!at}
-        title="Count-in and click volume"
+        title={t("Count-in and click volume")}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: r.left, y: r.bottom + 6 });
@@ -43,7 +44,7 @@ export function MetronomeControl() {
       </button>
       {at && (
         <Popover at={at} onClose={() => setAt(null)} anchor={menuButton.current}>
-          <div className="metronome-panel" role="dialog" aria-label="Metronome options">
+          <div className="metronome-panel" role="dialog" aria-label={t("Metronome options")}>
             <MetronomeOptions />
           </div>
         </Popover>
@@ -61,7 +62,7 @@ export function MetronomeOptions() {
     <>
       <div className="metronome-row">
         <span className="metronome-label" id={countInId}>
-          Count-in
+          {t("Count-in")}
         </span>
         <div className="segmented" role="group" aria-labelledby={countInId}>
           {COUNT_IN_CHOICES.map((bars) => (
@@ -71,9 +72,9 @@ export function MetronomeOptions() {
           ))}
         </div>
       </div>
-      <p className="metronome-hint">Clicks before Play starts the song, even with the metronome off.</p>
+      <p className="metronome-hint">{t("Clicks before Play starts the song, even with the metronome off.")}</p>
       <label className="metronome-row">
-        <span className="metronome-label">Click volume</span>
+        <span className="metronome-label">{t("Click volume")}</span>
         <input
           type="range"
           min={0}

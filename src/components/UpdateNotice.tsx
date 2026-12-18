@@ -6,6 +6,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import { fileCommands } from "../state/document";
 import { parseNotes, type Inline } from "../updateNotes";
 import { checkForUpdates, dismissUpdate, installUpdate, useUpdates } from "../state/updates";
+import { t } from "../i18n";
 
 export function UpdateNotice() {
   const status = useUpdates((s) => s.status);
@@ -14,13 +15,13 @@ export function UpdateNotice() {
   const install = () => void installUpdate(fileCommands.settleBeforeUpdate);
 
   return (
-    <section className="update-notice" role="status" aria-live="polite" aria-label="Software update">
-      {status.kind === "checking" && <p className="update-title">Checking for updates…</p>}
+    <section className="update-notice" role="status" aria-live="polite" aria-label={t("Software update")}>
+      {status.kind === "checking" && <p className="update-title">{t("Checking for updates…")}</p>}
 
       {status.kind === "latest" && (
         <>
-          <p className="update-title">Crusty Loops is up to date</p>
-          <p className="update-detail">{status.version ? `${status.version} is the latest version.` : "This is the latest version."}</p>
+          <p className="update-title">{t("Crusty Loops is up to date")}</p>
+          <p className="update-detail">{status.version ? t("{version} is the latest version.", { version: status.version }) : t("This is the latest version.")}</p>
           <div className="update-actions">
             <button className="primary" onClick={dismissUpdate}>
               OK
@@ -31,22 +32,22 @@ export function UpdateNotice() {
 
       {status.kind === "available" && (
         <>
-          <p className="update-title">Crusty Loops {status.info.version} is available</p>
+          <p className="update-title">{t("Crusty Loops {version} is available", { version: status.info.version })}</p>
           <p className="update-detail">
-            You have {status.info.currentVersion}. Installing restarts Crusty Loops; you'll be asked about unsaved changes first.
+            {t("You have {version}. Installing restarts Crusty Loops; you'll be asked about unsaved changes first.", { version: status.info.currentVersion })}
           </p>
           {status.info.notes && (
             <details className="update-notes">
-              <summary>What's new</summary>
+              <summary>{t("What's new")}</summary>
               <ReleaseNotes source={status.info.notes} />
             </details>
           )}
           <div className="update-actions">
-            <button onClick={dismissUpdate} title="Remind me next time Crusty Loops opens">
-              Later
+            <button onClick={dismissUpdate} title={t("Remind me next time Crusty Loops opens")}>
+              {t("Later")}
             </button>
             <button className="primary" onClick={install}>
-              Install and Restart
+              {t("Install and Restart")}
             </button>
           </div>
         </>
@@ -54,36 +55,36 @@ export function UpdateNotice() {
 
       {status.kind === "downloading" && (
         <>
-          <p className="update-title">Downloading Crusty Loops {status.info.version}…</p>
+          <p className="update-title">{t("Downloading Crusty Loops {version}…", { version: status.info.version })}</p>
           <div
             className="update-progress"
             role="progressbar"
-            aria-label="Download progress"
+            aria-label={t("Download progress")}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={status.fraction === null ? undefined : Math.round(status.fraction * 100)}
           >
             <div className={status.fraction === null ? "indeterminate" : ""} style={status.fraction === null ? undefined : { width: `${status.fraction * 100}%` }} />
           </div>
-          <p className="update-detail">{status.fraction === null ? "Starting…" : `${Math.round(status.fraction * 100)}%`}</p>
+          <p className="update-detail">{status.fraction === null ? t("Starting…") : `${Math.round(status.fraction * 100)}%`}</p>
         </>
       )}
 
       {status.kind === "installing" && (
         <>
-          <p className="update-title">Installing Crusty Loops {status.info.version}…</p>
-          <p className="update-detail">Crusty Loops will restart in a moment.</p>
+          <p className="update-title">{t("Installing Crusty Loops {version}…", { version: status.info.version })}</p>
+          <p className="update-detail">{t("Crusty Loops will restart in a moment.")}</p>
         </>
       )}
 
       {status.kind === "error" && (
         <>
-          <p className="update-title">Update problem</p>
+          <p className="update-title">{t("Update problem")}</p>
           <p className="update-detail error">{status.message}</p>
           <div className="update-actions">
-            <button onClick={dismissUpdate}>Close</button>
+            <button onClick={dismissUpdate}>{t("Close")}</button>
             <button className="primary" onClick={status.info ? install : () => void checkForUpdates(true)}>
-              Try Again
+              {t("Try Again")}
             </button>
           </div>
         </>

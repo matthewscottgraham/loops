@@ -8,6 +8,7 @@ import { clipNotes } from "./compile";
 import { keyAt } from "./keys";
 import { MIN_NOTE_TICKS } from "./notes";
 import { MAX_TRANSPOSE, newId, type AutoParam, type Clip, type Pattern, type Project } from "./types";
+import { t } from "../i18n";
 
 const clipEnd = (c: Clip) => c.startTick + c.lengthTicks;
 
@@ -98,7 +99,7 @@ export function prunePatterns(p: Project) {
 
 function nextLoopName(p: Project): string {
   const names = new Set(Object.values(p.patterns).map((x) => x.name));
-  for (let i = 1; ; i++) if (!names.has(`Loop ${i}`)) return `Loop ${i}`;
+  for (let i = 1; ; i++) if (!names.has(t("Loop {n}", { n: i }))) return t("Loop {n}", { n: i });
 }
 
 /**

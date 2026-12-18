@@ -56,7 +56,7 @@ describe("SMF", () => {
   });
 
   it("rejects files that aren't MIDI", () => {
-    expect(() => readMidi(new TextEncoder().encode("hello"))).toThrow(/Not a MIDI file/);
+    expect(() => readMidi(new TextEncoder().encode("hello"))).toThrow(/isn.t a MIDI file/);
   });
 });
 

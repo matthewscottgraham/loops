@@ -13,6 +13,7 @@ import { MetronomeControl } from "./transport/MetronomeControl";
 import { ParametersControl } from "./transport/ParametersControl";
 import { SongSwitcher } from "./transport/SongSwitcher";
 import { AppButtons } from "./transport/AppButtons";
+import { t } from "../i18n";
 
 export function Transport() {
   const project = useProject((s) => s.project);
@@ -32,14 +33,14 @@ export function Transport() {
       {shareInsteadOfSave && <FileMenuButton />}
       <SongSwitcher />
       <div className="group">
-        <button className="icon stop" onClick={() => stop()} disabled={!ready} title="Stop (returns to cursor; again for start)" aria-label="Stop">
+        <button className="icon stop" onClick={() => stop()} disabled={!ready} title={t("Stop (returns to cursor; again for start)")} aria-label={t("Stop")}>
           <StopIcon size={12} />
         </button>
-        <button className={`icon play ${playing ? "on" : ""}`} onClick={() => void toggleSong()} disabled={!ready} title="Play the song (Space)" aria-label="Play" aria-pressed={playing}>
+        <button className={`icon play ${playing ? "on" : ""}`} onClick={() => void toggleSong()} disabled={!ready} title={t("Play the song (Space)")} aria-label={t("Play")} aria-pressed={playing}>
           <PlayIcon size={15} />
         </button>
-        <button className={`loop-toggle ${looping ? "on" : ""}`} onClick={() => edit("Toggle loop", toggleLoop)} title="Loop region (L)" aria-label="Loop" aria-pressed={looping}>
-          <LoopIcon /> <span className="loop-label">Loop</span>
+        <button className={`loop-toggle ${looping ? "on" : ""}`} onClick={() => edit(t("Toggle loop"), toggleLoop)} title={t("Loop region (L)")} aria-label={t("Loop")} aria-pressed={looping}>
+          <LoopIcon /> <span className="loop-label">{t("Loop")}</span>
         </button>
         <MetronomeControl />
         <ParametersControl />
@@ -50,25 +51,25 @@ export function Transport() {
       <ViewSwitch />
 
       <div className="group">
-        <button className="icon ghost" disabled={!past.length} onClick={undo} title={past.length ? `Undo ${past[past.length - 1].label} (⌘Z)` : "Undo"} aria-label="Undo">
+        <button className="icon ghost" disabled={!past.length} onClick={undo} title={past.length ? t("Undo {label} (⌘Z)", { label: past[past.length - 1].label }) : t("Undo")} aria-label={t("Undo")}>
           <UndoIcon />
         </button>
-        <button className="icon ghost" disabled={!future.length} onClick={redo} title={future.length ? `Redo ${future[0].label} (⇧⌘Z)` : "Redo"} aria-label="Redo">
+        <button className="icon ghost" disabled={!future.length} onClick={redo} title={future.length ? t("Redo {label} (⇧⌘Z)", { label: future[0].label }) : t("Redo")} aria-label={t("Redo")}>
           <RedoIcon />
         </button>
       </div>
 
       <label className="field master">
-        <span className="master-label">Master</span>
+        <span className="master-label">{t("Master")}</span>
         <input
           type="range"
           min={0}
           max={1}
           step={0.01}
           value={project.master.volume}
-          aria-label="Master volume"
+          aria-label={t("Master volume")}
           style={levelFill(project.master.volume)}
-          onChange={(e) => edit("Master volume", (d) => setMasterVolume(d, Number(e.target.value)), { coalesceKey: "master" })}
+          onChange={(e) => edit(t("Master volume"), (d) => setMasterVolume(d, Number(e.target.value)), { coalesceKey: "master" })}
         />
         <LevelMeter />
       </label>
@@ -87,8 +88,8 @@ function Position() {
   return (
     <div className="position" aria-live={countIn > 0 ? "polite" : undefined}>
       {countIn > 0 ? (
-        <span className="bars count-in" title="Counting in">
-          Count-in {countIn}
+        <span className="bars count-in" title={t("Counting in")}>
+          {t("Count-in")} {countIn}
         </span>
       ) : (
         <span className="bars">{formatPosition(pos, project.ppq)}</span>
@@ -104,7 +105,7 @@ function LevelMeter() {
   const db = level > 0 ? 20 * Math.log10(level) : -Infinity;
   const fill = Math.max(0, Math.min(1, (db + 60) / 60));
   return (
-    <div className="meter" title={Number.isFinite(db) ? `${db.toFixed(1)} dBFS` : "silent"}>
+    <div className="meter" title={Number.isFinite(db) ? t("{db} dBFS", { db: db.toFixed(1) }) : t("silent")}>
       <div className={`meter-fill ${level >= 1 ? "clip" : ""}`} style={{ width: `${fill * 100}%` }} />
     </div>
   );

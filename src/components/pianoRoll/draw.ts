@@ -2,6 +2,7 @@
 // velocity lane. Each function redraws its whole canvas from the values given.
 
 import { GM_DRUM_NAMES } from "../../model/gm";
+import { drumName } from "../../model/drumKit";
 import { inScale, isBlackKey, pitchName, type Key } from "../../model/scales";
 import type { Note } from "../../model/types";
 import type { RollTarget } from "../../state/roll";
@@ -134,7 +135,7 @@ export function drawGrid(canvas: HTMLCanvasElement | null, scene: GridScene) {
     ctx.strokeRect(Math.round(x) + 0.5, Math.round(y + 1) + 0.5, Math.max(1, Math.round(w) - 1), g.rowH - 3);
     if (w > 30 && g.rowH >= 12) {
       ctx.fillStyle = "rgba(0,0,0,0.7)";
-      ctx.fillText(t.track.isDrum ? (GM_DRUM_NAMES[n.pitch] ?? pitchName(n.pitch)) : pitchName(n.pitch), x + 3, y + g.rowH / 2, w - 5);
+      ctx.fillText(t.track.isDrum ? (GM_DRUM_NAMES[n.pitch] ? drumName(n.pitch) : pitchName(n.pitch)) : pitchName(n.pitch), x + 3, y + g.rowH / 2, w - 5);
     }
   }
 
@@ -202,7 +203,7 @@ export function drawKeys(canvas: HTMLCanvasElement | null, w: number, h: number,
       ctx.fillRect(0, y + g.rowH - 1, w, 1);
       if (g.rowH >= 11 && GM_DRUM_NAMES[pitch]) {
         ctx.fillStyle = COLORS.text;
-        ctx.fillText(GM_DRUM_NAMES[pitch], 4, y + g.rowH / 2, w - 8);
+        ctx.fillText(drumName(pitch), 4, y + g.rowH / 2, w - 8);
       }
       continue;
     }

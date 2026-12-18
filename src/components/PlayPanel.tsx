@@ -18,9 +18,10 @@ import { useTransport } from "../state/transport";
 import { togglePlayPanel } from "../state/view";
 import { CloseIcon } from "./Icons";
 import { levelFill } from "./rangeFill";
+import { msg, t } from "../i18n";
 
-const WHEN_LABEL: Record<JumpTiming, string> = { now: "Now", beat: "Next beat", bar: "Next bar", sectionEnd: "Section end" };
-const ACTION_LABEL: Record<SignalAction["kind"], string> = { playSong: "Play song", stinger: "Stinger", goToSection: "Go to", setParameter: "Set", stop: "Stop" };
+const WHEN_LABEL: Record<JumpTiming, string> = { now: msg("Now"), beat: msg("Next beat"), bar: msg("Next bar"), sectionEnd: msg("Section end") };
+const ACTION_LABEL: Record<SignalAction["kind"], string> = { playSong: msg("Play song"), stinger: msg("Stinger"), goToSection: msg("Go to"), setParameter: msg("Set"), stop: msg("Stop") };
 const percent = (v: number) => `${Math.round(v * 100)}%`;
 
 /** The section at `tick`, if any. */
@@ -32,18 +33,18 @@ export function PlayPanel() {
   const [editing, setEditing] = useState<string | null>(null);
 
   return (
-    <aside className="loops-panel play-panel" aria-label="Play mode">
+    <aside className="loops-panel play-panel" aria-label={t("Play mode")}>
       <div className="loops-head">
-        <span>Play mode</span>
-        <button className="icon ghost" onClick={togglePlayPanel} aria-label="Hide Play mode">
+        <span>{t("Play mode")}</span>
+        <button className="icon ghost" onClick={togglePlayPanel} aria-label={t("Hide Play mode")}>
           <CloseIcon />
         </button>
       </div>
       <div className="loops-list play-list">
         <NowPlaying />
 
-        <h3 className="play-heading">Signals</h3>
-        {signals.length === 0 && <p className="loops-empty">No signals yet.</p>}
+        <h3 className="play-heading">{t("Signals")}</h3>
+        {signals.length === 0 && <p className="loops-empty">{t("No signals yet.")}</p>}
         {signals.map((s) => (
           <SignalRow key={s.id} signal={s} editing={editing === s.id} onEdit={() => setEditing(editing === s.id ? null : s.id)} />
         ))}
@@ -55,11 +56,11 @@ export function PlayPanel() {
             if (id) setEditing(id);
           }}
         >
-          + New signal
+          {t("+ New signal")}
         </button>
 
-        <h3 className="play-heading">Parameters</h3>
-        {parameters.length === 0 && <p className="loops-empty">None yet. Add them from Parameters in the top bar.</p>}
+        <h3 className="play-heading">{t("Parameters")}</h3>
+        {parameters.length === 0 && <p className="loops-empty">{t("None yet. Add them from Parameters in the top bar.")}</p>}
         {parameters.map((p) => (
           <ParameterSlider key={p.id} id={p.id} name={p.name} start={p.default} />
         ))}
@@ -86,26 +87,26 @@ function NowPlaying() {
   const section = sectionAt(project, tick);
   const bar = (t: number) => tickToBar(project.ppq, project.meterMap, t) + 1;
   const target = pending && sectionAt(other?.project ?? project, pending[1]);
-  const next = pending && (other ? [other.name, target?.name].filter(Boolean).join(", ") : target?.tick === pending[1] ? target.name : `Bar ${bar(pending[1])}`);
+  const next = pending && (other ? [other.name, target?.name].filter(Boolean).join(", ") : target?.tick === pending[1] ? target.name : t("Bar {bar}", { bar: bar(pending[1]) }));
   return (
     <dl className="now-playing" aria-live="polite">
-      <dt>Song</dt>
+      <dt>{t("Song")}</dt>
       <dd>{song}</dd>
-      <dt>Section</dt>
+      <dt>{t("Section")}</dt>
       <dd>{section?.name ?? "—"}</dd>
       {driven && (
         <>
-          <dt>Tempo</dt>
-          <dd>{bpm === null ? "—" : `${bpm} bpm`}</dd>
+          <dt>{t("Tempo")}</dt>
+          <dd>{bpm === null ? "—" : t("{bpm} bpm", { bpm })}</dd>
         </>
       )}
       {/* Always there, so the signals below don't move when a jump is waiting. */}
-      <dt>Next</dt>
-      <dd>{playing && pending ? `${next} at bar ${bar(pending[0])}` : "—"}</dd>
+      <dt>{t("Next")}</dt>
+      <dd>{playing && pending ? t("{next} at bar {bar}", { next: next ?? "", bar: bar(pending[0]) }) : "—"}</dd>
       {hasStingers && (
         <>
-          <dt>Stinger</dt>
-          <dd>{stinger ? `${entries.find((e) => e.id === stinger.songId)?.name ?? "—"}${stinger.waiting ? ", waiting" : ""}` : "—"}</dd>
+          <dt>{t("Stinger")}</dt>
+          <dd>{stinger ? (stinger.waiting ? t("{name}, waiting", { name: entries.find((e) => e.id === stinger.songId)?.name ?? "—" }) : (entries.find((e) => e.id === stinger.songId)?.name ?? "—")) : "—"}</dd>
         </>
       )}
     </dl>
@@ -116,11 +117,11 @@ function SignalRow({ signal, editing, onEdit }: { signal: Signal; editing: boole
   return (
     <div className={`signal ${editing ? "editing" : ""}`}>
       <div className="signal-row">
-        <button className="signal-fire" onClick={() => void fireSignal(signal.id)} disabled={!signal.actions.length} title={signal.actions.length ? undefined : "No actions yet"}>
+        <button className="signal-fire" onClick={() => void fireSignal(signal.id)} disabled={!signal.actions.length} title={signal.actions.length ? undefined : t("No actions yet")}>
           {signal.name}
         </button>
-        <button className="ghost signal-edit" aria-expanded={editing} aria-label={`Edit ${signal.name}`} onClick={onEdit}>
-          {editing ? "Done" : "Edit"}
+        <button className="ghost signal-edit" aria-expanded={editing} aria-label={t("Edit {signal}", { signal: signal.name })} onClick={onEdit}>
+          {editing ? t("Done") : t("Edit")}
         </button>
       </div>
       {editing && <SignalEditor signal={signal} />}
@@ -139,21 +140,21 @@ function SignalEditor({ signal }: { signal: Signal }) {
     <div className="signal-editor">
       <input
         className="parameter-name"
-        aria-label="Signal name"
+        aria-label={t("Signal name")}
         value={name}
         maxLength={40}
         onChange={(e) => setName(e.target.value)}
         onBlur={() => (name.trim() ? renameSignal(signal.id, name) : setName(signal.name))}
         onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
       />
-      <ol className="signal-actions" aria-label={`What ${signal.name} does`}>
+      <ol className="signal-actions" aria-label={t("What {signal} does", { signal: signal.name })}>
         {signal.actions.map((a, i) => (
           <ActionRow key={i} action={a} onChange={(next) => setAction(signal.id, i, next)} onRemove={() => removeAction(signal.id, i)} />
         ))}
       </ol>
       <select
         className="parameter-target"
-        aria-label={`Add to ${signal.name}`}
+        aria-label={t("Add to {signal}", { signal: signal.name })}
         value=""
         disabled={signal.actions.length >= MAX_ACTIONS}
         onChange={(e) => {
@@ -165,19 +166,19 @@ function SignalEditor({ signal }: { signal: Signal }) {
           else if (kind === "stop") addAction(signal.id, { kind });
         }}
       >
-        <option value="">+ Add…</option>
-        <option value="playSong">Play song</option>
-        <option value="stinger">Play stinger</option>
+        <option value="">{t("+ Add…")}</option>
+        <option value="playSong">{t("Play song")}</option>
+        <option value="stinger">{t("Play stinger")}</option>
         <option value="goToSection" disabled={!firstSection}>
-          Go to section
+          {t("Go to section")}
         </option>
         <option value="setParameter" disabled={!parameters.length}>
-          Set parameter
+          {t("Set parameter")}
         </option>
-        <option value="stop">Stop</option>
+        <option value="stop">{t("Stop")}</option>
       </select>
       <button className="ghost signal-remove" onClick={() => removeSignal(signal.id)}>
-        Remove signal
+        {t("Remove signal")}
       </button>
     </div>
   );
@@ -188,8 +189,8 @@ function ActionRow({ action, onChange, onRemove }: { action: SignalAction; onCha
   return (
     <li className="signal-action">
       <div className="mapping-head">
-        <span className="mapping-target">{ACTION_LABEL[action.kind]}</span>
-        <button className="ghost" aria-label="Remove this action" onClick={onRemove}>
+        <span className="mapping-target">{t(ACTION_LABEL[action.kind])}</span>
+        <button className="ghost" aria-label={t("Remove this action")} onClick={onRemove}>
           ×
         </button>
       </div>
@@ -215,8 +216,8 @@ function PlaySongFields({ action, onChange }: { action: Extract<SignalAction, { 
 function SongSelect({ value, onChange }: { value: string; onChange: (songId: string) => void }) {
   const songs = useSongs((s) => s.entries);
   return (
-    <select aria-label="Song" value={value} onChange={(e) => onChange(e.target.value)}>
-      {!songs.some((s) => s.id === value) && <option value={value}>Missing</option>}
+    <select aria-label={t("Song")} value={value} onChange={(e) => onChange(e.target.value)}>
+      {!songs.some((s) => s.id === value) && <option value={value}>{t("Missing")}</option>}
       {songs.map((s) => (
         <option key={s.id} value={s.id}>
           {s.name}
@@ -244,8 +245,8 @@ function StingerFields({ action, onChange }: { action: Extract<SignalAction, { k
       <WhenSelect value={action.when} onChange={(when) => onChange({ ...action, when })} />
       {project && <HitPoint songId={action.songId} project={project} />}
       <label className="mapping-end">
-        <span>Music</span>
-        <input type="range" min={0} max={1} step={0.01} value={action.duckTo} aria-label="Music level under it" aria-valuetext={percent(action.duckTo)} style={levelFill(action.duckTo)} onChange={(e) => onChange({ ...action, duckTo: Number(e.target.value) })} />
+        <span>{t("Music")}</span>
+        <input type="range" min={0} max={1} step={0.01} value={action.duckTo} aria-label={t("Music level under it")} aria-valuetext={percent(action.duckTo)} style={levelFill(action.duckTo)} onChange={(e) => onChange({ ...action, duckTo: Number(e.target.value) })} />
         <span className="parameter-value">{percent(action.duckTo)}</span>
       </label>
     </>
@@ -255,15 +256,15 @@ function StingerFields({ action, onChange }: { action: Extract<SignalAction, { k
 function HitPoint({ songId, project }: { songId: string; project: Project }) {
   const hit = project.hitTick ?? 0;
   const ticks = beatLines(project.ppq, project.meterMap, songEndTick(project), HIT_BEATS);
-  const label = (t: number) => {
-    const at = tickToPosition(project.ppq, project.meterMap, t);
-    return t === 0 ? "Its start" : `Bar ${at.bar + 1}, beat ${at.beat + 1}`;
+  const label = (tick: number) => {
+    const at = tickToPosition(project.ppq, project.meterMap, tick);
+    return tick === 0 ? t("Its start") : t("Bar {bar}, beat {beat}", { bar: at.bar + 1, beat: at.beat + 1 });
   };
   return (
     <>
       <label className="mapping-end">
-        <span>Hit</span>
-        <select aria-label="Hit point" title="The beat of the stinger that lands on time" value={hit} onChange={(e) => editSong(songId, "Set hit point", (d) => setHitTick(d, Number(e.target.value)))}>
+        <span>{t("Hit")}</span>
+        <select aria-label={t("Hit point")} title={t("The beat of the stinger that lands on time")} value={hit} onChange={(e) => editSong(songId, t("Set hit point"), (d) => setHitTick(d, Number(e.target.value)))}>
           {!ticks.includes(hit) && <option value={hit}>{label(hit)}</option>}
           {ticks.map((t) => (
             <option key={t} value={t}>
@@ -273,8 +274,8 @@ function HitPoint({ songId, project }: { songId: string; project: Project }) {
         </select>
       </label>
       <label className="signal-check">
-        <input type="checkbox" checked={project.keepsTempo === true} onChange={(e) => editSong(songId, "Stinger tempo", (d) => setKeepsTempo(d, e.target.checked))} />
-        Keep its own tempo
+        <input type="checkbox" checked={project.keepsTempo === true} onChange={(e) => editSong(songId, t("Stinger tempo"), (d) => setKeepsTempo(d, e.target.checked))} />
+        {t("Keep its own tempo")}
       </label>
     </>
   );
@@ -282,10 +283,10 @@ function HitPoint({ songId, project }: { songId: string; project: Project }) {
 
 function WhenSelect({ value, onChange }: { value: JumpTiming; onChange: (when: JumpTiming) => void }) {
   return (
-    <select aria-label="When" value={value} onChange={(e) => onChange(e.target.value as JumpTiming)}>
+    <select aria-label={t("When")} value={value} onChange={(e) => onChange(e.target.value as JumpTiming)}>
       {JUMP_TIMINGS.map((w) => (
         <option key={w} value={w}>
-          {WHEN_LABEL[w]}
+          {t(WHEN_LABEL[w])}
         </option>
       ))}
     </select>
@@ -296,8 +297,8 @@ function WhenSelect({ value, onChange }: { value: JumpTiming; onChange: (when: J
 function FadeField({ action, onChange }: { action: Exclude<SignalAction, { kind: "setParameter" | "stinger" }>; onChange: (a: SignalAction) => void }) {
   return (
     <SecondsField
-      text="Fade"
-      label="Fade time in seconds"
+      text={t("Fade")}
+      label={t("Fade time in seconds")}
       max={MAX_FADE_SECONDS}
       value={action.fade}
       onChange={(s) => {
@@ -326,14 +327,14 @@ function GoToFields({ action, onChange }: { action: Extract<SignalAction, { kind
   return (
     <>
       <select
-        aria-label="Section"
+        aria-label={t("Section")}
         value={`${action.songId}|${action.sectionId}`}
         onChange={(e) => {
           const [songId, sectionId] = e.target.value.split("|");
           onChange({ ...action, songId, sectionId });
         }}
       >
-        {!songs.some((s) => s.id === action.songId && s.sections.some((x) => x.id === action.sectionId)) && <option value={`${action.songId}|${action.sectionId}`}>Missing</option>}
+        {!songs.some((s) => s.id === action.songId && s.sections.some((x) => x.id === action.sectionId)) && <option value={`${action.songId}|${action.sectionId}`}>{t("Missing")}</option>}
         {songs.map((s) => (
           <optgroup key={s.id} label={s.name}>
             {s.sections.map((x) => (
@@ -353,8 +354,8 @@ function SetParameterFields({ action, onChange }: { action: Extract<SignalAction
   const parameters = useSongs((s) => s.parameters);
   return (
     <>
-      <select aria-label="Parameter" value={action.parameterId} onChange={(e) => onChange({ ...action, parameterId: e.target.value })}>
-        {!parameters.some((p) => p.id === action.parameterId) && <option value={action.parameterId}>Missing</option>}
+      <select aria-label={t("Parameter")} value={action.parameterId} onChange={(e) => onChange({ ...action, parameterId: e.target.value })}>
+        {!parameters.some((p) => p.id === action.parameterId) && <option value={action.parameterId}>{t("Missing")}</option>}
         {parameters.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
@@ -362,13 +363,13 @@ function SetParameterFields({ action, onChange }: { action: Extract<SignalAction
         ))}
       </select>
       <label className="mapping-end">
-        <span>To</span>
-        <input type="range" min={0} max={1} step={0.01} value={action.value} aria-label="Value" aria-valuetext={percent(action.value)} style={levelFill(action.value)} onChange={(e) => onChange({ ...action, value: Number(e.target.value) })} />
+        <span>{t("To")}</span>
+        <input type="range" min={0} max={1} step={0.01} value={action.value} aria-label={t("Value")} aria-valuetext={percent(action.value)} style={levelFill(action.value)} onChange={(e) => onChange({ ...action, value: Number(e.target.value) })} />
         <span className="parameter-value">{percent(action.value)}</span>
       </label>
       <SecondsField
-        text="Over"
-        label="Glide time in seconds"
+        text={t("Over")}
+        label={t("Glide time in seconds")}
         max={MAX_GLIDE_SECONDS}
         value={action.seconds}
         onChange={(s) => {

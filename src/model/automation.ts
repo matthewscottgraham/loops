@@ -8,6 +8,7 @@
 
 import type { MasterControl, PlaybackControl } from "../engine/types";
 import type { AutoParam, AutoPoint, LaneOwner, Master, Track } from "./types";
+import { msg, t } from "../i18n";
 
 export interface ParamInfo {
   label: string;
@@ -36,7 +37,7 @@ export const cutoffHz = (v: number) => 20 * 1000 ** Math.min(1, Math.max(0, v));
 const FILTER_REST = 1e-3;
 
 export function formatCutoff(v: number, rest: number): string {
-  if (Math.abs(v - rest) < FILTER_REST) return "Off";
+  if (Math.abs(v - rest) < FILTER_REST) return t("Off");
   const hz = cutoffHz(v);
   return hz >= 1000 ? `${(hz / 1000).toFixed(hz >= 10_000 ? 0 : 1)} kHz` : `${Math.round(hz)} Hz`;
 }
@@ -44,15 +45,18 @@ export function formatCutoff(v: number, rest: number): string {
 export const isTrack = (o: LaneOwner): o is Track => "isDrum" in o;
 
 export const AUTO_PARAMS: Record<AutoParam, ParamInfo> = {
-  volume: { label: "Volume", cc: 11, format: percent, rest: () => 1 },
-  pan: { label: "Pan", cc: 10, format: formatPanValue, rest: (t) => (isTrack(t) ? (t.pan + 1) / 2 : 0.5), replaces: "pan" },
-  reverb: { label: "Reverb", cc: 91, format: percent, rest: (t) => (isTrack(t) ? t.reverb : 0), replaces: "reverb" },
-  chorus: { label: "Chorus", cc: 93, format: percent, rest: (t) => (isTrack(t) ? t.chorus : 0), replaces: "chorus" },
-  vibrato: { label: "Vibrato", cc: 1, format: percent, rest: () => 0 },
-  lowpass: { label: "Low-pass", format: (v) => formatCutoff(v, 1), rest: () => 1 },
-  highpass: { label: "High-pass", format: (v) => formatCutoff(v, 0), rest: () => 0 },
-  echo: { label: "Echo", format: percent, rest: () => 0 },
+  volume: { label: msg("Volume"), cc: 11, format: percent, rest: () => 1 },
+  pan: { label: msg("Pan"), cc: 10, format: formatPanValue, rest: (t) => (isTrack(t) ? (t.pan + 1) / 2 : 0.5), replaces: "pan" },
+  reverb: { label: msg("Reverb"), cc: 91, format: percent, rest: (t) => (isTrack(t) ? t.reverb : 0), replaces: "reverb" },
+  chorus: { label: msg("Chorus"), cc: 93, format: percent, rest: (t) => (isTrack(t) ? t.chorus : 0), replaces: "chorus" },
+  vibrato: { label: msg("Vibrato"), cc: 1, format: percent, rest: () => 0 },
+  lowpass: { label: msg("Low-pass"), format: (v) => formatCutoff(v, 1), rest: () => 1 },
+  highpass: { label: msg("High-pass"), format: (v) => formatCutoff(v, 0), rest: () => 0 },
+  echo: { label: msg("Echo"), format: percent, rest: () => 0 },
 };
+
+/** A lane's name in the language in use. */
+export const autoLabel = (param: AutoParam) => t(AUTO_PARAMS[param].label);
 
 /** A track's lanes. */
 export const PARAM_ORDER: AutoParam[] = ["volume", "pan", "reverb", "chorus", "vibrato"];

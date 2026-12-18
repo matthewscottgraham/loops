@@ -18,6 +18,7 @@ import { InlineEdit } from "./InlineEdit";
 import { Menu, Popover, type MenuItem } from "./Popover";
 import { SourceBadge } from "./SourceBadge";
 import { loopSourceInfo, unlinkLoop, updateLoopFromSource, useSongs } from "../state/songs";
+import { t, tn } from "../i18n";
 
 interface LoopInfo {
   pattern: Pattern;
@@ -78,14 +79,14 @@ export function LoopsPanel() {
   return (
     <aside className="loops-panel">
       <div className="loops-head">
-        <span>Loops</span>
+        <span>{t("Loops")}</span>
         <span className="count">{loops.length}</span>
-        <button className="icon ghost" onClick={toggleLoopsPanel} title="Hide the loops panel" aria-label="Hide the loops panel">
+        <button className="icon ghost" onClick={toggleLoopsPanel} title={t("Hide the loops panel")} aria-label={t("Hide the loops panel")}>
           <CloseIcon />
         </button>
       </div>
       <div className="loops-list">
-        {loops.length === 0 && <p className="loops-empty">No loops yet. {coarsePointer ? "Double-tap" : "Double-click"} a track's lane to make one.</p>}
+        {loops.length === 0 && <p className="loops-empty">{coarsePointer ? t("No loops yet. Double-tap a track's lane to make one.") : t("No loops yet. Double-click a track's lane to make one.")}</p>}
         {loops.map((info) => {
           const { pattern } = info;
           const isSelected = info.clipIds.length > 0 && info.clipIds.every((id) => selected.includes(id));
@@ -114,7 +115,7 @@ export function LoopsPanel() {
                 e.preventDefault();
                 setMenu({ info, at: { x: e.clientX, y: e.clientY } });
               }}
-              title={coarsePointer ? "Drag sideways onto a track to place it (linked). Tap to select its clips; double-tap to edit, or its name to rename." : "Drag onto a track to place it (linked). Click to select its clips; double-click to edit, or its name to rename."}
+              title={coarsePointer ? t("Drag sideways onto a track to place it (linked). Tap to select its clips; double-tap to edit, or its name to rename.") : t("Drag onto a track to place it (linked). Click to select its clips; double-click to edit, or its name to rename.")}
             >
               {renaming === pattern.id ? (
                 <InlineEdit
@@ -137,16 +138,16 @@ export function LoopsPanel() {
                 >
                   {pattern.name}
                   {info.uses > 1 && (
-                    <span className="uses" title={`Played by ${info.uses} linked clips`}>
+                    <span className="uses" title={t("Played by {n} linked clips", { n: info.uses })}>
                       <LinkIcon /> {info.uses}
                     </span>
                   )}
                 </div>
               )}
               <div className="loop-meta">
-                {lengthLabel(project, pattern.lengthTicks)} · {pattern.notes.length} note{pattern.notes.length === 1 ? "" : "s"}
+                {lengthLabel(project, pattern.lengthTicks)} · {tn("{n} note", "{n} notes", pattern.notes.length)}
                 {info.tracks.length > 0 && <> · {info.tracks.map((t) => t.name).join(", ")}</>}
-                {sources.get(pattern.id) && <> · from {sources.get(pattern.id)}</>}
+                {sources.get(pattern.id) && <> · {t("from {song}", { song: sources.get(pattern.id) ?? "" })}</>}
               </div>
               <SourceBadge pattern={pattern} />
             </div>
@@ -158,32 +159,32 @@ export function LoopsPanel() {
           <Menu
             onClose={() => setMenu(null)}
             items={[
-              { label: "Edit notes", onSelect: () => openRoll(menu.info.firstClipId) },
-              { label: "Rename", onSelect: () => setRenaming(menu.info.pattern.id) },
-              { label: "Select its clips", onSelect: () => selectClips(menu.info.clipIds) },
+              { label: t("Edit notes"), onSelect: () => openRoll(menu.info.firstClipId) },
+              { label: t("Rename"), onSelect: () => setRenaming(menu.info.pattern.id) },
+              { label: t("Select its clips"), onSelect: () => selectClips(menu.info.clipIds) },
               {
-                label: "Make each clip unique",
+                label: t("Make each clip unique"),
                 disabled: menu.info.uses < 2,
-                title: "Give every clip its own copy of the loop",
-                onSelect: () => edit("Make unique", (d) => makeUnique(d, menu.info.clipIds.slice(1))),
+                title: t("Give every clip its own copy of the loop"),
+                onSelect: () => edit(t("Make unique"), (d) => makeUnique(d, menu.info.clipIds.slice(1))),
               },
               ...(sources.get(menu.info.pattern.id)
                 ? ([
                     "separator",
                     {
-                      label: `Update from ${sources.get(menu.info.pattern.id)}`,
+                      label: t("Update from {song}", { song: sources.get(menu.info.pattern.id) ?? "" }),
                       disabled: !loopSourceInfo(menu.info.pattern)?.changed,
-                      title: "Take the source loop's notes again, replacing edits made here",
+                      title: t("Take the source loop's notes again, replacing edits made here"),
                       onSelect: () => updateLoopFromSource(menu.info.pattern.id),
                     },
-                    { label: "Unlink from source", title: "Keep this loop as it is and stop offering updates", onSelect: () => unlinkLoop(menu.info.pattern.id) },
+                    { label: t("Unlink from source"), title: t("Keep this loop as it is and stop offering updates"), onSelect: () => unlinkLoop(menu.info.pattern.id) },
                   ] as (MenuItem | "separator")[])
                 : []),
               "separator",
               {
-                label: menu.info.uses > 1 ? `Delete loop (${menu.info.uses} clips)` : "Delete loop",
+                label: menu.info.uses > 1 ? t("Delete loop ({n} clips)", { n: menu.info.uses }) : t("Delete loop"),
                 danger: true,
-                onSelect: () => edit("Delete loop", (d) => deletePattern(d, menu.info.pattern.id)),
+                onSelect: () => edit(t("Delete loop"), (d) => deletePattern(d, menu.info.pattern.id)),
               },
             ]}
           />

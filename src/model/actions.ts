@@ -3,6 +3,7 @@
 
 import { barToTick, normalizeMeterMap, normalizeTempoMap } from "./time";
 import { DEFAULT_REVERB, ECHO_DEFAULT, ECHO_LIMITS, newId, type EchoSettings, type Master, type Project, type Track } from "./types";
+import { t } from "../i18n";
 
 export const MIN_BPM = 20;
 export const MAX_BPM = 400;
@@ -134,7 +135,7 @@ export function addTrack(p: Project, opts: { isDrum: boolean; afterId?: string; 
   if (!opts.isDrum && !canAddMelodic(p)) return null;
   const track: Track = {
     id: opts.id ?? newId("trk"),
-    name: uniqueName(p, opts.name ?? (opts.isDrum ? "Drums" : `Track ${p.tracks.length + 1}`)),
+    name: uniqueName(p, opts.name ?? (opts.isDrum ? t("Drums") : t("Track {n}", { n: p.tracks.length + 1 }))),
     color: nextColor(p),
     program: opts.program ?? 0,
     isDrum: opts.isDrum,

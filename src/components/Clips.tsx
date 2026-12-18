@@ -21,6 +21,7 @@ import { NewLoopButton } from "./clips/NewLoopButton";
 import { carriedSpans, previewLanes, snapAtOrBefore } from "./clips/previewClips";
 import { useLaneGestures } from "./clips/useLaneGestures";
 import { useLoopDrop } from "./clips/useLoopDrop";
+import { t } from "../i18n";
 
 export function TrackLanes({ project, k, width }: { project: Project; k: number; width: number }) {
   const selected = useView((s) => s.selectedClipIds);
@@ -89,22 +90,22 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
 
   return (
     <div ref={containerRef}>
-      {project.tracks.map((t, i) => (
-        <Fragment key={t.id}>
+      {project.tracks.map((track, i) => (
+        <Fragment key={track.id}>
         <div className="row track-row">
-          <TrackHeader track={t} index={i} count={project.tracks.length} />
+          <TrackHeader track={track} index={i} count={project.tracks.length} />
           <div
             className="lane clip-lane"
-            onPointerDown={(e) => onLanePointerDown(e, t.id)}
-            onDoubleClick={(e) => onLaneDoubleClick(e, t.id)}
-            onContextMenu={(e) => onLaneContextMenu(e, t.id)}
-            data-track-id={t.id}
-            title={coarsePointer ? "Tap for New loop and Paste. Hold, then drag to select." : "Double-click to add a loop. Drag to select."}
+            onPointerDown={(e) => onLanePointerDown(e, track.id)}
+            onDoubleClick={(e) => onLaneDoubleClick(e, track.id)}
+            onContextMenu={(e) => onLaneContextMenu(e, track.id)}
+            data-track-id={track.id}
+            title={coarsePointer ? t("Tap for New loop and Paste. Hold, then drag to select.") : t("Double-click to add a loop. Drag to select.")}
           >
-            {drop?.trackId === t.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: t.color }} />}
-            {!project.clips.some((c) => c.trackId === t.id) && !drop && <NewLoopButton trackId={t.id} k={k} hint={i === 0 && project.clips.length === 0} />}
+            {drop?.trackId === track.id && <div className="drop-preview" style={{ left: drop.tick * k, width: drop.length * k, borderColor: track.color }} />}
+            {!project.clips.some((c) => c.trackId === track.id) && !drop && <NewLoopButton trackId={track.id} k={k} hint={i === 0 && project.clips.length === 0} />}
             {display.clips
-              .filter((c) => c.trackId === t.id)
+              .filter((c) => c.trackId === track.id)
               .map((c) => {
                 const pattern = display.patterns[c.patternId];
                 if (!pattern) return null;
@@ -116,10 +117,10 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
                     songKey={project.key}
                     keyChanges={project.keyChanges}
                     k={k}
-                    color={t.color}
-                    drum={t.isDrum}
+                    color={track.color}
+                    drum={track.isDrum}
                     linked={(linkCounts.get(c.patternId) ?? 0) > 1}
-                    dim={t.mute}
+                    dim={track.mute}
                     selected={selected.includes(c.id) && !c.ghost}
                     ghost={!!c.ghost}
                     dragging={!!c.dragging}
@@ -134,8 +135,8 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
               })}
           </div>
         </div>
-        {openLanes(project, t.id).map((param, slot, lanes) => (
-          <AutomationLane key={param} owner={{ id: t.id, owner: t, name: t.name, color: t.color }} param={param} slot={slot} lanes={lanes} k={k} width={width} carry={carried.get(t.id)} />
+        {openLanes(project, track.id).map((param, slot, lanes) => (
+          <AutomationLane key={param} owner={{ id: track.id, owner: track, name: track.name, color: track.color }} param={param} slot={slot} lanes={lanes} k={k} width={width} carry={carried.get(track.id)} />
         ))}
         </Fragment>
       ))}
@@ -152,9 +153,9 @@ export function TrackLanes({ project, k, width }: { project: Project; k: number;
           <Menu
             onClose={() => setLaneMenu(null)}
             items={[
-              { label: "New loop here", onSelect: () => newLoop(laneMenu.trackId, laneMenu.tick) },
+              { label: t("New loop here"), onSelect: () => newLoop(laneMenu.trackId, laneMenu.tick) },
               {
-                label: "Paste here",
+                label: t("Paste here"),
                 shortcut: "⌘V",
                 onSelect: () => clipEdits.paste({ trackId: laneMenu.trackId, tick: laneMenu.tick }),
                 disabled: !clipEdits.hasClipboard(),

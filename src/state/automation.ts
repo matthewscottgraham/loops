@@ -4,7 +4,7 @@
 // keyed by owner: a track's or bus's id, or MASTER_ID for the master's lanes.
 
 import { create } from "zustand";
-import {
+import { autoLabel,
   addPoint,
   clearLane,
   copyPoints,
@@ -23,6 +23,7 @@ import { MASTER_ID, type AutoParam, type AutoPoint, type LaneOwner, type Project
 import { useProject } from "./project";
 import { useTransport } from "./transport";
 import { selectClips, selectTrack, setFocus, useView } from "./view";
+import { t, tn } from "../i18n";
 
 export interface LaneRef {
   /** The lane's owner: a track's id, or MASTER_ID. */
@@ -143,7 +144,8 @@ export function selectPoint(ref: PointRef, add = false) {
 
 export const isPointSelected = (sel: PointSelection | null, ref: PointRef) => !!sel && sameLane(sel, ref) && sel.indices.includes(ref.index);
 
-const label = (param: AutoParam) => `${param} automation`;
+/** A lane's name for undo labels, as in "Add volume automation point". */
+const label = (param: AutoParam) => autoLabel(param).toLowerCase();
 const playhead = () => {
   const s = useTransport.getState();
   return Math.round(s.playing ? s.displayTick : s.cursorTick);
@@ -153,7 +155,7 @@ export const automationEdits = {
   /** Add a point and select it; returns its index. */
   add(trackId: string, param: AutoParam, tick: number, value: number): number {
     let index = -1;
-    edit(`Add ${label(param)} point`, (d) => {
+    edit(t("Add {param} automation point", { param: label(param) }), (d) => {
       const t = trackById(d, trackId);
       if (t) index = addPoint(t, param, { tick, value });
     });
@@ -168,7 +170,7 @@ export const automationEdits = {
    */
   moveFrom(ref: LaneRef, from: AutoPoint[], indices: number[], dTick: number, dValue: number, gesture: string): number[] {
     const moved = movedPoints(from, indices, dTick, dValue);
-    edit(`Move ${label(ref.param)}`, (d) => {
+    edit(t("Move {param} automation", { param: label(ref.param) }), (d) => {
       const t = trackById(d, ref.trackId);
       if (t) setLanePoints(t, ref.param, moved.points);
     }, { coalesceKey: `auto:${gesture}` });
@@ -183,14 +185,14 @@ export const automationEdits = {
     const b = pts[ref.index + 1];
     if (!a || !b) return;
     const curve = curveThrough(a.value, b.value, mid);
-    edit("Bend automation", (d) => {
+    edit(t("Bend automation"), (d) => {
       const t = trackById(d, ref.trackId);
       if (t) setPointCurve(t, ref.param, ref.index, curve);
     }, { coalesceKey: `auto:${gesture}` });
   },
 
   straighten(ref: PointRef) {
-    edit("Straighten automation", (d) => {
+    edit(t("Straighten automation"), (d) => {
       const t = trackById(d, ref.trackId);
       if (t) setPointCurve(t, ref.param, ref.index, 0);
     });
@@ -198,7 +200,7 @@ export const automationEdits = {
 
   remove(ref: LaneRef, indices: number[]) {
     if (!indices.length) return;
-    edit(`Delete ${label(ref.param)} point${indices.length > 1 ? "s" : ""}`, (d) => {
+    edit(tn("Delete {param} automation point", "Delete {param} automation points", indices.length, { param: label(ref.param) }), (d) => {
       const t = trackById(d, ref.trackId);
       if (t) deletePoints(t, ref.param, indices);
     });
@@ -206,14 +208,14 @@ export const automationEdits = {
   },
 
   setStep(ref: PointRef, step: boolean) {
-    edit(step ? "Hold automation value" : "Ramp automation value", (d) => {
+    edit(step ? t("Hold automation value") : t("Ramp automation value"), (d) => {
       const t = trackById(d, ref.trackId);
       if (t) setPointStep(t, ref.param, ref.index, step);
     });
   },
 
   clear(trackId: string, param: AutoParam) {
-    edit(`Clear ${label(param)}`, (d) => {
+    edit(t("Clear {param} automation", { param: label(param) }), (d) => {
       const t = trackById(d, trackId);
       if (t) clearLane(t, param);
     });
@@ -246,7 +248,7 @@ export const automationEdits = {
     const target = selected ?? lane;
     if (!clipboard.length || !target || !trackById(project(), target.trackId)) return false;
     let indices: number[] = [];
-    edit(`Paste ${label(target.param)}`, (d) => {
+    edit(t("Paste {param} automation", { param: label(target.param) }), (d) => {
       const t = trackById(d, target.trackId);
       if (t) indices = pastePoints(t, target.param, clipboard, at);
     });
@@ -272,7 +274,7 @@ export const automationEdits = {
     const bar = barTicksFor(p.ppq, meterAtBar(p.meterMap, tickToPosition(p.ppq, p.meterMap, first).bar));
     const clip = copyPoints(pts, sel.indices);
     let indices: number[] = [];
-    edit(`Duplicate ${label(sel.param)}`, (d) => {
+    edit(t("Duplicate {param} automation", { param: label(sel.param) }), (d) => {
       const t = trackById(d, sel.trackId);
       if (t) indices = pastePoints(t, sel.param, clip, first + Math.max(1, Math.ceil((span + 1) / bar)) * bar);
     });

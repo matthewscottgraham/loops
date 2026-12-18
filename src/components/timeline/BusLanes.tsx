@@ -14,6 +14,7 @@ import { InlineEdit } from "../InlineEdit";
 import { Menu, Popover } from "../Popover";
 import { levelFill } from "../rangeFill";
 import { AutomationLane, type LaneOwnerView } from "./AutomationLane";
+import { t, tn } from "../../i18n";
 
 export function BusLanes({ project, bus, k, width }: { project: Project; bus: Bus; k: number; width: number }) {
   const edit = useProject((s) => s.edit);
@@ -34,12 +35,12 @@ export function BusLanes({ project, bus, k, width }: { project: Project; bus: Bu
               width={90}
               onCommit={(name) => {
                 setRenaming(false);
-                edit("Rename bus", (d) => renameBus(d, bus.id, name));
+                edit(t("Rename bus"), (d) => renameBus(d, bus.id, name));
               }}
               onCancel={() => setRenaming(false)}
             />
           ) : (
-            <span className="bus-name" title="Double-click to rename" onDoubleClick={() => setRenaming(true)}>
+            <span className="bus-name" title={t("Double-click to rename")} onDoubleClick={() => setRenaming(true)}>
               {bus.name}
             </span>
           )}
@@ -51,24 +52,24 @@ export function BusLanes({ project, bus, k, width }: { project: Project; bus: Bu
             value={bus.volume}
             className="vol bus-vol"
             style={levelFill(bus.volume)}
-            aria-label={`${bus.name} volume`}
+            aria-label={t("{bus} volume", { bus: bus.name })}
             aria-valuetext={formatDb(bus.volume)}
-            title={`Volume ${formatDb(bus.volume)} (double-click to reset)`}
-            onChange={(e) => edit("Bus volume", (d) => setBusVolume(d, bus.id, Number(e.target.value)), { coalesceKey: `bus-vol:${bus.id}` })}
-            onDoubleClick={() => edit("Bus volume", (d) => setBusVolume(d, bus.id, 1))}
+            title={t("Volume {db} (double-click to reset)", { db: formatDb(bus.volume) })}
+            onChange={(e) => edit(t("Bus volume"), (d) => setBusVolume(d, bus.id, Number(e.target.value)), { coalesceKey: `bus-vol:${bus.id}` })}
+            onDoubleClick={() => edit(t("Bus volume"), (d) => setBusVolume(d, bus.id, 1))}
           />
           <button
             className={`ms auto ${automated ? "flagged" : ""} ${open ? "on" : ""}`}
             onClick={() => toggleAutomation(bus.id)}
-            aria-label={`Automation for ${bus.name}: filters and echo`}
+            aria-label={t("Automation for {bus}: filters and echo", { bus: bus.name })}
             aria-expanded={open}
-            title={`${open ? "Hide" : "Show"} ${bus.name}'s lanes`}
+            title={open ? t("Hide {bus}'s lanes", { bus: bus.name }) : t("Show {bus}'s lanes", { bus: bus.name })}
           >
             A
           </button>
           <button
             className="ghost auto-more"
-            aria-label={`Options for ${bus.name}`}
+            aria-label={t("Options for {bus}", { bus: bus.name })}
             aria-haspopup="menu"
             aria-expanded={!!at}
             onClick={(e) => {
@@ -82,9 +83,9 @@ export function BusLanes({ project, bus, k, width }: { project: Project; bus: Bu
             <Popover at={at} onClose={() => setAt(null)}>
               <Menu
                 items={[
-                  { label: "Rename", onSelect: () => setRenaming(true) },
+                  { label: t("Rename"), onSelect: () => setRenaming(true) },
                   "separator",
-                  { label: "Delete bus", onSelect: () => edit("Delete bus", (d) => removeBus(d, bus.id)), danger: true, title: "Its tracks go straight to the master" },
+                  { label: t("Delete bus"), onSelect: () => edit(t("Delete bus"), (d) => removeBus(d, bus.id)), danger: true, title: t("Its tracks go straight to the master") },
                 ]}
                 onClose={() => setAt(null)}
               />
@@ -92,7 +93,7 @@ export function BusLanes({ project, bus, k, width }: { project: Project; bus: Bu
           )}
         </div>
         <div className="lane master-lane">
-          {!open && <span className="master-hint">{tracks ? `${tracks} track${tracks === 1 ? "" : "s"} · A for filters and echo` : "No tracks yet: choose it in a track's ⋯ menu"}</span>}
+          {!open && <span className="master-hint">{tracks ? tn("{n} track · A for filters and echo", "{n} tracks · A for filters and echo", tracks) : t("No tracks yet: choose it in a track's ⋯ menu")}</span>}
         </div>
       </div>
       {lanes.map((param, slot) => (

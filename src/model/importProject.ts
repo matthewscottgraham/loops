@@ -14,6 +14,7 @@ import { canAddMelodic, nextColor, uniqueName } from "./actions";
 import { loopHash } from "./songs";
 import { barToTick, tickToBar } from "./time";
 import { newId, type Automation, type Pattern, type Project, type Track } from "./types";
+import { t } from "../i18n";
 
 export interface SourceLoop {
   id: string;
@@ -114,7 +115,7 @@ export function importFromProject(p: Project, src: Project, plan: ImportPlan): I
   /** A track here set up like `from` (instrument, mix, effects); automation only when asked. Null when no channel is free. */
   const makeTrack = (from: Track, automation: boolean): Track | null => {
     if (!from.isDrum && !canAddMelodic(p)) {
-      outcome.skipped.push(`${from.name}: there's no room for another instrument track.`);
+      outcome.skipped.push(t("{track}: there's no room for another instrument track.", { track: from.name }));
       return null;
     }
     const used = new Set(p.tracks.map((t) => t.color));
@@ -148,7 +149,7 @@ export function importFromProject(p: Project, src: Project, plan: ImportPlan): I
   const sources = describeSource(src);
   const target = plan.target ? p.tracks.find((t) => t.id === plan.target) : undefined;
   if (plan.target && !target) {
-    if (plan.loops.length) outcome.skipped.push("The track chosen for the loops isn't there any more.");
+    if (plan.loops.length) outcome.skipped.push(t("The track chosen for the loops isn't there any more."));
     return outcome;
   }
   /** Where the next loop goes on each track here. */

@@ -3,6 +3,7 @@
 
 import { adoptLoopKeys } from "./loopKeys";
 import { DEFAULT_REVERB, PPQ, newId, type ChordPart, type ChordRhythm, type Clip, type Note, type Pattern, type Project, type Track } from "./types";
+import { t } from "../i18n";
 
 const BAR = PPQ * 4;
 
@@ -62,16 +63,16 @@ export function createDemoProject(): Project {
   const track = (name: string, color: string, program: number, isDrum: boolean, volume: number, pan: number): Track => ({
     id: newId("trk"), name, color, program, isDrum, volume, pan, mute: false, solo: false, reverb: DEFAULT_REVERB, chorus: 0,
   });
-  const drums = track("Drums", "#e2b33d", 0, true, 0.85, 0);
-  const bass = track("Bass", "#4f97ef", 33, false, 0.85, 0);
-  const keys = track("Keys", "#6fbf5f", 4, false, 0.6, -0.3);
-  const lead = track("Lead", "#a979e6", 11, false, 0.7, 0.3);
+  const drums = track(t("Drums"), "#e2b33d", 0, true, 0.85, 0);
+  const bass = track(t("Bass"), "#4f97ef", 33, false, 0.85, 0);
+  const keys = track(t("Keys"), "#6fbf5f", 4, false, 0.6, -0.3);
+  const lead = track(t("Lead"), "#a979e6", 11, false, 0.7, 0.3);
 
   const pattern = (name: string, bars: number, notes: Note[]): Pattern => ({ id: newId("pat"), name, lengthTicks: bars * BAR, notes });
-  const pDrums = pattern("Beat", 1, drumNotes);
-  const pBass = pattern("Bass line", 4, bassNotes);
-  const pKeys: Pattern = { ...pattern("Chords", 4, []), chords: keyChords.map((c) => ({ ...c, id: newId("chord") })), chordRhythm: structuredClone(keyRhythm) };
-  const pLead = pattern("Melody", 4, leadNotes);
+  const pDrums = pattern(t("Beat|loop name"), 1, drumNotes);
+  const pBass = pattern(t("Bass line"), 4, bassNotes);
+  const pKeys: Pattern = { ...pattern(t("Chords"), 4, []), chords: keyChords.map((c) => ({ ...c, id: newId("chord") })), chordRhythm: structuredClone(keyRhythm) };
+  const pLead = pattern(t("Melody"), 4, leadNotes);
 
   const clip = (t: Track, p: Pattern, startBar: number, bars: number): Clip => ({
     id: newId("clip"), trackId: t.id, patternId: p.id, startTick: startBar * BAR, lengthTicks: bars * BAR, offsetTicks: 0,
@@ -99,8 +100,8 @@ export function createDemoProject(): Project {
     key: { root: 9, scale: "minor" },
     keyChanges: [],
     sections: [
-      { id: newId("sec"), tick: 0, name: "Intro" },
-      { id: newId("sec"), tick: 4 * BAR, name: "Theme" },
+      { id: newId("sec"), tick: 0, name: t("Intro") },
+      { id: newId("sec"), tick: 4 * BAR, name: t("Theme") },
     ],
   };
   adoptLoopKeys(project);

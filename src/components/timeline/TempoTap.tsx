@@ -8,6 +8,7 @@ import { bpmAt } from "../../model/time";
 import { useProject } from "../../state/project";
 import { useTransport } from "../../state/transport";
 import { Popover } from "../Popover";
+import { t } from "../../i18n";
 
 /** The Tempo header's Tap button and its panel. */
 export function TempoTap() {
@@ -29,24 +30,24 @@ export function TempoTap() {
         className={`small ghost tempo-tap ${at ? "open" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={!!at}
-        title="Tap, halve or double the tempo at the cursor"
+        title={t("Tap, halve or double the tempo at the cursor")}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: r.left, y: r.bottom + 6 });
         }}
       >
-        Tap
+        {t("Tap")}
       </button>
       {at && (
         <Popover at={at} onClose={() => setAt(null)} anchor={button.current}>
           <div className="tempo-panel">
-            <TapPad onTempo={(v) => setTempo("Tap tempo", () => v, "tap")} />
+            <TapPad onTempo={(v) => setTempo(t("Tap tempo"), () => v, "tap")} />
             <div className="tempo-steps">
-              <button onClick={() => setTempo("Halve tempo", (b) => b / 2)} title="Halve the tempo at the cursor">
-                ½ Half
+              <button onClick={() => setTempo(t("Halve tempo"), (b) => b / 2)} title={t("Halve the tempo at the cursor")}>
+                {t("½ Half")}
               </button>
-              <button onClick={() => setTempo("Double tempo", (b) => b * 2)} title="Double the tempo at the cursor">
-                2× Double
+              <button onClick={() => setTempo(t("Double tempo"), (b) => b * 2)} title={t("Double the tempo at the cursor")}>
+                {t("2× Double")}
               </button>
             </div>
           </div>
@@ -78,10 +79,10 @@ function TapPad({ onTempo }: { onTempo: (bpm: number) => void }) {
         e.preventDefault();
         tap();
       }}
-      title="Tap along to set the tempo at the cursor"
+      title={t("Tap along to set the tempo at the cursor")}
     >
-      Tap
-      <span className="tap-hint">{count === 0 ? "in time with the beat" : count === 1 ? "keep tapping…" : `${count} taps`}</span>
+      {t("Tap")}
+      <span className="tap-hint">{count === 0 ? t("in time with the beat") : count === 1 ? t("keep tapping…") : t("{n} taps", { n: count })}</span>
     </button>
   );
 }

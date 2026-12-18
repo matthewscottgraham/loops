@@ -12,6 +12,7 @@ import { RollEditor } from "./pianoRoll/RollEditor";
 import { RollToolbar } from "./pianoRoll/RollToolbar";
 import { StepGrid } from "./StepGrid";
 import { ToolCard, ToolShelf } from "./ToolShelf";
+import { t } from "../i18n";
 
 export function PianoRoll() {
   const clipId = useRoll((s) => s.clipId);
@@ -74,5 +75,5 @@ function ResizeHandle() {
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
   };
-  return <div className="roll-resize" onPointerDown={onPointerDown} title="Drag to resize the editor" />;
+  return <div className="roll-resize" onPointerDown={onPointerDown} title={t("Drag to resize the editor")} />;
 }

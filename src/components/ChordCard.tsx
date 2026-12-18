@@ -29,6 +29,7 @@ import { coarsePointer } from "../compact";
 import { dropTargets, startDragOut } from "../dragOut";
 import { PlayIcon } from "./Icons";
 import { chordNotes, degreeOf, lengthAt } from "./chordTool";
+import { t } from "../i18n";
 
 const ARP_RATES = ROLL_GRIDS;
 /** Longest a preview plays for. */
@@ -104,8 +105,8 @@ export function ChordCard({ target }: { target: RollTarget }) {
 
   const add = () => {
     silence();
-    if (chordsView) return chordEdits.add(partFields(c), insertTick, length, `Add ${name}`);
-    noteEdits.insertChord(notes, length, c.mode === "chord" ? `Add ${name} chord` : `Add ${name} arpeggio`);
+    if (chordsView) return chordEdits.add(partFields(c), insertTick, length, t("Add {name}", { name }));
+    noteEdits.insertChord(notes, length, c.mode === "chord" ? t("Add {name} chord", { name }) : t("Add {name} arpeggio", { name }));
   };
 
   /** Chords view: drag a chord into the chord lane. */
@@ -130,7 +131,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
       onDrop: (x, y) => {
         dropTargets.chordPart?.preview(null);
         const s = spot(x, y);
-        if (s) chordEdits.add(part, s.tick, s.len, `Add ${degreeLabel(keyAt(project, clip.startTick + s.tick), part)}`);
+        if (s) chordEdits.add(part, s.tick, s.len, t("Add {name}", { name: degreeLabel(keyAt(project, clip.startTick + s.tick), part) }));
       },
       onCancel: () => dropTargets.chordPart?.preview(null),
     });
@@ -142,7 +143,6 @@ export function ChordCard({ target }: { target: RollTarget }) {
    */
   const drag = (e: React.PointerEvent, settings: ChordSettings) => {
     if (chordsView) return dragPart(e, settings);
-    const word = settings.mode === "chord" ? "chord" : "arpeggio";
     let last: { tick: number; octave: number } | null = null;
     const build = (x: number, y: number) => {
       const spot = dropTargets.chord?.at(x, y);
@@ -178,7 +178,7 @@ export function ChordCard({ target }: { target: RollTarget }) {
         noteEdits.insertChord(
           b.notes.map((n) => ({ ...n, startTick: n.startTick - b.tick })),
           b.len,
-          `Add ${b.label} ${word}`,
+          settings.mode === "chord" ? t("Add {name} chord", { name: b.label }) : t("Add {name} arpeggio", { name: b.label }),
           b.tick,
         );
       },
@@ -190,11 +190,12 @@ export function ChordCard({ target }: { target: RollTarget }) {
   };
   const dragHint = chordsView
     ? coarsePointer
-      ? "drag sideways into the chord lane to place it"
-      : "drag into the chord lane to place it"
+      ? t("drag sideways into the chord lane to place it")
+      : t("drag into the chord lane to place it")
     : coarsePointer
-      ? "drag sideways onto the grid to place it"
-      : "drag onto the grid to place it";
+      ? t("drag sideways onto the grid to place it")
+      : t("drag onto the grid to place it");
+  const addHint = t("Add at the dashed marker, or {drag}", { drag: dragHint });
   /** The settings with one of the key's chords chosen. */
   const withDegree = (degree: number): ChordSettings => ({ ...c, degree, shift: 0, quality: null, inversion: 0 });
 
@@ -203,20 +204,20 @@ export function ChordCard({ target }: { target: RollTarget }) {
       {!chordsView && (
         <div className="segmented full">
           <button className={c.mode === "chord" ? "on" : ""} aria-pressed={c.mode === "chord"} onClick={() => change({ mode: "chord" })}>
-            Chord
+            {t("Chord")}
           </button>
           <button className={c.mode === "arp" ? "on" : ""} aria-pressed={c.mode === "arp"} onClick={() => change({ mode: "arp" })}>
-            Arpeggio
+            {t("Arpeggio")}
           </button>
         </div>
       )}
 
-      <div className="card-section" title={`Chords in ${keyName(degreeKey)}. Click to choose, double-click to add, ${dragHint}`}>
+      <div className="card-section" title={t("Chords in {key}. Click to choose, double-click to add, {drag}", { key: keyName(degreeKey), drag: dragHint })}>
         <div className="card-label">
-          {key ? `In ${keyName(key)} at the marker` : "No key chosen: notes shown in C major"}
-          <label className="inline-check" title="Use seventh chords for the key's chords">
+          {key ? t("In {key} at the marker", { key: keyName(key) }) : t("No key chosen: notes shown in C major")}
+          <label className="inline-check" title={t("Use seventh chords for the key's chords")}>
             <input type="checkbox" checked={c.sevenths} onChange={(e) => change({ sevenths: e.target.checked })} />
-            7ths
+            {t("7ths")}
           </label>
         </div>
         <div className="degrees">
@@ -237,10 +238,10 @@ export function ChordCard({ target }: { target: RollTarget }) {
       </div>
 
       <div className="card-grid">
-        <span className="card-label">Voicing</span>
+        <span className="card-label">{t("Voicing")}</span>
         <span className="card-controls">
-          <label title="Octave of the root (4 is middle C's)">
-            Octave
+          <label title={t("Octave of the root (4 is middle C's)")}>
+            {t("Octave")}
             <select value={c.octave} onChange={(e) => change({ octave: Number(e.target.value) })}>
               {[1, 2, 3, 4, 5, 6, 7].map((o) => (
                 <option key={o} value={o}>
@@ -249,12 +250,12 @@ export function ChordCard({ target }: { target: RollTarget }) {
               ))}
             </select>
           </label>
-          <label title="Inversion: which chord note is at the bottom">
-            Inversion
+          <label title={t("Inversion: which chord note is at the bottom")}>
+            {t("Inversion")}
             <select value={c.inversion} onChange={(e) => change({ inversion: Number(e.target.value) })}>
               {Array.from({ length: inversions }, (_, i) => (
                 <option key={i} value={i}>
-                  {i === 0 ? "Root" : i === 1 ? "1st" : i === 2 ? "2nd" : i === 3 ? "3rd" : `${i}th`}
+                  {i === 0 ? t("Root") : i === 1 ? t("1st") : i === 2 ? t("2nd") : i === 3 ? t("3rd") : t("{n}th", { n: i })}
                 </option>
               ))}
             </select>
@@ -263,31 +264,31 @@ export function ChordCard({ target }: { target: RollTarget }) {
 
         {c.mode === "arp" && !chordsView && (
           <>
-            <span className="card-label">Pattern</span>
+            <span className="card-label">{t("Pattern")}</span>
             <span className="card-controls">
-              <select className="grow" value={c.pattern} onChange={(e) => change({ pattern: e.target.value as ArpPattern })} title="Order the notes play in" aria-label="Pattern">
+              <select className="grow" value={c.pattern} onChange={(e) => change({ pattern: e.target.value as ArpPattern })} title={t("Order the notes play in")} aria-label={t("Pattern")}>
                 {Object.entries(ARP_PATTERNS).map(([id, label]) => (
                   <option key={id} value={id}>
-                    {label}
+                    {t(label)}
                   </option>
                 ))}
               </select>
             </span>
-            <span className="card-label">Rate</span>
+            <span className="card-label">{t("Rate")}</span>
             <span className="card-controls">
-              <select value={c.rate} onChange={(e) => change({ rate: e.target.value as RollGrid })} title="Note length of the arpeggio" aria-label="Rate">
+              <select value={c.rate} onChange={(e) => change({ rate: e.target.value as RollGrid })} title={t("Note length of the arpeggio")} aria-label={t("Rate")}>
                 {ARP_RATES.map((r) => (
                   <option key={r} value={r}>
                     {gridLabel(r)}
                   </option>
                 ))}
               </select>
-              <label title="How many octaves the arpeggio climbs">
-                Range
+              <label title={t("How many octaves the arpeggio climbs")}>
+                {t("Range")}
                 <select value={c.range} onChange={(e) => change({ range: Number(e.target.value) })}>
                   {[1, 2, 3].map((r) => (
                     <option key={r} value={r}>
-                      {r} oct
+                      {r} {t("oct")}
                     </option>
                   ))}
                 </select>
@@ -296,9 +297,9 @@ export function ChordCard({ target }: { target: RollTarget }) {
           </>
         )}
 
-        <span className="card-label">Length</span>
+        <span className="card-label">{t("Length")}</span>
         <span className="card-controls">
-          <select value={c.length} onChange={(e) => setChord({ length: e.target.value as ChordLength })} title="How long the chord or arpeggio lasts" aria-label="Length">
+          <select value={c.length} onChange={(e) => setChord({ length: e.target.value as ChordLength })} title={t("How long the chord or arpeggio lasts")} aria-label={t("Length")}>
             {Object.entries(CHORD_LENGTHS).map(([id, label]) => (
               <option key={id} value={id}>
                 {label}
@@ -308,19 +309,19 @@ export function ChordCard({ target }: { target: RollTarget }) {
         </span>
       </div>
       <div className="card-footer">
-        <span className="chord-notes" title={`Notes in the chord: ${chordName(resolved.root, resolved.typeId)} at the marker`}>
+        <span className="chord-notes" title={t("Notes in the chord: {chord} at the marker", { chord: chordName(resolved.root, resolved.typeId) })}>
           {pitches.map(pitchName).join(" ")}
         </span>
-        <button className="small" onClick={() => preview(chordsView ? blockChord(pitches, length, velocity) : notes)} title="Hear it" aria-label="Preview">
+        <button className="small" onClick={() => preview(chordsView ? blockChord(pitches, length, velocity) : notes)} title={t("Hear it")} aria-label={t("Preview")}>
           <PlayIcon size={11} />
         </button>
         <button
           className="primary chord-add"
           onPointerDown={(e) => drag(e, c)}
           onClick={add}
-          title={`Add at the dashed marker, or ${dragHint}`}
+          title={addHint}
         >
-          Add {name}
+          {t("Add {name}", { name })}
         </button>
       </div>
     </div>

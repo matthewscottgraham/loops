@@ -26,6 +26,7 @@ import { newId, type ChordPart, type Clip, type Pattern, type Project, type Trac
 import { useProject } from "./project";
 import { auditionDisplayTick, stopAudition, useTransport } from "./transport";
 import { selectClips, setFocus, useView } from "./view";
+import { t } from "../i18n";
 
 export const MIN_ROLL_PX_PER_QUARTER = 12;
 export const MAX_ROLL_PX_PER_QUARTER = 600;
@@ -200,8 +201,8 @@ export const setChordView = (chordView: RollState["chordView"]) =>
   set((s) => ({ chordView, selectedNoteIds: [], selectedChordIds: [], card: chordView === "chords" ? "chord" : s.card === "chord" ? null : s.card }));
 /** The Chords view is showing (instrument tracks only). */
 export const chordViewActive = () => {
-  const t = rollTarget();
-  return !!t && !t.track.isDrum && get().chordView === "chords";
+  const target = rollTarget();
+  return !!target && !target.track.isDrum && get().chordView === "chords";
 };
 export const setGrid = (grid: RollGrid) => set({ grid });
 export const setRollHeight = (height: number) => set({ height: Math.max(160, Math.min(window.innerHeight - 160, height)) });
@@ -242,7 +243,7 @@ const viewCache = new WeakMap<Project, Map<string, RollTarget>>();
 export function rollTarget(project = useProject.getState().project, clipId = get().clipId): RollTarget | null {
   const clip = clipId ? project.clips.find((c) => c.id === clipId) : undefined;
   const stored = clip && project.patterns[clip.patternId];
-  const track = clip && project.tracks.find((t) => t.id === clip.trackId);
+  const track = clip && project.tracks.find((target) => target.id === clip.trackId);
   if (!clip || !stored || !track) return null;
   const key = editKey(project, clip, track);
   const pattern = key && stored.key ? patternInKey(stored, key) : stored;
@@ -263,14 +264,14 @@ export function rollTarget(project = useProject.getState().project, clipId = get
  * One undo step. False if no loop is open.
  */
 export function editLoop(label: string, fn: (d: Project, patternId: string) => void, opts?: { coalesceKey?: string }): boolean {
-  const t = rollTarget();
-  if (!t) return false;
-  const key = editKey(t.project, t.clip, t.track);
+  const target = rollTarget();
+  if (!target) return false;
+  const key = editKey(target.project, target.clip, target.track);
   useProject.getState().edit(
     label,
     (d) => {
-      if (key) rehomePattern(d, t.pattern.id, key);
-      fn(d, t.pattern.id);
+      if (key) rehomePattern(d, target.pattern.id, key);
+      fn(d, target.pattern.id);
     },
     opts,
   );
@@ -282,18 +283,18 @@ export function editLoop(label: string, fn: (d: Project, patternId: string) => v
  * labelling the loop's notes as in it (they sound the same). One undo step.
  */
 export function applyFoundKey(key: Key): boolean {
-  const t = rollTarget();
-  if (!t || t.track.isDrum) return false;
-  return editLoop(`Set key to ${keyName(key)}`, (d, pid) => keyFromLoop(d, pid, t.clip.startTick, key));
+  const target = rollTarget();
+  if (!target || target.track.isDrum) return false;
+  return editLoop(t("Set key to {key}", { key: keyName(key) }), (d, pid) => keyFromLoop(d, pid, target.clip.startTick, key));
 }
 
 /** Where the audition, or the song playhead inside this clip, is in pattern ticks. */
-export function playheadInPattern(t: RollTarget): number | null {
+export function playheadInPattern(target: RollTarget): number | null {
   const tr = useTransport.getState();
-  if (tr.auditionClipId === t.clip.id) return auditionDisplayTick();
+  if (tr.auditionClipId === target.clip.id) return auditionDisplayTick();
   if (!tr.playing) return null;
   const tick = tr.displayTick;
-  const { clip, pattern } = t;
+  const { clip, pattern } = target;
   if (tick < clip.startTick || tick >= clip.startTick + clip.lengthTicks || pattern.lengthTicks <= 0) return null;
   return (tick - clip.startTick + clip.offsetTicks) % pattern.lengthTicks;
 }
@@ -302,9 +303,9 @@ export const gridTicksNow = () => rollGridTicks(useProject.getState().project.pp
 
 /** Selected note ids that still exist in the edited pattern. */
 export function selectedNotes(): string[] {
-  const t = rollTarget();
-  if (!t) return [];
-  const ids = new Set(t.pattern.notes.map((n) => n.id));
+  const target = rollTarget();
+  if (!target) return [];
+  const ids = new Set(target.pattern.notes.map((n) => n.id));
   return get().selectedNoteIds.filter((id) => ids.has(id));
 }
 
@@ -345,22 +346,22 @@ export const chordEdits = {
    * rather than changing this one.
    */
   add(chord: ChordPartFields, at: number, lengthTicks: number, label: string) {
-    const t = rollTarget();
-    if (!t) return;
+    const target = rollTarget();
+    if (!target) return;
     const id = newId("chord");
     editPattern(label, (d, pid) => addChordPart(d, pid, { id, ...chord, startTick: at, lengthTicks }));
     const next = at + Math.round(lengthTicks);
-    set({ selectedChordIds: [], insertTick: next >= t.pattern.lengthTicks ? 0 : next });
+    set({ selectedChordIds: [], insertTick: next >= target.pattern.lengthTicks ? 0 : next });
   },
   selected(): string[] {
-    const t = rollTarget();
-    const ids = new Set((t?.pattern.chords ?? []).map((c) => c.id));
+    const target = rollTarget();
+    const ids = new Set((target?.pattern.chords ?? []).map((c) => c.id));
     return get().selectedChordIds.filter((id) => ids.has(id));
   },
   deleteSelected() {
     const ids = chordEdits.selected();
     if (!ids.length) return false;
-    editPattern(ids.length > 1 ? "Delete chords" : "Delete chord", (d, pid) => deleteChordParts(d, pid, ids));
+    editPattern(ids.length > 1 ? t("Delete chords") : t("Delete chord"), (d, pid) => deleteChordParts(d, pid, ids));
     set({ selectedChordIds: [] });
     return true;
   },
@@ -368,15 +369,15 @@ export const chordEdits = {
     const ids = chordEdits.selected();
     if (!ids.length) return;
     const created = ids.map(() => newId("chord"));
-    editPattern(ids.length > 1 ? "Duplicate chords" : "Duplicate chord", (d, pid) => duplicateChordParts(d, pid, ids, created));
+    editPattern(ids.length > 1 ? t("Duplicate chords") : t("Duplicate chord"), (d, pid) => duplicateChordParts(d, pid, ids, created));
     set({ selectedChordIds: created });
   },
   selectAll() {
     set({ selectedChordIds: (rollTarget()?.pattern.chords ?? []).map((c) => c.id) });
   },
   copy() {
-    const t = rollTarget();
-    const data = t && copyChordParts(t.pattern, chordEdits.selected());
+    const target = rollTarget();
+    const data = target && copyChordParts(target.pattern, chordEdits.selected());
     if (!data) return false;
     chordClipboard = data;
     return true;
@@ -384,7 +385,7 @@ export const chordEdits = {
   cut() {
     const ids = chordEdits.selected();
     if (!chordEdits.copy()) return false;
-    editPattern(ids.length > 1 ? "Cut chords" : "Cut chord", (d, pid) => deleteChordParts(d, pid, ids));
+    editPattern(ids.length > 1 ? t("Cut chords") : t("Cut chord"), (d, pid) => deleteChordParts(d, pid, ids));
     set({ selectedChordIds: [] });
     return true;
   },
@@ -395,7 +396,7 @@ export const chordEdits = {
     if (!data || !rollTarget()) return false;
     const ids = data.chords.map(() => newId("chord"));
     let created: string[] = [];
-    editPattern(ids.length > 1 ? "Paste chords" : "Paste chord", (d, pid) => void (created = pasteChordParts(d, pid, data, get().insertTick, ids)));
+    editPattern(ids.length > 1 ? t("Paste chords") : t("Paste chord"), (d, pid) => void (created = pasteChordParts(d, pid, data, get().insertTick, ids)));
     set({ selectedChordIds: created });
     return true;
   },
@@ -403,16 +404,16 @@ export const chordEdits = {
   updateSelected(patch: Partial<ChordPartFields>) {
     const ids = chordEdits.selected();
     if (!ids.length) return;
-    editPattern("Change chord", (d, pid) => ids.forEach((id) => updateChordPart(d, pid, id, patch)), `chord:${ids.join(",")}`);
+    editPattern(t("Change chord"), (d, pid) => ids.forEach((id) => updateChordPart(d, pid, id, patch)), `chord:${ids.join(",")}`);
   },
   /** Write the chord part out as ordinary notes (for editing note by note). */
   toNotes() {
-    const t = rollTarget();
-    if (!t?.pattern.chords?.length) return;
+    const target = rollTarget();
+    if (!target?.pattern.chords?.length) return;
     // Written out in the key where this clip plays.
-    const keyFor = loopKeyAt(t.project, t.clip.startTick);
-    const n = chordPartNotes(t.pattern, keyFor).length;
-    editPattern("Chords to notes", (d, pid) => chordPartToNotes(d, pid, freshIds(n), keyFor));
+    const keyFor = loopKeyAt(target.project, target.clip.startTick);
+    const n = chordPartNotes(target.pattern, keyFor).length;
+    editPattern(t("Chords to notes"), (d, pid) => chordPartToNotes(d, pid, freshIds(n), keyFor));
     set({ selectedChordIds: [], chordView: "notes" });
   },
 };
@@ -422,21 +423,21 @@ export const noteEdits = {
     if (chordViewActive()) return chordEdits.deleteSelected();
     const ids = selectedNotes();
     if (!ids.length) return false;
-    editPattern(ids.length > 1 ? "Delete notes" : "Delete note", (d, pid) => deleteNotes(d, pid, ids));
+    editPattern(ids.length > 1 ? t("Delete notes") : t("Delete note"), (d, pid) => deleteNotes(d, pid, ids));
     selectNotes([]);
     return true;
   },
 
   selectAll() {
     if (chordViewActive()) return chordEdits.selectAll();
-    const t = rollTarget();
-    if (t) selectNotes(t.pattern.notes.map((n) => n.id));
+    const target = rollTarget();
+    if (target) selectNotes(target.pattern.notes.map((n) => n.id));
   },
 
   copy() {
     if (chordViewActive()) return chordEdits.copy();
-    const t = rollTarget();
-    const data = t && copyNotesToClipboard(t.project, t.pattern.id, selectedNotes());
+    const target = rollTarget();
+    const data = target && copyNotesToClipboard(target.project, target.pattern.id, selectedNotes());
     if (!data) return false;
     clipboard = data;
     return true;
@@ -445,7 +446,7 @@ export const noteEdits = {
   cut() {
     if (chordViewActive()) return chordEdits.cut();
     if (!noteEdits.copy()) return false;
-    editPattern("Cut notes", (d, pid) => deleteNotes(d, pid, selectedNotes()));
+    editPattern(t("Cut notes"), (d, pid) => deleteNotes(d, pid, selectedNotes()));
     selectNotes([]);
     return true;
   },
@@ -457,7 +458,7 @@ export const noteEdits = {
     const data = clipboard;
     if (!data || !rollTarget()) return false;
     const created = freshIds(data.notes.length);
-    editPattern("Paste notes", (d, pid) => void pasteNotes(d, pid, data, get().insertTick, created));
+    editPattern(t("Paste notes"), (d, pid) => void pasteNotes(d, pid, data, get().insertTick, created));
     selectNotes(created);
     return true;
   },
@@ -467,23 +468,23 @@ export const noteEdits = {
     const ids = selectedNotes();
     if (!ids.length) return;
     const created = freshIds(ids.length);
-    editPattern("Duplicate notes", (d, pid) => void duplicateNotes(d, pid, ids, gridTicksNow(), created));
+    editPattern(t("Duplicate notes"), (d, pid) => void duplicateNotes(d, pid, ids, gridTicksNow(), created));
     selectNotes(created);
   },
 
   /** Q: snap starts to the grid (with `lengths`, lengths too), e.g. for imported notes. Acts on all notes if none are selected. */
   quantize(lengths = false) {
     if (!rollTarget()) return;
-    editPattern(lengths ? "Quantize starts and lengths" : "Quantize", (d, pid) => quantizeNotes(d, pid, targetNotes(), gridTicksNow(), { lengths }));
+    editPattern(lengths ? t("Quantize starts and lengths") : t("Quantize"), (d, pid) => quantizeNotes(d, pid, targetNotes(), gridTicksNow(), { lengths }));
   },
 
   /** ⌥↑ / ⌥↓: move selected notes by steps of the key's scale. False if there's no key or selection. */
   scaleStep(steps: number) {
-    const t = rollTarget();
+    const target = rollTarget();
     const ids = selectedNotes();
-    const key = t && keyAt(t.project, t.clip.startTick);
-    if (!t || !key || !ids.length || t.track.isDrum) return false;
-    editPattern("Transpose in key", (d, pid) => transposeInScale(d, pid, ids, steps, key), `scale:${ids.join(",")}`);
+    const key = target && keyAt(target.project, target.clip.startTick);
+    if (!target || !key || !ids.length || target.track.isDrum) return false;
+    editPattern(t("Transpose in key"), (d, pid) => transposeInScale(d, pid, ids, steps, key), `scale:${ids.join(",")}`);
     return true;
   },
 
@@ -491,23 +492,23 @@ export const noteEdits = {
   nudge(dTick: number, dPitch: number) {
     const ids = selectedNotes();
     if (!ids.length) return;
-    editPattern(dPitch ? "Transpose" : "Nudge", (d, pid) => moveNotes(d, pid, ids, dTick, dPitch), `nudge:${ids.join(",")}`);
+    editPattern(dPitch ? t("Transpose") : t("Nudge"), (d, pid) => moveNotes(d, pid, ids, dTick, dPitch), `nudge:${ids.join(",")}`);
   },
 
   copyTo(ids: string[], dTick: number, dPitch: number) {
     const created = freshIds(ids.length);
-    editPattern("Copy notes", (d, pid) => void copyNotes(d, pid, ids, dTick, dPitch, created));
+    editPattern(t("Copy notes"), (d, pid) => void copyNotes(d, pid, ids, dTick, dPitch, created));
     selectNotes(created);
   },
 
   setLength(lengthTicks: number) {
-    editPattern("Change loop length", (d, pid) => setPatternLength(d, pid, lengthTicks));
+    editPattern(t("Change loop length"), (d, pid) => setPatternLength(d, pid, lengthTicks));
   },
 
   makeUnique() {
-    const t = rollTarget();
-    if (!t) return;
-    useProject.getState().edit("Make unique", (d) => makeUnique(d, [t.clip.id]));
+    const target = rollTarget();
+    if (!target) return;
+    useProject.getState().edit(t("Make unique"), (d) => makeUnique(d, [target.clip.id]));
   },
 
   /**
@@ -516,13 +517,13 @@ export const noteEdits = {
    * start once it reaches the end of the loop).
    */
   insertChord(notes: ChordNote[], lengthTicks: number, label: string, atTick?: number) {
-    const t = rollTarget();
-    if (!notes.length || !t) return;
+    const target = rollTarget();
+    if (!notes.length || !target) return;
     const created = freshIds(notes.length);
     const at = atTick ?? get().insertTick;
     editPattern(label, (d, pid) => void pasteNotes(d, pid, { notes }, at, created));
     const next = at + Math.round(lengthTicks);
-    set({ selectedNoteIds: created, insertTick: next >= t.pattern.lengthTicks ? 0 : next });
+    set({ selectedNoteIds: created, insertTick: next >= target.pattern.lengthTicks ? 0 : next });
   },
 
 };

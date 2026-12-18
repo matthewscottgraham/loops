@@ -1,25 +1,26 @@
 // The questions and notices of a FileIO, asked in the page instead of in
 // native alerts (askChoice.ts says why). Everything else is left as it is.
 
+import { t } from "../../i18n";
 import { askChoice } from "../askChoice";
 import type { FileIO, UnsavedChoice } from "./types";
 
 export function withInAppQuestions(io: FileIO): FileIO {
   return {
     ...io,
-    askUnsaved: (name, action) =>
+    askUnsaved: (q) =>
       askChoice<UnsavedChoice>(
-        `Save changes to “${name}”?`,
-        `Your changes will be lost if you don't save them before you ${action}.`,
+        q.title,
+        q.message,
         [
-          { label: "Don't Save", value: "discard", danger: true },
-          { label: "Cancel", value: "cancel" },
-          { label: "Save", value: "save", primary: true },
+          { label: q.discard, value: "discard", danger: true },
+          { label: q.cancel, value: "cancel" },
+          { label: q.save, value: "save", primary: true },
         ],
         "cancel",
       ),
     showMessage: async (title, message) => {
-      await askChoice(title, message, [{ label: "OK", value: undefined, primary: true }], undefined);
+      await askChoice(title, message, [{ label: t("OK"), value: undefined, primary: true }], undefined);
     },
     ask: (title, message, ok, cancel, destructive = false) =>
       askChoice(

@@ -4,6 +4,7 @@
 // state/signals.ts fires them.
 
 import { newId, type JumpTiming, type LoopsDocument, type Signal, type SignalAction } from "./types";
+import { t } from "../i18n";
 
 export const MAX_SIGNALS = 128;
 export const MAX_ACTIONS = 16;
@@ -16,7 +17,7 @@ export const JUMP_TIMINGS: JumpTiming[] = ["now", "beat", "bar", "sectionEnd"];
 /** A signal name not taken yet ("Signal 1", "Signal 2"…). */
 export function nextSignalName(signals: Signal[]): string {
   const names = new Set(signals.map((s) => s.name));
-  for (let i = signals.length + 1; ; i++) if (!names.has(`Signal ${i}`)) return `Signal ${i}`;
+  for (let i = signals.length + 1; ; i++) if (!names.has(t("Signal {n}", { n: i }))) return t("Signal {n}", { n: i });
 }
 
 export const newSignal = (signals: Signal[]): Signal => ({ id: newId("sig"), name: nextSignalName(signals), actions: [] });
@@ -54,7 +55,7 @@ export function readSignals(v: unknown): Signal[] {
   for (const x of (Array.isArray(v) ? v : []).filter(isObj)) {
     if (out.length >= MAX_SIGNALS || !goodId(x.id) || ids.has(x.id)) continue;
     ids.add(x.id);
-    const name = (typeof x.name === "string" ? x.name : "").trim().slice(0, 40) || `Signal ${out.length + 1}`;
+    const name = (typeof x.name === "string" ? x.name : "").trim().slice(0, 40) || t("Signal {n}", { n: out.length + 1 });
     const actions = (Array.isArray(x.actions) ? x.actions : []).slice(0, MAX_ACTIONS).map(readAction).filter((a): a is SignalAction => a !== null);
     out.push({ id: x.id, name, actions });
   }

@@ -28,20 +28,22 @@ import { claimPress, DOUBLE_TAP_MS, holdTouchScroll, HOLD_MS } from "../touch";
 import { Menu, Popover } from "./Popover";
 import { ZoomControls } from "./ZoomControls";
 import { useTimeZoom } from "./pianoRoll/useTimeZoom";
+import { msg, t } from "../i18n";
 
 const LABEL_W = 64;
 const DRAG_PX = 5;
 /** Hit strengths a long press (or right-click) steps through. */
 const NEXT_VELOCITY: Record<number, number> = { 100: 127, 127: 64, 64: 100 };
 
-const INVERSIONS = ["", "1st inversion", "2nd inversion", "3rd inversion", "4th inversion"];
+const INVERSIONS = ["", msg("1st inversion"), msg("2nd inversion"), msg("3rd inversion"), msg("4th inversion")];
 
 /** "vi: A minor in C major (A3 C4 E4)": what a chord plays where it sits. */
 function chordTitle(c: ChordPart, key: Key | null): string {
   const { root, typeId } = resolveDegree(key, c);
-  const where = key ? ` in ${keyName(key)}` : " (no key chosen: read in C major)";
-  const inv = c.inversion ? `, ${INVERSIONS[c.inversion] ?? `inversion ${c.inversion}`}` : "";
-  return `${degreeLabel(key, c)}: ${chordName(root, typeId)}${where}${inv} (${chordPartPitches(c, key).map(pitchName).join(" ")})`;
+  const chord = { degree: degreeLabel(key, c), chord: chordName(root, typeId), notes: chordPartPitches(c, key).map(pitchName).join(" ") };
+  const inversion = c.inversion ? (INVERSIONS[c.inversion] ? t(INVERSIONS[c.inversion]) : t("inversion {n}", { n: c.inversion })) : "";
+  const text = key ? t("{degree}: {chord} in {key} ({notes})", { ...chord, key: keyName(key) }) : t("{degree}: {chord}, no key chosen: read in C major ({notes})", chord);
+  return inversion ? `${text}, ${inversion}` : text;
 }
 
 type Drag = { id: string; startTick: number; lengthTicks: number };
@@ -150,7 +152,7 @@ export function ChordView({ target }: { target: RollTarget }) {
   const addHere = (tick: number) => {
     const len = { beat: beatT, "2beats": 2 * beatT, bar: barT, "2bars": 2 * barT, "4bars": 4 * barT }[chordSettings.length];
     const part = partFields(chordSettings);
-    chordEdits.add(part, tick, len, `Add ${degreeLabel(keyAt(keys, clip.startTick + tick), part)}`);
+    chordEdits.add(part, tick, len, t("Add {name}", { name: degreeLabel(keyAt(keys, clip.startTick + tick), part) }));
   };
 
   /** Select the chords that overlap the ticks between `a` and `b`. */
@@ -264,7 +266,7 @@ export function ChordView({ target }: { target: RollTarget }) {
       setDrag(null);
       if (!moved || ev.type !== "pointerup") return;
       if (last.startTick === c.startTick && last.lengthTicks === c.lengthTicks) return;
-      edit(edge ? "Resize chord" : "Move chord", (d) => updateChordPart(d, pattern.id, c.id, { startTick: last.startTick, lengthTicks: last.lengthTicks }));
+      edit(edge ? t("Resize chord") : t("Move chord"), (d) => updateChordPart(d, pattern.id, c.id, { startTick: last.startTick, lengthTicks: last.lengthTicks }));
     };
     lane.addEventListener("pointermove", move);
     lane.addEventListener("pointerup", up);
@@ -279,7 +281,7 @@ export function ChordView({ target }: { target: RollTarget }) {
     if (!p || p.done.has(tick) || tick >= L) return;
     p.done.add(tick);
     if (p.on === hits.has(tick)) return;
-    edit(p.on ? "Set hits" : "Clear hits", (d) => setHit(d, pattern.id, tick, p.on ? 100 : null), { coalesceKey: p.key });
+    edit(p.on ? t("Set hits") : t("Clear hits"), (d) => setHit(d, pattern.id, tick, p.on ? 100 : null), { coalesceKey: p.key });
   };
   const stepAt = (clientX: number) => Math.floor(tickAt(clientX) / gridT) * gridT;
   const onHitDown = (e: React.PointerEvent) => {
@@ -314,7 +316,7 @@ export function ChordView({ target }: { target: RollTarget }) {
     const tick = stepAt(e.clientX);
     const v = hits.get(tick);
     if (v === undefined) return;
-    edit("Change hit", (d) => setHit(d, pattern.id, tick, NEXT_VELOCITY[v] ?? 100));
+    edit(t("Change hit"), (d) => setHit(d, pattern.id, tick, NEXT_VELOCITY[v] ?? 100));
   };
 
   // ── Drawing ──
@@ -352,10 +354,10 @@ export function ChordView({ target }: { target: RollTarget }) {
           </div>
 
           <div className="cv-row cv-chords">
-            <div className="cv-label">Chords</div>
+            <div className="cv-label">{t("Chords")}</div>
             <div className="cv-lane" onPointerDown={onChordLaneDown} onContextMenu={onChordLaneMenu}>
               {emptyHint && (
-                <span className="cv-hint">{coarsePointer ? "Tap to add the chord from the Chord tool, or drag one in" : "Double-click to add the chord from the Chord tool, or drag one in"}</span>
+                <span className="cv-hint">{coarsePointer ? t("Tap to add the chord from the Chord tool, or drag one in") : t("Double-click to add the chord from the Chord tool, or drag one in")}</span>
               )}
               {box && <div className="cv-box" style={{ left: box.from * k, width: Math.max(1, (box.to - box.from) * k) }} />}
               {parts.map((c) => (
@@ -367,7 +369,7 @@ export function ChordView({ target }: { target: RollTarget }) {
                   title={chordTitle(c, keyOf(c))}
                 >
                   <span className="cv-chord-name">{degreeLabel(keyOf(c), c)}</span>
-                  <span className="cv-chord-oct">{c.inversion ? `${c.octave} · inv ${c.inversion}` : c.octave}</span>
+                  <span className="cv-chord-oct">{c.inversion ? t("{octave} · inv {inversion}", { octave: c.octave, inversion: c.inversion }) : c.octave}</span>
                   <div className="cv-edge" />
                 </div>
               ))}
@@ -375,8 +377,8 @@ export function ChordView({ target }: { target: RollTarget }) {
           </div>
 
           <div className="cv-row cv-hits">
-            <div className="cv-label" title="When chords are struck. With none, each chord holds its full length.">
-              Rhythm
+            <div className="cv-label" title={t("When chords are struck. With none, each chord holds its full length.")}>
+              {t("Rhythm")}
             </div>
             <div className="cv-lane" onPointerDown={onHitDown} onContextMenu={onHitMenu}>
               {Array.from({ length: steps }, (_, i) => {
@@ -401,15 +403,15 @@ export function ChordView({ target }: { target: RollTarget }) {
         </div>
       </div>
 
-      <ZoomControls className="floating" fits="the loop" onZoomOut={() => zoom(1 / 1.25)} onZoomIn={() => zoom(1.25)} onFit={fit} />
+      <ZoomControls className="floating" fit={t("Zoom to fit the loop")} onZoomOut={() => zoom(1 / 1.25)} onZoomIn={() => zoom(1.25)} onFit={fit} />
       {tapMenu && (
         <Popover at={tapMenu.at} onClose={() => setTapMenu(null)}>
           <Menu
             onClose={() => setTapMenu(null)}
             items={[
-              { label: `Add ${degreeLabel(keyAt(keys, clip.startTick + tapMenu.tick), partFields(chordSettings))} here`, onSelect: () => addHere(tapMenu.tick) },
+              { label: t("Add {chord} here", { chord: degreeLabel(keyAt(keys, clip.startTick + tapMenu.tick), partFields(chordSettings)) }), onSelect: () => addHere(tapMenu.tick) },
               {
-                label: "Paste here",
+                label: t("Paste here"),
                 disabled: !chordEdits.hasClipboard(),
                 onSelect: () => {
                   useRoll.setState({ insertTick: tapMenu.tick });
@@ -422,43 +424,43 @@ export function ChordView({ target }: { target: RollTarget }) {
       )}
 
       <div className="cv-footer">
-        <span className="segmented" role="group" aria-label="How the chords are played">
-          <button className={rhythm.style === "block" ? "on" : ""} aria-pressed={rhythm.style === "block"} onClick={() => edit("Block chords", (d) => setChordRhythm(d, pattern.id, { style: "block" }))}>
-            Block
+        <span className="segmented" role="group" aria-label={t("How the chords are played")}>
+          <button className={rhythm.style === "block" ? "on" : ""} aria-pressed={rhythm.style === "block"} onClick={() => edit(t("Block chords"), (d) => setChordRhythm(d, pattern.id, { style: "block" }))}>
+            {t("Block")}
           </button>
-          <button className={rhythm.style === "arp" ? "on" : ""} aria-pressed={rhythm.style === "arp"} onClick={() => edit("Arpeggio", (d) => setChordRhythm(d, pattern.id, { style: "arp" }))}>
-            Arpeggio
+          <button className={rhythm.style === "arp" ? "on" : ""} aria-pressed={rhythm.style === "arp"} onClick={() => edit(t("Arpeggio"), (d) => setChordRhythm(d, pattern.id, { style: "arp" }))}>
+            {t("Arpeggio")}
           </button>
         </span>
         {rhythm.style === "arp" && (
           <>
-            <select value={rhythm.arpPattern} onChange={(e) => edit("Arpeggio pattern", (d) => setChordRhythm(d, pattern.id, { arpPattern: e.target.value as typeof rhythm.arpPattern }))} aria-label="Arpeggio pattern">
-              <option value="up">Up</option>
-              <option value="down">Down</option>
-              <option value="upDown">Up and down</option>
-              <option value="downUp">Down and up</option>
+            <select value={rhythm.arpPattern} onChange={(e) => edit(t("Arpeggio pattern"), (d) => setChordRhythm(d, pattern.id, { arpPattern: e.target.value as typeof rhythm.arpPattern }))} aria-label={t("Arpeggio pattern")}>
+              <option value="up">{t("Up")}</option>
+              <option value="down">{t("Down")}</option>
+              <option value="upDown">{t("Up and down")}</option>
+              <option value="downUp">{t("Down and up")}</option>
             </select>
-            <select value={rhythm.arpRange} onChange={(e) => edit("Arpeggio range", (d) => setChordRhythm(d, pattern.id, { arpRange: Number(e.target.value) }))} aria-label="Arpeggio range">
+            <select value={rhythm.arpRange} onChange={(e) => edit(t("Arpeggio range"), (d) => setChordRhythm(d, pattern.id, { arpRange: Number(e.target.value) }))} aria-label={t("Arpeggio range")}>
               {[1, 2, 3].map((r) => (
                 <option key={r} value={r}>
-                  {r} oct
+                  {r} {t("oct")}
                 </option>
               ))}
             </select>
           </>
         )}
-        <button onClick={() => edit("Every beat", (d) => setChordRhythm(d, pattern.id, { hits: everyStep(L, beatT) }))} title="A hit on every beat">
-          Beats
+        <button onClick={() => edit(t("Every beat"), (d) => setChordRhythm(d, pattern.id, { hits: everyStep(L, beatT) }))} title={t("A hit on every beat")}>
+          {t("Beats")}
         </button>
-        <button onClick={() => edit("Every step", (d) => setChordRhythm(d, pattern.id, { hits: everyStep(L, gridT) }))} title="A hit on every grid step (the Grid setting)">
-          Steps
+        <button onClick={() => edit(t("Every step"), (d) => setChordRhythm(d, pattern.id, { hits: everyStep(L, gridT) }))} title={t("A hit on every grid step (the Grid setting)")}>
+          {t("Steps")}
         </button>
-        <button disabled={!rhythm.hits.length} onClick={() => edit("Clear rhythm", (d) => setChordRhythm(d, pattern.id, { hits: [] }))} title="No hits: each chord is held">
-          Hold
+        <button disabled={!rhythm.hits.length} onClick={() => edit(t("Clear rhythm"), (d) => setChordRhythm(d, pattern.id, { hits: [] }))} title={t("No hits: each chord is held")}>
+          {t("Hold")}
         </button>
         <span className="cv-spacer" />
-        <button disabled={!pattern.chords?.length} onClick={chordEdits.toNotes} title="Write the chords out as notes (removes the chord part)">
-          To notes
+        <button disabled={!pattern.chords?.length} onClick={chordEdits.toNotes} title={t("Write the chords out as notes (removes the chord part)")}>
+          {t("To notes")}
         </button>
       </div>
     </div>

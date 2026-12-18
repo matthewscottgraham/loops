@@ -9,16 +9,17 @@ import { ownerById } from "../../state/automation";
 import { useProject } from "../../state/project";
 import { Popover } from "../Popover";
 import { levelFill } from "../rangeFill";
+import { msg, t } from "../../i18n";
 
 /** Note values, in quarter notes. */
 export const ECHO_TIMES: { quarters: number; label: string; name: string }[] = [
-  { quarters: 0.25, label: "1/16", name: "sixteenth" },
-  { quarters: 1 / 3, label: "1/8T", name: "eighth triplet" },
-  { quarters: 0.5, label: "1/8", name: "eighth" },
-  { quarters: 0.75, label: "1/8.", name: "dotted eighth" },
-  { quarters: 1, label: "1/4", name: "quarter" },
-  { quarters: 1.5, label: "1/4.", name: "dotted quarter" },
-  { quarters: 2, label: "1/2", name: "half" },
+  { quarters: 0.25, label: "1/16", name: msg("sixteenth") },
+  { quarters: 1 / 3, label: "1/8T", name: msg("eighth triplet") },
+  { quarters: 0.5, label: "1/8", name: msg("eighth") },
+  { quarters: 0.75, label: "1/8.", name: msg("dotted eighth") },
+  { quarters: 1, label: "1/4", name: msg("quarter") },
+  { quarters: 1.5, label: "1/4.", name: msg("dotted quarter") },
+  { quarters: 2, label: "1/2", name: msg("half") },
 ];
 
 const timeFor = (quarters: number) => ECHO_TIMES.find((t) => Math.abs(t.quarters - quarters) < 1e-3);
@@ -38,10 +39,10 @@ export function EchoButton({ ownerId }: { ownerId: string }) {
       <button
         ref={button}
         className={`ghost echo-time ${at ? "open" : ""}`}
-        aria-label={`Echo timing: ${timeFor(echo.quarters)?.name ?? label}, repeats ${Math.round(echo.feedback * 100)}%`}
+        aria-label={t("Echo timing: {time}, repeats {repeats}%", { time: timeFor(echo.quarters) ? t(timeFor(echo.quarters)!.name) : label, repeats: Math.round(echo.feedback * 100) })}
         aria-haspopup="dialog"
         aria-expanded={!!at}
-        title="Echo time and repeats"
+        title={t("Echo time and repeats")}
         onClick={(e) => {
           const r = e.currentTarget.getBoundingClientRect();
           setAt(at ? null : { x: r.left, y: r.bottom + 4 });
@@ -51,7 +52,7 @@ export function EchoButton({ ownerId }: { ownerId: string }) {
       </button>
       {at && (
         <Popover at={at} onClose={() => setAt(null)} anchor={button.current}>
-          <div className="metronome-panel echo-panel" role="dialog" aria-label="Echo">
+          <div className="metronome-panel echo-panel" role="dialog" aria-label={t("Echo")}>
             <EchoOptions ownerId={ownerId} />
           </div>
         </Popover>
@@ -78,21 +79,21 @@ function EchoOptions({ ownerId }: { ownerId: string }) {
     <>
       <div className="metronome-row">
         <span className="metronome-label" id={timeId}>
-          Time
+          {t("Time")}
         </span>
         <div className="segmented" role="group" aria-labelledby={timeId}>
-          {ECHO_TIMES.map((t) => {
-            const on = Math.abs(t.quarters - echo.quarters) < 1e-3;
+          {ECHO_TIMES.map((time) => {
+            const on = Math.abs(time.quarters - echo.quarters) < 1e-3;
             return (
-              <button key={t.label} className={on ? "on" : ""} aria-pressed={on} aria-label={t.name} title={t.name} onClick={() => change("Echo time", { quarters: t.quarters })}>
-                {t.label}
+              <button key={time.label} className={on ? "on" : ""} aria-pressed={on} aria-label={t(time.name)} title={t(time.name)} onClick={() => change(t("Echo time"), { quarters: time.quarters })}>
+                {time.label}
               </button>
             );
           })}
         </div>
       </div>
       <label className="metronome-row">
-        <span className="metronome-label">Repeats</span>
+        <span className="metronome-label">{t("Repeats")}</span>
         <span className="echo-slider">
           <input
             type="range"
@@ -102,7 +103,7 @@ function EchoOptions({ ownerId }: { ownerId: string }) {
             value={echo.feedback}
             aria-valuetext={`${repeats}%`}
             style={levelFill(echo.feedback / ECHO_LIMITS.maxFeedback)}
-            onChange={(e) => change("Echo repeats", { feedback: Number(e.target.value) }, `echo-repeats:${ownerId}`)}
+            onChange={(e) => change(t("Echo repeats"), { feedback: Number(e.target.value) }, `echo-repeats:${ownerId}`)}
           />
           <span className="echo-value">{repeats}%</span>
         </span>

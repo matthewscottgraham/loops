@@ -16,6 +16,7 @@ import { useProject } from "../../state/project";
 import { selectClips, selectTrack, toggleClipSelected, useView } from "../../state/view";
 import { claimPress, holdTouchScroll, HOLD_MS } from "../../touch";
 import type { Drag } from "./previewClips";
+import { t } from "../../i18n";
 
 const DRAG_THRESHOLD = 4;
 
@@ -118,13 +119,13 @@ export function useLaneGestures({ k, containerRef, renaming, onEmptyTap }: LaneG
       if (!moved || !d || ev.type === "pointercancel") return;
       const edit = useProject.getState().edit;
       if (d.kind === "resize") {
-        edit("Change loop length", (draft) => resizeClip(draft, d.id, d.tick, d.min));
+        edit(t("Change loop length"), (draft) => resizeClip(draft, d.id, d.tick, d.min));
       } else if (d.copy) {
         const created = d.ids.map(() => newId("clip"));
-        edit("Copy clips", (draft) => void copyClips(draft, d.ids, d.dTick, d.dTrack, created));
+        edit(t("Copy clips"), (draft) => void copyClips(draft, d.ids, d.dTick, d.dTrack, created));
         selectClips(created);
       } else if (d.dTick !== 0 || d.dTrack !== 0) {
-        edit(d.ids.length > 1 ? "Move clips" : "Move clip", (draft) => moveClips(draft, d.ids, d.dTick, d.dTrack));
+        edit(d.ids.length > 1 ? t("Move clips") : t("Move clip"), (draft) => moveClips(draft, d.ids, d.dTick, d.dTrack));
       }
     });
   };

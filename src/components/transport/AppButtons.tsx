@@ -5,19 +5,20 @@ import { toggleHelp } from "../HelpCard";
 import { toggleSettings } from "../SettingsCard";
 import { HelpIcon, SettingsIcon } from "../Icons";
 import { useView } from "../../state/view";
+import { t } from "../../i18n";
 
 export function AppButtons() {
   const helpOpen = useView((s) => s.helpOpen);
   const settingsOpen = useView((s) => s.settingsOpen);
   return (
     <div className="group app-buttons">
-      <span className="app-version" title="Crusty Loops version">
+      <span className="app-version" title={t("Crusty Loops version")}>
         v{__APP_VERSION__}
       </span>
-      <button className="icon ghost" onClick={toggleHelp} title="Getting started" aria-label="Help" aria-expanded={helpOpen}>
+      <button className="icon ghost" onClick={toggleHelp} title={t("Getting started")} aria-label={t("Help")} aria-expanded={helpOpen}>
         <HelpIcon />
       </button>
-      <button className="icon ghost" onClick={toggleSettings} title="Settings" aria-label="Settings" aria-expanded={settingsOpen}>
+      <button className="icon ghost" onClick={toggleSettings} title={t("Settings")} aria-label={t("Settings")} aria-expanded={settingsOpen}>
         <SettingsIcon />
       </button>
     </div>

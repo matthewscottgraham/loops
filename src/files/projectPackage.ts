@@ -5,6 +5,7 @@
 import { MAX_SONGS } from "../model/songs";
 import type { LoopsDocument } from "../model/types";
 import { documentData, ProjectFileError, readDocumentData } from "./projectFile";
+import { t } from "../i18n";
 
 /** A package's files: text by name ("project.json", "songs/boss-fight.json"). */
 export type PackageFiles = Record<string, string>;
@@ -35,16 +36,16 @@ export function packageFiles(doc: LoopsDocument, known: SongFiles): { files: Pac
 }
 
 /** Read and check a package's files. Anything that can't be read stops it: opening the rest would let a save drop it. */
-export function parsePackage(files: PackageFiles, fallbackName = "Untitled"): { doc: LoopsDocument; songFiles: SongFiles } {
+export function parsePackage(files: PackageFiles, fallbackName = t("Untitled")): { doc: LoopsDocument; songFiles: SongFiles } {
   const { app, format, songs: listed, ...shared } = readObject(files, "project.json");
   // Packages began with format 7; reading one as anything older would lose its songs.
-  if (typeof format !== "number" || format < 7) throw new ProjectFileError("project.json isn't from a Crusty Loops project.");
+  if (typeof format !== "number" || format < 7) throw new ProjectFileError(t("{file} isn't from a Crusty Loops project.", { file: "project.json" }));
   const onDisk = Object.keys(files)
     .map((name) => /^songs\/(.+)\.json$/.exec(name)?.[1])
     .filter((f) => f !== undefined);
   // Songs project.json doesn't list go at the end, so a bad merge can't hide one.
   const names = [...new Set([...(Array.isArray(listed) ? listed : []).map(String), ...onDisk.sort(order)])];
-  if (names.length > MAX_SONGS) throw new ProjectFileError(`This project has more than ${MAX_SONGS} songs.`);
+  if (names.length > MAX_SONGS) throw new ProjectFileError(t("This project has more than {n} songs.", { n: MAX_SONGS }));
   let view: Record<string, unknown> = {};
   try {
     view = readObject(files, "view.json");
@@ -66,16 +67,16 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function readObject(files: PackageFiles, name: string): Record<string, unknown> {
-  if (!Object.prototype.hasOwnProperty.call(files, name)) throw new ProjectFileError(`${name} is missing from this project.`);
+  if (!Object.prototype.hasOwnProperty.call(files, name)) throw new ProjectFileError(t("{file} is missing from this project.", { file: name }));
   const text = files[name];
-  if (/^<{7}/m.test(text)) throw new ProjectFileError(`${name} has merge conflicts to resolve first.`);
+  if (/^<{7}/m.test(text)) throw new ProjectFileError(t("{file} has merge conflicts to resolve first.", { file: name }));
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
     // Said below.
   }
-  if (!isObject(value)) throw new ProjectFileError(`${name} is damaged (it isn't valid JSON).`);
+  if (!isObject(value)) throw new ProjectFileError(t("{file} is damaged (it isn't valid JSON).", { file: name }));
   return value;
 }
 

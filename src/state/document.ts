@@ -9,7 +9,8 @@ import { compileAudition } from "../model/compile";
 import { makeAndExportBank, renderAndExport } from "./audioExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
-import type { FileKind, OpenedFile } from "../files/io";
+import type { FileKind, OpenedFile, UnsavedQuestion } from "../files/io";
+import { msg, t } from "../i18n";
 import { ChangedOutsideError, exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
 import { newProject, parseDocument, serializeDocument } from "../files/projectFile";
@@ -20,7 +21,7 @@ import { tickToBar } from "../model/time";
 import type { LoopsDocument, Project } from "../model/types";
 import { newId } from "../model/types";
 import { selectedClips } from "./clipEdits";
-import { FIRST_SONG, useProject } from "./project";
+import { firstSongName, useProject } from "./project";
 import { closeRoll, useRoll } from "./roll";
 import { seek, stop, stopAudition, useTransport } from "./transport";
 import { selectClips, useView } from "./view";
@@ -44,7 +45,7 @@ export const useDocument = create<DocumentState>()(() => ({
   path: null,
   version: null,
   songFiles: null,
-  name: "Untitled",
+  name: t("Untitled"),
   saved: currentDocument(),
 }));
 
@@ -69,7 +70,7 @@ async function exclusive(fn: () => Promise<void>) {
   try {
     await fn();
   } catch (e) {
-    await fileIO.showMessage("Something went wrong", e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage(t("Something went wrong"), e instanceof Error ? e.message : String(e), true);
   } finally {
     busy = false;
   }
@@ -78,8 +79,24 @@ async function exclusive(fn: () => Promise<void>) {
 /** Whether the project can be written without asking where: it has a file, or (iPhone/iPad) gets one in the app's folder. */
 const savesItself = () => fileIO.canSaveInPlace && (useDocument.getState().path !== null || namesInApp());
 
+/** What would lose unsaved changes. */
+type UnsavedAction = "new" | "open" | "import" | "update" | "quit";
+
+const UNSAVED_MESSAGES: Record<UnsavedAction, string> = {
+  new: msg("Your changes will be lost if you don't save them before you start a new project."),
+  open: msg("Your changes will be lost if you don't save them before you open another project."),
+  import: msg("Your changes will be lost if you don't save them before you import."),
+  update: msg("Your changes will be lost if you don't save them before you update and restart."),
+  quit: msg("Your changes will be lost if you don't save them before you quit."),
+};
+
+/** The save-changes question about `name` before `action`, in the language in use. */
+export function unsavedQuestion(name: string, action: UnsavedAction): UnsavedQuestion {
+  return { title: t("Save changes to “{name}”?", { name }), message: t(UNSAVED_MESSAGES[action]), save: t("Save"), discard: t("Don't Save"), cancel: t("Cancel") };
+}
+
 /** Deal with unsaved changes before `action`: save them if autosave would have, otherwise ask. False means stop. */
-async function settleUnsaved(action: string): Promise<boolean> {
+async function settleUnsaved(action: UnsavedAction): Promise<boolean> {
   if (!isDirty()) return true;
   if (savesItself()) {
     try {
@@ -88,7 +105,7 @@ async function settleUnsaved(action: string): Promise<boolean> {
       console.warn("save failed", e); // ask instead: choosing Save says what's wrong
     }
   }
-  const choice = await fileIO.askUnsaved(useDocument.getState().name, action);
+  const choice = await fileIO.askUnsaved(unsavedQuestion(useDocument.getState().name, action));
   if (choice === "cancel") return false;
   if (choice === "save") return saveTo(useDocument.getState().path);
   return true;
@@ -148,7 +165,7 @@ async function writeDocument(doc: LoopsDocument, name: string, at: SavedAt): Pro
 async function saveTo(path: string | null, ask = true): Promise<boolean> {
   let { name } = useDocument.getState();
   if (!path && ask && namesInApp()) {
-    const picked = await askName("Save As", name);
+    const picked = await askName(t("Save As"), name);
     if (!picked) return false;
     name = safeName(picked);
   }
@@ -160,7 +177,7 @@ async function saveTo(path: string | null, ask = true): Promise<boolean> {
     written = await write(useDocument.getState().version);
   } catch (e) {
     if (!(e instanceof ChangedOutsideError)) throw e;
-    const replace = await fileIO.ask(`“${name}” was changed outside Crusty Loops`, "Reload it and lose your unsaved changes, or save over it?", "Save Over It", "Reload", true);
+    const replace = await fileIO.ask(t("“{name}” was changed outside Crusty Loops", { name }), t("Reload it and lose your unsaved changes, or save over it?"), t("Save Over It"), t("Reload"), true);
     if (!replace) return reloadChanged();
     written = await write(null);
   }
@@ -187,7 +204,7 @@ async function reloadChanged(quiet = false): Promise<boolean> {
   try {
     ({ doc, songFiles } = readDocument(f));
   } catch (e) {
-    if (!quiet) await fileIO.showMessage("Couldn't reload the project", e instanceof Error ? e.message : String(e), true);
+    if (!quiet) await fileIO.showMessage(t("Couldn't reload the project"), e instanceof Error ? e.message : String(e), true);
     return false;
   }
   const { activeId } = useSongs.getState();
@@ -224,7 +241,7 @@ async function loopRegionToExport(): Promise<{ range: { startTick: number; endTi
   const p = useProject.getState().project;
   const lr = p.loopRegion;
   if (!lr || lr.endTick <= lr.startTick) {
-    await fileIO.showMessage("Export loop region", "First mark the bars to export: drag in the loop strip above the bar numbers.");
+    await fileIO.showMessage(t("Export loop region"), t("First mark the bars to export: drag in the loop strip above the bar numbers."));
     return null;
   }
   const first = tickToBar(p.ppq, p.meterMap, lr.startTick) + 1;
@@ -232,7 +249,7 @@ async function loopRegionToExport(): Promise<{ range: { startTick: number; endTi
   return { range: { startTick: lr.startTick, endTick: lr.endTick }, bars: first === last ? `bar ${first}` : `bars ${first}-${last}` };
 }
 
-const safeName = (s: string) => s.replace(/[/:\\]/g, "-").trim() || "Untitled";
+const safeName = (s: string) => s.replace(/[/:\\]/g, "-").trim() || t("Untitled");
 
 type Parser = (bytes: Uint8Array, name: string) => ImportResult;
 
@@ -242,18 +259,18 @@ async function loadImported(f: OpenedFile, what: string, parse: Parser) {
   try {
     result = parse(f.bytes, f.name);
   } catch (e) {
-    await fileIO.showMessage(`Couldn't import ${what}`, e instanceof Error ? e.message : String(e), true);
+    await fileIO.showMessage(t("Couldn't import {what}", { what }), e instanceof Error ? e.message : String(e), true);
     return;
   }
   await replaceProject(result.project);
   useDocument.setState({ saved: NEVER_SAVED });
-  if (result.warnings.length) await fileIO.showMessage(`Imported “${f.name}”`, result.warnings.join("\n\n"));
+  if (result.warnings.length) await fileIO.showMessage(t("Imported “{file}”", { file: f.name }), result.warnings.join("\n\n"));
 }
 
 /** Import a song file as a new, unsaved project. */
 const importSong = (kind: FileKind, what: string, parse: Parser) =>
   exclusive(async () => {
-    if (!(await settleUnsaved(`import ${what}`))) return;
+    if (!(await settleUnsaved("import"))) return;
     const f = await fileIO.openFile(kind);
     if (f) await loadImported(f, what, parse);
   });
@@ -287,8 +304,8 @@ async function loadPending() {
   for (let f = await fileIO.takeOpenedFile(); f; f = await fileIO.takeOpenedFile()) {
     const ext = (f.path ?? "").split(".").pop()?.toLowerCase();
     if (ext === "mid" || ext === "midi") {
-      if (await settleUnsaved("import a MIDI file")) await loadImported(f, "a MIDI file", importMidi);
-    } else if (await settleUnsaved("open another project")) {
+      if (await settleUnsaved("import")) await loadImported(f, t("a MIDI file"), importMidi);
+    } else if (await settleUnsaved("open")) {
       await loadProjectFile(f);
     }
   }
@@ -303,10 +320,10 @@ async function offerRecovery() {
   if (!r) return;
   const when = new Date(r.savedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
   const recover = await fileIO.ask(
-    `Recover unsaved changes to “${r.name}”?`,
-    `Crusty Loops didn't quit normally last time. A copy of “${r.name}” with unsaved changes was kept (${when}).`,
-    "Recover",
-    "Discard",
+    t("Recover unsaved changes to “{name}”?", { name: r.name }),
+    t("Crusty Loops didn't quit normally last time. A copy of “{name}” with unsaved changes was kept ({when}).", { name: r.name, when }),
+    t("Recover"),
+    t("Discard"),
   );
   if (recover) {
     try {
@@ -316,7 +333,7 @@ async function offerRecovery() {
       recoveryKept = true; // only now: loading it counts as saved for a moment
       return;
     } catch (e) {
-      await fileIO.showMessage("Couldn't recover the project", e instanceof Error ? e.message : String(e), true);
+      await fileIO.showMessage(t("Couldn't recover the project"), e instanceof Error ? e.message : String(e), true);
     }
   }
   await fileIO.clearRecovery();
@@ -383,7 +400,7 @@ function autoSave() {
     } catch (e) {
       // The title keeps "Edited", and the recovery copy has the changes.
       console.warn("autosave failed", e);
-      if (!failed) await fileIO.showMessage(`Couldn't save “${useDocument.getState().name}”`, e instanceof Error ? e.message : String(e), true);
+      if (!failed) await fileIO.showMessage(t("Couldn't save “{name}”", { name: useDocument.getState().name }), e instanceof Error ? e.message : String(e), true);
       failed = true;
     } finally {
       busy = false;
@@ -401,17 +418,17 @@ export const fileCommands = {
   /** A new project, named first and written straight away, so autosave has a file to keep up to date. */
   newProject: () =>
     exclusive(async () => {
-      if (!(await settleUnsaved("start a new project"))) return;
-      let name = "Untitled";
+      if (!(await settleUnsaved("new"))) return;
+      let name = t("Untitled");
       // The Mac's save dialog asks for the name itself.
       if (!fileIO.canSaveInPlace || namesInApp()) {
-        const picked = await askName("New Project", name, "Create");
+        const picked = await askName(t("New Project"), name, t("Create"));
         if (!picked) return;
         name = safeName(picked);
       }
       const project = newProjectContent(name);
       // The browser preview has nowhere to write; its Save downloads a copy.
-      const doc = singleSongDocument(project, FIRST_SONG);
+      const doc = singleSongDocument(project, firstSongName());
       if (!fileIO.canSaveInPlace) return replaceDocument(doc, name);
       const at = await writeDocument(doc, name, NOWHERE);
       if (at) await replaceDocument(doc, fileNameOf(at.path), at);
@@ -419,7 +436,7 @@ export const fileCommands = {
 
   open: () =>
     exclusive(async () => {
-      if (!(await settleUnsaved("open another project"))) return;
+      if (!(await settleUnsaved("open"))) return;
       const f = await fileIO.openFile("project");
       if (f) await loadProjectFile(f);
     }),
@@ -427,7 +444,7 @@ export const fileCommands = {
   /** File → Open Recent. */
   openRecent: (index: number) =>
     exclusive(async () => {
-      if (!(await settleUnsaved("open another project"))) return;
+      if (!(await settleUnsaved("open"))) return;
       const f = await fileIO.openRecent(index);
       if (f) await loadProjectFile(f);
     }),
@@ -437,7 +454,7 @@ export const fileCommands = {
   saveAs: () => exclusive(async () => void (await saveTo(null))),
 
   openPending,
-  importMidi: () => importSong("midi", "a MIDI file", importMidi),
+  importMidi: () => importSong("midi", t("a MIDI file"), importMidi),
 
   /** Bring tracks and loops over from another project, into this one (ImportProjectDialog). */
   importFromProject: () =>
@@ -448,7 +465,7 @@ export const fileCommands = {
       try {
         source = readDocument(f).doc;
       } catch (e) {
-        await fileIO.showMessage("Couldn't import from that project", e instanceof Error ? e.message : String(e), true);
+        await fileIO.showMessage(t("Couldn't import from that project"), e instanceof Error ? e.message : String(e), true);
         return;
       }
       beginProjectImport(source, f.name);
@@ -466,7 +483,7 @@ export const fileCommands = {
     exclusive(async () => {
       const project = useProject.getState().project;
       if (!project.clips.length) {
-        await fileIO.showMessage("Nothing to export", "The project has no clips yet.");
+        await fileIO.showMessage(t("Nothing to export"), t("The project has no clips yet."));
         return;
       }
       await exportFile("midi", `${safeName(useDocument.getState().name)}.mid`, exportMidi(project));
@@ -479,7 +496,7 @@ export const fileCommands = {
       const id = clipId ?? useRoll.getState().clipId ?? selectedClips()[0];
       const bytes = id ? exportLoopMidi(p, id) : null;
       if (!bytes) {
-        await fileIO.showMessage("Export loop", "Select a clip first.");
+        await fileIO.showMessage(t("Export loop"), t("Select a clip first."));
         return;
       }
       const clip = p.clips.find((c) => c.id === id)!;
@@ -500,11 +517,11 @@ export const fileCommands = {
     exclusive(async () => {
       const project = useProject.getState().project;
       if (!project.clips.length) {
-        await fileIO.showMessage("Nothing to export", "The project has no clips yet.");
+        await fileIO.showMessage(t("Nothing to export"), t("The project has no clips yet."));
         return;
       }
       const name = safeName(useDocument.getState().name);
-      await renderAndExport({ model: exportModel(project), loopPass: false, title: "Exporting the song", fileName: `${name}.wav` });
+      await renderAndExport({ model: exportModel(project), loopPass: false, title: t("Exporting the song"), fileName: `${name}.wav` });
     }),
 
   /** One pass of a loop as a WAV file that joins up when repeated (what the piano roll's audition plays). */
@@ -514,12 +531,12 @@ export const fileCommands = {
       const id = clipId ?? useRoll.getState().clipId ?? selectedClips()[0];
       const model = id ? compileAudition(p, id) : null;
       if (!model) {
-        await fileIO.showMessage("Export loop", "Select a clip first.");
+        await fileIO.showMessage(t("Export loop"), t("Select a clip first."));
         return;
       }
       const clip = p.clips.find((c) => c.id === id)!;
       const name = p.patterns[clip.patternId].name;
-      await renderAndExport({ model, loopPass: true, title: `Exporting “${name}”`, fileName: `${safeName(name)}.wav` });
+      await renderAndExport({ model, loopPass: true, title: t("Exporting “{name}”", { name }), fileName: `${safeName(name)}.wav` });
     }),
 
   /** The bars inside the loop region as a WAV file, with the reverb tail. */
@@ -529,7 +546,7 @@ export const fileCommands = {
       if (!region) return;
       const p = useProject.getState().project;
       const name = safeName(useDocument.getState().name);
-      await renderAndExport({ model: exportModel(p, region.range), loopPass: false, title: `Exporting ${region.bars}`, fileName: `${name} (${region.bars}).wav` });
+      await renderAndExport({ model: exportModel(p, region.range), loopPass: false, title: t("Exporting {bars}", { bars: region.bars }), fileName: `${name} (${region.bars}).wav` });
     }),
 
   /** Every song with the parameters, signals and sounds, as one file for games. */
@@ -541,7 +558,7 @@ export const fileCommands = {
       const p = useProject.getState().project;
       const lr = p.loopRegion;
       if (!lr || lr.endTick <= lr.startTick) {
-        await fileIO.showMessage("Extract loop", "First mark the bars to extract: drag in the loop strip above the bar numbers.");
+        await fileIO.showMessage(t("Extract loop"), t("First mark the bars to extract: drag in the loop strip above the bar numbers."));
         return;
       }
       const overlaps = (c: Project["clips"][number]) => c.startTick < lr.endTick && c.startTick + c.lengthTicks > lr.startTick;
@@ -551,20 +568,20 @@ export const fileCommands = {
         ids = p.clips.filter((c) => c.trackId === track && overlaps(c)).map((c) => c.id);
       }
       if (!ids.length) {
-        await fileIO.showMessage("Extract loop", "Select the clips to extract from: they need to overlap the loop region.");
+        await fileIO.showMessage(t("Extract loop"), t("Select the clips to extract from: they need to overlap the loop region."));
         return;
       }
       const first = tickToBar(p.ppq, p.meterMap, lr.startTick) + 1;
       const last = tickToBar(p.ppq, p.meterMap, lr.endTick - 1) + 1;
       const range = first === last ? `bar ${first}` : `bars ${first}–${last}`;
       const created = ids.map(() => newId("clip"));
-      useProject.getState().edit("Extract loop", (d) => void extractLoop(d, ids, lr.startTick, lr.endTick, (src) => `${src.name} (${range})`.slice(0, 40), created));
+      useProject.getState().edit(t("Extract loop"), (d) => void extractLoop(d, ids, lr.startTick, lr.endTick, (src) => `${src.name} (${range})`.slice(0, 40), created));
       const exists = new Set(useProject.getState().project.clips.map((c) => c.id));
       selectClips(created.filter((id) => exists.has(id)));
     }),
 
   /** Before installing an update (it restarts the app): settle unsaved changes. False means stop. */
-  settleBeforeUpdate: () => settleUnsaved("update and restart"),
+  settleBeforeUpdate: () => settleUnsaved("update"),
 
   /** Window close / Quit: settle unsaved changes, then quit. */
   quit: () =>

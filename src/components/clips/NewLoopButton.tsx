@@ -10,6 +10,7 @@ import { openRoll } from "../../state/roll";
 import { useTransport } from "../../state/transport";
 import { coarsePointer } from "../../compact";
 import { PlusIcon } from "../Icons";
+import { t } from "../../i18n";
 
 interface Props {
   trackId: string;
@@ -38,11 +39,11 @@ export function NewLoopButton({ trackId, k, hint }: Props) {
         onPointerDown={(e) => e.stopPropagation()}
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={create}
-        title="Add a one-bar loop here and open it in the piano roll"
+        title={t("Add a one-bar loop here and open it in the piano roll")}
       >
-        <PlusIcon size={12} /> New loop
+        <PlusIcon size={12} /> {t("New loop")}
       </button>
-      {hint && <span className="new-loop-hint">{coarsePointer ? "or tap anywhere in a lane" : "or double-click anywhere in a lane"}</span>}
+      {hint && <span className="new-loop-hint">{coarsePointer ? t("or tap anywhere in a lane") : t("or double-click anywhere in a lane")}</span>}
     </div>
   );
 }

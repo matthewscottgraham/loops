@@ -3,6 +3,7 @@
 import { MIN_NOTE_TICKS } from "./notes";
 import { NOTE_NAMES, SCALES, type Key } from "./scales";
 import type { Note } from "./types";
+import { msg } from "../i18n";
 
 export interface ChordType {
   id: string;
@@ -156,7 +157,7 @@ export function toDegreeChord(key: Key | null, root: number, typeId: string): De
   return { degree, shift, quality: typeId, seventh: false };
 }
 
-export const ARP_PATTERNS = { up: "Up", down: "Down", upDown: "Up and down", downUp: "Down and up" } as const;
+export const ARP_PATTERNS = { up: msg("Up"), down: msg("Down"), upDown: msg("Up and down"), downUp: msg("Down and up") } as const;
 export type ArpPattern = keyof typeof ARP_PATTERNS;
 
 /** Note order for one cycle of an arpeggio over `range` octaves. */

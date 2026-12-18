@@ -6,10 +6,11 @@ import { createPortal } from "react-dom";
 import { canAddMelodic } from "../model/actions";
 import type { Track } from "../model/types";
 import { useProject } from "../state/project";
-import { INSTRUMENT_LIMIT_HINT, trackEdits } from "../state/trackEdits";
+import { instrumentLimitHint, trackEdits } from "../state/trackEdits";
 import { previewInstrument, stopInstrumentPreview, useTransport } from "../state/transport";
 import { instrumentGroups, instrumentName, useInstrumentLists } from "./instrumentLists";
 import { useEscapeToClose } from "./useEscapeToClose";
+import { t } from "../i18n";
 
 interface Props {
   /** The track to change; absent to add a new track. */
@@ -72,29 +73,29 @@ export function InstrumentCard({ track, onClose }: Props) {
   );
 
   const pickedName = picked === null ? null : instrumentName({ isDrum, program: picked }, lists);
-  const action = track ? "Change Instrument" : "Add Track";
+  const action = track ? t("Change Instrument") : t("Add Track");
 
   return createPortal(
     <div className="overlay" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="instrument-card" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header>
-          <h2 id={titleId}>{track ? `Instrument for ${track.name}` : "Add Track"}</h2>
-          <span className="segmented full" role="radiogroup" aria-label="Track type">
+          <h2 id={titleId}>{track ? t("Instrument for {track}", { track: track.name }) : t("Add Track")}</h2>
+          <span className="segmented full" role="radiogroup" aria-label={t("Track type")}>
             <button
               role="radio"
               aria-checked={!isDrum}
               className={!isDrum ? "on" : ""}
               disabled={!melodicAllowed}
-              title={melodicAllowed ? "Melodic instruments" : INSTRUMENT_LIMIT_HINT}
+              title={melodicAllowed ? t("Melodic instruments") : instrumentLimitHint()}
               onClick={() => setKind("melodic")}
             >
-              Instrument
+              {t("Instrument")}
             </button>
-            <button role="radio" aria-checked={isDrum} className={isDrum ? "on" : ""} title="Drum kits (MIDI channel 10)" onClick={() => setKind("drum")}>
-              Drums
+            <button role="radio" aria-checked={isDrum} className={isDrum ? "on" : ""} title={t("Drum kits (MIDI channel 10)")} onClick={() => setKind("drum")}>
+              {t("Drums")}
             </button>
           </span>
-          {!melodicAllowed && <p className="instrument-card-note">{INSTRUMENT_LIMIT_HINT}</p>}
+          {!melodicAllowed && <p className="instrument-card-note">{instrumentLimitHint()}</p>}
         </header>
 
         <div className="instrument-groups" ref={listRef}>
@@ -110,13 +111,13 @@ export function InstrumentCard({ track, onClose }: Props) {
                       key={p.program}
                       className={`instrument-tile ${on ? "on" : ""}`}
                       aria-pressed={on}
-                      title={`${p.name}: click to hear it, double-click to ${track ? "use it" : "add it"}`}
+                      title={track ? t("{name}: click to hear it, double-click to use it", { name: p.name }) : t("{name}: click to hear it, double-click to add it", { name: p.name })}
                       onClick={() => pick(p.program)}
                       onDoubleClick={() => (isDrum || melodicAllowed) && confirm(p.program)}
                     >
                       <span className="num">{p.program + 1}</span>
                       <span className="name">{p.name}</span>
-                      {current && <span className="current-tag">Current</span>}
+                      {current && <span className="current-tag">{t("Current")}</span>}
                     </button>
                   );
                 })}
@@ -128,13 +129,13 @@ export function InstrumentCard({ track, onClose }: Props) {
         <footer>
           <span className="instrument-card-status" aria-live="polite">
             {!engineReady
-              ? "Sounds are loading: previews will play once they're ready."
+              ? t("Sounds are loading: previews will play once they're ready.")
               : pickedName
-                ? `${isDrum ? "Kit" : "Instrument"}: ${pickedName}`
-                : `Click ${isDrum ? "a kit" : "an instrument"} to hear it.`}
+                ? isDrum ? t("Kit: {name}", { name: pickedName }) : t("Instrument: {name}", { name: pickedName })
+                : isDrum ? t("Click a kit to hear it.") : t("Click an instrument to hear it.")}
           </span>
-          <button onClick={onClose} title="Close without changing anything (Esc)">
-            Cancel
+          <button onClick={onClose} title={t("Close without changing anything (Esc)")}>
+            {t("Cancel")}
           </button>
           <button className="primary" disabled={!canConfirm} onClick={() => confirm()}>
             {action}
