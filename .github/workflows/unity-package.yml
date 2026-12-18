@@ -94,9 +94,7 @@ jobs:
 
       - name: Test
         if: matrix.name == 'macos' || matrix.name == 'windows'
-        run: |
-          cargo build --locked -p loops-runtime --lib
-          cargo test --locked -p loops-runtime
+        run: cargo test --locked -p loops-runtime
 
       # In a simulator: the tests run on iOS, reading the bank from this disk.
       - name: Test in the iOS Simulator

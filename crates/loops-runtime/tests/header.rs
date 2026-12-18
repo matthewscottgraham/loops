@@ -49,30 +49,25 @@ fn the_header_is_up_to_date() {
     assert!(current == generated(), "include/loops.h is out of date: run this test with UPDATE_HEADER=1");
 }
 
-/// The most recently built `libloops_runtime*.a` under `dir`, a few levels down.
+/// Build the static library and return its path, as Cargo reports it (its
+/// layout differs between versions, so the path isn't guessed).
 #[cfg(unix)]
-fn newest_static_library(dir: &Path) -> Option<PathBuf> {
-    fn walk(dir: &Path, depth: u32, found: &mut Vec<(std::time::SystemTime, PathBuf)>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            if path.is_dir() {
-                if depth > 0 {
-                    walk(&path, depth - 1, found);
-                }
-            } else if name.starts_with("libloops_runtime")
-                && name.ends_with(".a")
-                && let Ok(modified) = entry.metadata().and_then(|m| m.modified())
-            {
-                found.push((modified, path));
-            }
-        }
-    }
-    let mut found = Vec::new();
-    walk(dir, 3, &mut found);
-    found.into_iter().max_by_key(|(modified, _)| *modified).map(|(_, path)| path)
+fn static_library() -> PathBuf {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+    let output = std::process::Command::new(cargo)
+        .args(["build", "--lib", "--message-format=json-render-diagnostics", "--manifest-path"])
+        .arg(Path::new(CRATE).join("Cargo.toml"))
+        .output()
+        .expect("cargo runs");
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|message| message["reason"] == "compiler-artifact" && message["target"]["name"] == "loops_runtime")
+        .flat_map(|message| message["filenames"].as_array().cloned().unwrap_or_default())
+        .filter_map(|name| name.as_str().map(PathBuf::from))
+        .find(|path| path.extension().is_some_and(|ext| ext == "a"))
+        .expect("Cargo reports the static library")
 }
 
 /// Compile smoke.c against the header and the library, and run it.
@@ -80,11 +75,8 @@ fn newest_static_library(dir: &Path) -> Option<PathBuf> {
 #[test]
 fn c_can_use_it() {
     use std::process::Command;
-    // The newest static library in this profile's output (`cargo build` puts it
-    // in target/<profile>; tests leave it nearer the test, where Cargo's layout says).
+    let library = static_library();
     let deps: PathBuf = std::env::current_exe().unwrap().parent().unwrap().into();
-    let profile = deps.parent().unwrap();
-    let library = newest_static_library(profile).expect("the static library: run `cargo build -p loops-runtime` first");
     let dir = deps.join(format!("loops-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (program, bank) = (dir.join("smoke"), dir.join("test.loopsbank"));
