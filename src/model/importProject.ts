@@ -165,7 +165,7 @@ export function importFromProject(p: Project, src: Project, plan: ImportPlan): I
     for (const loop of st.loops.filter((l) => plan.loops.includes(l.id))) {
       let home: Track | undefined = target;
       if (target && !fitsTrack(loop, target)) {
-        outcome.skipped.push(`${loop.name}: ${loop.isDrum ? "drum loops only go on drum tracks" : "only drum loops go on a drum track"}.`);
+        outcome.skipped.push(loop.isDrum ? t("{loop}: drum loops only go on drum tracks.", { loop: loop.name }) : t("{loop}: only drum loops go on a drum track.", { loop: loop.name }));
         continue;
       }
       if (!home) {

@@ -10,7 +10,7 @@ import { makeAndExportBank, renderAndExport } from "./audioExport";
 import type { ImportResult } from "../files/importCommon";
 import { importMidi } from "../files/midiImport";
 import type { FileKind, OpenedFile, UnsavedQuestion } from "../files/io";
-import { msg, t } from "../i18n";
+import { msg, t, useLanguage } from "../i18n";
 import { ChangedOutsideError, exportFile, fileIO, shareInsteadOfSave } from "../files/io";
 import { askName } from "../files/askName";
 import { newProject, parseDocument, serializeDocument } from "../files/projectFile";
@@ -476,7 +476,7 @@ export const fileCommands = {
     exclusive(async () => {
       const { name } = useDocument.getState();
       // On the Mac, not the name of the package it's likely to be saved beside.
-      await exportFile("projectCopy", `${safeName(name)}${fileIO.makesPackages ? " (single file)" : ""}.loops`, encode(currentDocument()));
+      await exportFile("projectCopy", `${fileIO.makesPackages ? t("{name} (single file)", { name: safeName(name) }) : safeName(name)}.loops`, encode(currentDocument()));
     }),
 
   exportMidi: () =>
@@ -595,13 +595,21 @@ export function initDocument() {
   let last = "";
   const update = () => {
     const dirty = isDirty();
-    const title = `${useDocument.getState().name}${dirty ? " — Edited" : ""}`;
+    const name = useDocument.getState().name;
+    const title = dirty ? t("{name} — Edited", { name }) : name;
     const key = `${title}|${dirty}`;
     if (key === last) return;
     last = key;
     fileIO.setDocument(title, dirty);
   };
   update();
+  // A project not named yet takes the new language's "Untitled".
+  let untitled = t("Untitled");
+  useLanguage.subscribe(() => {
+    if (useDocument.getState().name === untitled) useDocument.setState({ name: t("Untitled") });
+    untitled = t("Untitled");
+    update();
+  });
   useProject.subscribe(update);
   useSongs.subscribe(update);
   useDocument.subscribe(update);

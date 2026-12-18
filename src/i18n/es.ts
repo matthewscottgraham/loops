@@ -903,6 +903,8 @@ export const es: Readonly<Record<string, string>> = {
   // model/importProject.ts
   "The track chosen for the loops isn't there any more.": "La pista elegida para los loops ya no existe.",
   "{track}: there's no room for another instrument track.": "{track}: no cabe otra pista de instrumento.",
+  "{loop}: drum loops only go on drum tracks.": "{loop}: los loops de batería solo van en pistas de batería.",
+  "{loop}: only drum loops go on a drum track.": "{loop}: en una pista de batería solo van loops de batería.",
   // model/parameters.ts
   "High-pass": "Paso alto",
   "Intensity": "Intensidad",
@@ -982,6 +984,8 @@ export const es: Readonly<Record<string, string>> = {
   "Your changes will be lost if you don't save them before you start a new project.": "Si no guardas tus cambios antes de empezar un proyecto nuevo, se perderán.",
   "Your changes will be lost if you don't save them before you update and restart.": "Si no guardas tus cambios antes de actualizar y reiniciar, se perderán.",
   "“{name}” was changed outside Crusty Loops": "«{name}» se cambió fuera de Crusty Loops",
+  "{name} — Edited": "{name} — Editado",
+  "{name} (single file)": "{name} (un solo archivo)",
   // state/project.ts
   "Song {n}": "Canción {n}",
   // state/projectImport.ts
