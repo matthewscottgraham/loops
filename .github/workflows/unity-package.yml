@@ -1,0 +1,156 @@
+# Builds the Unity package (integrations/unity): the runtime for each platform,
+# a test of it there, then the package with all the libraries as a .tgz to
+# install with Unity's Package Manager (Add package from tarball). Runs when the
+# runtime, the engine or the package change, by hand, and on a version tag.
+#
+# Tests: macOS, Windows and the iOS Simulator run the runtime's tests, which
+# render a bank and compare it with the editor's export. Android libraries are
+# built and checked (16 KB pages, the right name) but not run.
+name: Unity package
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - crates/loops-engine/**
+      - crates/loops-runtime/**
+      - integrations/unity/**
+      - scripts/unity-natives.sh
+      - Cargo.lock
+      - .github/workflows/unity-package.yml
+  pull_request:
+    paths:
+      - crates/loops-engine/**
+      - crates/loops-runtime/**
+      - integrations/unity/**
+      - scripts/unity-natives.sh
+      - Cargo.lock
+      - .github/workflows/unity-package.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: unity-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  natives:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            runner: macos-latest
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+          - name: ios
+            runner: macos-latest
+            rust-targets: aarch64-apple-ios,aarch64-apple-ios-sim
+          - name: windows
+            runner: windows-latest
+            rust-targets: x86_64-pc-windows-msvc
+          - name: android
+            runner: ubuntu-latest
+            rust-targets: aarch64-linux-android,armv7-linux-androideabi
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # The tests' bank uses the SoundFont, which is in Git LFS.
+      - name: List LFS files
+        if: matrix.name != 'android'
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-ids
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: matrix.name != 'android'
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-ids') }}
+      - name: Fetch LFS files
+        if: matrix.name != 'android'
+        run: git lfs pull
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch, 2026-12-14
+        with:
+          toolchain: stable
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: . -> target
+          key: unity-${{ matrix.name }}
+
+      - name: Build
+        run: |
+          if [ "${{ matrix.name }}" = android ]; then export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"; fi
+          scripts/unity-natives.sh ${{ matrix.name }}
+
+      - name: Test
+        if: matrix.name == 'macos' || matrix.name == 'windows'
+        run: cargo test --locked -p loops-runtime
+
+      # In a simulator: the tests run on iOS, reading the bank from this disk.
+      - name: Test in the iOS Simulator
+        if: matrix.name == 'ios'
+        run: |
+          device=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))][0].udid')
+          xcrun simctl boot "$device"
+          xcrun simctl bootstatus "$device"
+          export CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn -s $device"
+          cargo test --locked -p loops-runtime --target aarch64-apple-ios-sim --test golden --test realtime
+
+      - name: Check the Android libraries
+        if: matrix.name == 'android'
+        run: |
+          readelf=$(echo "$ANDROID_NDK_LATEST_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-readelf)
+          for lib in integrations/unity/Runtime/Plugins/Android/*/libloops.so; do
+            "$readelf" -d "$lib" | grep -q 'Library soname: \[libloops.so\]' || { echo "::error::$lib isn't named libloops.so"; exit 1; }
+            # Every LOAD segment aligned to 16 KB (0x4000) or more.
+            "$readelf" -lW "$lib" | awk '$1 == "LOAD" { print $NF }' | while read -r align; do
+              [ $((align)) -ge 16384 ] || { echo "::error::$lib isn't aligned for 16 KB pages"; exit 1; }
+            done
+            for name in loops_create loops_render loops_load_bank; do
+              "$readelf" -sW --dyn-syms "$lib" | grep -qw "$name" || { echo "::error::$lib has no $name"; exit 1; }
+            done
+          done
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: plugins-${{ matrix.name }}
+          path: integrations/unity/Runtime/Plugins/
+          if-no-files-found: error
+
+  pack:
+    needs: natives
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: plugins-*
+          path: integrations/unity/Runtime/Plugins/
+          merge-multiple: true
+
+      - name: Pack
+        working-directory: integrations/unity
+        run: |
+          for lib in macOS/libloops.dylib iOS/libloops.a Windows/x86_64/loops.dll Android/arm64-v8a/libloops.so Android/armeabi-v7a/libloops.so; do
+            [ -s "Runtime/Plugins/$lib" ] || { echo "::error::$lib is missing"; exit 1; }
+          done
+          cp ../../crates/loops-runtime/THIRD-PARTY-LICENSES.txt "Third Party Notices.md"
+          npm pack
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unity-package
+          path: integrations/unity/*.tgz
+          if-no-files-found: error

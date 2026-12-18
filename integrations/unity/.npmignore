@@ -1,0 +1,4 @@
+# npm pack reads this instead of .gitignore, so the libraries and notices go in.
+*.tgz
+.npmignore
+.gitignore

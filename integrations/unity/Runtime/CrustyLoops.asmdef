@@ -1,0 +1,10 @@
+{
+    "name": "CrustyLoops",
+    "rootNamespace": "CrustyLoops",
+    "references": [],
+    "includePlatforms": ["Android", "Editor", "iOS", "macOSStandalone", "WindowsStandalone64"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "autoReferenced": true,
+    "noEngineReferences": false
+}

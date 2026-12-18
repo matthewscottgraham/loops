@@ -1,0 +1,1604 @@
+{
+ "app": "Loops",
+ "format": 7,
+ "project": {
+  "songs": [
+   {
+    "version": 1,
+    "ppq": 960,
+    "name": "Explore",
+    "tempoMap": [
+     {
+      "tick": 0,
+      "bpm": 110
+     }
+    ],
+    "meterMap": [
+     {
+      "bar": 0,
+      "num": 4,
+      "den": 4
+     }
+    ],
+    "master": {
+     "volume": 0.8
+    },
+    "tracks": [
+     {
+      "id": "trk_mxs0xc2d_1i",
+      "name": "Drums",
+      "color": "#e2b33d",
+      "program": 0,
+      "isDrum": true,
+      "volume": 0.85,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     },
+     {
+      "id": "trk_mxs0xc2d_1j",
+      "name": "Bass",
+      "color": "#4f97ef",
+      "program": 33,
+      "isDrum": false,
+      "volume": 0.85,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     },
+     {
+      "id": "trk_mxs0xc2d_1k",
+      "name": "Keys",
+      "color": "#6fbf5f",
+      "program": 4,
+      "isDrum": false,
+      "volume": 0.6,
+      "pan": -0.3,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     },
+     {
+      "id": "trk_mxs0xc2d_1l",
+      "name": "Lead",
+      "color": "#a979e6",
+      "program": 11,
+      "isDrum": false,
+      "volume": 0.7,
+      "pan": 0.3,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     }
+    ],
+    "patterns": {
+     "pat_mxs0xc2d_1m": {
+      "id": "pat_mxs0xc2d_1m",
+      "name": "Beat",
+      "lengthTicks": 3840,
+      "notes": [
+       {
+        "id": "n_mxs0xc2b_1",
+        "pitch": 36,
+        "startTick": 0,
+        "durationTicks": 240,
+        "velocity": 115
+       },
+       {
+        "id": "n_mxs0xc2b_2",
+        "pitch": 36,
+        "startTick": 1920,
+        "durationTicks": 240,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_3",
+        "pitch": 36,
+        "startTick": 2400,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_4",
+        "pitch": 38,
+        "startTick": 960,
+        "durationTicks": 240,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_5",
+        "pitch": 38,
+        "startTick": 2880,
+        "durationTicks": 240,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_6",
+        "pitch": 42,
+        "startTick": 0,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_7",
+        "pitch": 42,
+        "startTick": 480,
+        "durationTicks": 240,
+        "velocity": 65
+       },
+       {
+        "id": "n_mxs0xc2b_8",
+        "pitch": 42,
+        "startTick": 960,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_9",
+        "pitch": 42,
+        "startTick": 1440,
+        "durationTicks": 240,
+        "velocity": 65
+       },
+       {
+        "id": "n_mxs0xc2b_a",
+        "pitch": 42,
+        "startTick": 1920,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_b",
+        "pitch": 42,
+        "startTick": 2400,
+        "durationTicks": 240,
+        "velocity": 65
+       },
+       {
+        "id": "n_mxs0xc2b_c",
+        "pitch": 42,
+        "startTick": 2880,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_d",
+        "pitch": 42,
+        "startTick": 3360,
+        "durationTicks": 240,
+        "velocity": 65
+       }
+      ]
+     },
+     "pat_mxs0xc2d_1n": {
+      "id": "pat_mxs0xc2d_1n",
+      "name": "Bass line",
+      "lengthTicks": 15360,
+      "notes": [
+       {
+        "id": "n_mxs0xc2b_e",
+        "pitch": 45,
+        "startTick": 0,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_f",
+        "pitch": 45,
+        "startTick": 1440,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_g",
+        "pitch": 45,
+        "startTick": 1920,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_h",
+        "pitch": 57,
+        "startTick": 2880,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_i",
+        "pitch": 52,
+        "startTick": 3360,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_j",
+        "pitch": 41,
+        "startTick": 3840,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_k",
+        "pitch": 41,
+        "startTick": 5280,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_l",
+        "pitch": 41,
+        "startTick": 5760,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_m",
+        "pitch": 53,
+        "startTick": 6720,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_n",
+        "pitch": 48,
+        "startTick": 7200,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_o",
+        "pitch": 48,
+        "startTick": 7680,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_p",
+        "pitch": 48,
+        "startTick": 9120,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_q",
+        "pitch": 48,
+        "startTick": 9600,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_r",
+        "pitch": 60,
+        "startTick": 10560,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_s",
+        "pitch": 55,
+        "startTick": 11040,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_t",
+        "pitch": 43,
+        "startTick": 11520,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_u",
+        "pitch": 43,
+        "startTick": 12960,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_v",
+        "pitch": 43,
+        "startTick": 13440,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_w",
+        "pitch": 55,
+        "startTick": 14400,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_x",
+        "pitch": 50,
+        "startTick": 14880,
+        "durationTicks": 384,
+        "velocity": 85
+       }
+      ],
+      "key": {
+       "root": 9,
+       "scale": "minor"
+      }
+     },
+     "pat_mxs0xc2d_1o": {
+      "id": "pat_mxs0xc2d_1o",
+      "name": "Chords",
+      "lengthTicks": 15360,
+      "notes": [],
+      "chords": [
+       {
+        "id": "chord_mxs0xc2d_1p",
+        "startTick": 0,
+        "lengthTicks": 3840,
+        "degree": 0,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 0,
+        "octave": 3
+       },
+       {
+        "id": "chord_mxs0xc2d_1q",
+        "startTick": 3840,
+        "lengthTicks": 3840,
+        "degree": 5,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 1,
+        "octave": 3
+       },
+       {
+        "id": "chord_mxs0xc2d_1r",
+        "startTick": 7680,
+        "lengthTicks": 3840,
+        "degree": 2,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 2,
+        "octave": 3
+       },
+       {
+        "id": "chord_mxs0xc2d_1s",
+        "startTick": 11520,
+        "lengthTicks": 3840,
+        "degree": 6,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 0,
+        "octave": 3
+       }
+      ],
+      "chordRhythm": {
+       "hits": [
+        {
+         "tick": 0,
+         "velocity": 80
+        },
+        {
+         "tick": 1440,
+         "velocity": 70
+        },
+        {
+         "tick": 2400,
+         "velocity": 75
+        },
+        {
+         "tick": 3840,
+         "velocity": 80
+        },
+        {
+         "tick": 5280,
+         "velocity": 70
+        },
+        {
+         "tick": 6240,
+         "velocity": 75
+        },
+        {
+         "tick": 7680,
+         "velocity": 80
+        },
+        {
+         "tick": 9120,
+         "velocity": 70
+        },
+        {
+         "tick": 10080,
+         "velocity": 75
+        },
+        {
+         "tick": 11520,
+         "velocity": 80
+        },
+        {
+         "tick": 12960,
+         "velocity": 70
+        },
+        {
+         "tick": 13920,
+         "velocity": 75
+        }
+       ],
+       "style": "block",
+       "arpPattern": "up",
+       "arpRange": 1
+      }
+     },
+     "pat_mxs0xc2d_1t": {
+      "id": "pat_mxs0xc2d_1t",
+      "name": "Melody",
+      "lengthTicks": 15360,
+      "notes": [
+       {
+        "id": "n_mxs0xc2c_12",
+        "pitch": 76,
+        "startTick": 0,
+        "durationTicks": 960,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_13",
+        "pitch": 72,
+        "startTick": 960,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_14",
+        "pitch": 74,
+        "startTick": 1440,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_15",
+        "pitch": 76,
+        "startTick": 1920,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_16",
+        "pitch": 69,
+        "startTick": 3360,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_17",
+        "pitch": 72,
+        "startTick": 3840,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_18",
+        "pitch": 69,
+        "startTick": 5280,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_19",
+        "pitch": 77,
+        "startTick": 5760,
+        "durationTicks": 1920,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1a",
+        "pitch": 79,
+        "startTick": 7680,
+        "durationTicks": 960,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1b",
+        "pitch": 76,
+        "startTick": 8640,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1c",
+        "pitch": 72,
+        "startTick": 9120,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1d",
+        "pitch": 76,
+        "startTick": 9600,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1e",
+        "pitch": 74,
+        "startTick": 11040,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1f",
+        "pitch": 74,
+        "startTick": 11520,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1g",
+        "pitch": 71,
+        "startTick": 12960,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1h",
+        "pitch": 67,
+        "startTick": 13440,
+        "durationTicks": 1920,
+        "velocity": 100
+       }
+      ],
+      "key": {
+       "root": 9,
+       "scale": "minor"
+      }
+     }
+    },
+    "clips": [
+     {
+      "id": "clip_mxs0xc2d_1u",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 0,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_1v",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 3840,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_1w",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 7680,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_1x",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 11520,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_1y",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 15360,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_1z",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 19200,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_20",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 23040,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_21",
+      "trackId": "trk_mxs0xc2d_1i",
+      "patternId": "pat_mxs0xc2d_1m",
+      "startTick": 26880,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_22",
+      "trackId": "trk_mxs0xc2d_1j",
+      "patternId": "pat_mxs0xc2d_1n",
+      "startTick": 0,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_23",
+      "trackId": "trk_mxs0xc2d_1j",
+      "patternId": "pat_mxs0xc2d_1n",
+      "startTick": 15360,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_24",
+      "trackId": "trk_mxs0xc2d_1k",
+      "patternId": "pat_mxs0xc2d_1o",
+      "startTick": 0,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_25",
+      "trackId": "trk_mxs0xc2d_1k",
+      "patternId": "pat_mxs0xc2d_1o",
+      "startTick": 15360,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2d_26",
+      "trackId": "trk_mxs0xc2d_1l",
+      "patternId": "pat_mxs0xc2d_1t",
+      "startTick": 15360,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     }
+    ],
+    "loopRegion": {
+     "startTick": 0,
+     "endTick": 30720,
+     "enabled": false
+    },
+    "key": {
+     "root": 9,
+     "scale": "minor"
+    },
+    "keyChanges": [],
+    "sections": [
+     {
+      "id": "sec_mxs0xc2e_27",
+      "tick": 0,
+      "name": "Intro"
+     },
+     {
+      "id": "sec_mxs0xc2e_28",
+      "tick": 15360,
+      "name": "Theme",
+      "end": {
+       "kind": "goTo",
+       "sectionId": "sec_mxs0xc2e_27"
+      }
+     }
+    ],
+    "paramMappings": [
+     {
+      "id": "m1",
+      "parameterId": "danger",
+      "target": {
+       "kind": "trackVolume",
+       "trackId": "trk_mxs0xc2d_1i"
+      },
+      "curve": [
+       {
+        "x": 0,
+        "y": 0.25
+       },
+       {
+        "x": 1,
+        "y": 1
+       }
+      ]
+     }
+    ],
+    "id": "explore"
+   },
+   {
+    "version": 1,
+    "ppq": 960,
+    "name": "Battle",
+    "tempoMap": [
+     {
+      "tick": 0,
+      "bpm": 150
+     }
+    ],
+    "meterMap": [
+     {
+      "bar": 0,
+      "num": 4,
+      "den": 4
+     }
+    ],
+    "master": {
+     "volume": 0.8
+    },
+    "tracks": [
+     {
+      "id": "trk_mxs0xc2e_29",
+      "name": "Drums",
+      "color": "#e2b33d",
+      "program": 0,
+      "isDrum": true,
+      "volume": 0.85,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     },
+     {
+      "id": "trk_mxs0xc2e_2a",
+      "name": "Bass",
+      "color": "#4f97ef",
+      "program": 38,
+      "isDrum": false,
+      "volume": 0.85,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     },
+     {
+      "id": "trk_mxs0xc2e_2b",
+      "name": "Keys",
+      "color": "#6fbf5f",
+      "program": 48,
+      "isDrum": false,
+      "volume": 0.6,
+      "pan": -0.3,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     },
+     {
+      "id": "trk_mxs0xc2e_2c",
+      "name": "Lead",
+      "color": "#a979e6",
+      "program": 30,
+      "isDrum": false,
+      "volume": 0.5,
+      "pan": 0.3,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     }
+    ],
+    "patterns": {
+     "pat_mxs0xc2e_2d": {
+      "id": "pat_mxs0xc2e_2d",
+      "name": "Beat",
+      "lengthTicks": 3840,
+      "notes": [
+       {
+        "id": "n_mxs0xc2b_1",
+        "pitch": 36,
+        "startTick": 0,
+        "durationTicks": 240,
+        "velocity": 115
+       },
+       {
+        "id": "n_mxs0xc2b_2",
+        "pitch": 36,
+        "startTick": 1920,
+        "durationTicks": 240,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_3",
+        "pitch": 36,
+        "startTick": 2400,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_4",
+        "pitch": 38,
+        "startTick": 960,
+        "durationTicks": 240,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_5",
+        "pitch": 38,
+        "startTick": 2880,
+        "durationTicks": 240,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_6",
+        "pitch": 42,
+        "startTick": 0,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_7",
+        "pitch": 42,
+        "startTick": 480,
+        "durationTicks": 240,
+        "velocity": 65
+       },
+       {
+        "id": "n_mxs0xc2b_8",
+        "pitch": 42,
+        "startTick": 960,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_9",
+        "pitch": 42,
+        "startTick": 1440,
+        "durationTicks": 240,
+        "velocity": 65
+       },
+       {
+        "id": "n_mxs0xc2b_a",
+        "pitch": 42,
+        "startTick": 1920,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_b",
+        "pitch": 42,
+        "startTick": 2400,
+        "durationTicks": 240,
+        "velocity": 65
+       },
+       {
+        "id": "n_mxs0xc2b_c",
+        "pitch": 42,
+        "startTick": 2880,
+        "durationTicks": 240,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_d",
+        "pitch": 42,
+        "startTick": 3360,
+        "durationTicks": 240,
+        "velocity": 65
+       }
+      ]
+     },
+     "pat_mxs0xc2e_2e": {
+      "id": "pat_mxs0xc2e_2e",
+      "name": "Bass line",
+      "lengthTicks": 15360,
+      "notes": [
+       {
+        "id": "n_mxs0xc2b_e",
+        "pitch": 45,
+        "startTick": 0,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_f",
+        "pitch": 45,
+        "startTick": 1440,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_g",
+        "pitch": 45,
+        "startTick": 1920,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_h",
+        "pitch": 57,
+        "startTick": 2880,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_i",
+        "pitch": 52,
+        "startTick": 3360,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_j",
+        "pitch": 41,
+        "startTick": 3840,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_k",
+        "pitch": 41,
+        "startTick": 5280,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_l",
+        "pitch": 41,
+        "startTick": 5760,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_m",
+        "pitch": 53,
+        "startTick": 6720,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_n",
+        "pitch": 48,
+        "startTick": 7200,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_o",
+        "pitch": 48,
+        "startTick": 7680,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_p",
+        "pitch": 48,
+        "startTick": 9120,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_q",
+        "pitch": 48,
+        "startTick": 9600,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_r",
+        "pitch": 60,
+        "startTick": 10560,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_s",
+        "pitch": 55,
+        "startTick": 11040,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_t",
+        "pitch": 43,
+        "startTick": 11520,
+        "durationTicks": 864,
+        "velocity": 110
+       },
+       {
+        "id": "n_mxs0xc2b_u",
+        "pitch": 43,
+        "startTick": 12960,
+        "durationTicks": 384,
+        "velocity": 90
+       },
+       {
+        "id": "n_mxs0xc2b_v",
+        "pitch": 43,
+        "startTick": 13440,
+        "durationTicks": 864,
+        "velocity": 105
+       },
+       {
+        "id": "n_mxs0xc2b_w",
+        "pitch": 55,
+        "startTick": 14400,
+        "durationTicks": 384,
+        "velocity": 85
+       },
+       {
+        "id": "n_mxs0xc2b_x",
+        "pitch": 50,
+        "startTick": 14880,
+        "durationTicks": 384,
+        "velocity": 85
+       }
+      ],
+      "key": {
+       "root": 9,
+       "scale": "minor"
+      }
+     },
+     "pat_mxs0xc2e_2f": {
+      "id": "pat_mxs0xc2e_2f",
+      "name": "Chords",
+      "lengthTicks": 15360,
+      "notes": [],
+      "chords": [
+       {
+        "id": "chord_mxs0xc2e_2g",
+        "startTick": 0,
+        "lengthTicks": 3840,
+        "degree": 0,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 0,
+        "octave": 3
+       },
+       {
+        "id": "chord_mxs0xc2e_2h",
+        "startTick": 3840,
+        "lengthTicks": 3840,
+        "degree": 5,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 1,
+        "octave": 3
+       },
+       {
+        "id": "chord_mxs0xc2e_2i",
+        "startTick": 7680,
+        "lengthTicks": 3840,
+        "degree": 2,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 2,
+        "octave": 3
+       },
+       {
+        "id": "chord_mxs0xc2e_2j",
+        "startTick": 11520,
+        "lengthTicks": 3840,
+        "degree": 6,
+        "shift": 0,
+        "quality": null,
+        "seventh": false,
+        "inversion": 0,
+        "octave": 3
+       }
+      ],
+      "chordRhythm": {
+       "hits": [
+        {
+         "tick": 0,
+         "velocity": 80
+        },
+        {
+         "tick": 1440,
+         "velocity": 70
+        },
+        {
+         "tick": 2400,
+         "velocity": 75
+        },
+        {
+         "tick": 3840,
+         "velocity": 80
+        },
+        {
+         "tick": 5280,
+         "velocity": 70
+        },
+        {
+         "tick": 6240,
+         "velocity": 75
+        },
+        {
+         "tick": 7680,
+         "velocity": 80
+        },
+        {
+         "tick": 9120,
+         "velocity": 70
+        },
+        {
+         "tick": 10080,
+         "velocity": 75
+        },
+        {
+         "tick": 11520,
+         "velocity": 80
+        },
+        {
+         "tick": 12960,
+         "velocity": 70
+        },
+        {
+         "tick": 13920,
+         "velocity": 75
+        }
+       ],
+       "style": "block",
+       "arpPattern": "up",
+       "arpRange": 1
+      }
+     },
+     "pat_mxs0xc2e_2k": {
+      "id": "pat_mxs0xc2e_2k",
+      "name": "Melody",
+      "lengthTicks": 15360,
+      "notes": [
+       {
+        "id": "n_mxs0xc2c_12",
+        "pitch": 76,
+        "startTick": 0,
+        "durationTicks": 960,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_13",
+        "pitch": 72,
+        "startTick": 960,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_14",
+        "pitch": 74,
+        "startTick": 1440,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_15",
+        "pitch": 76,
+        "startTick": 1920,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_16",
+        "pitch": 69,
+        "startTick": 3360,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_17",
+        "pitch": 72,
+        "startTick": 3840,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_18",
+        "pitch": 69,
+        "startTick": 5280,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_19",
+        "pitch": 77,
+        "startTick": 5760,
+        "durationTicks": 1920,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1a",
+        "pitch": 79,
+        "startTick": 7680,
+        "durationTicks": 960,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1b",
+        "pitch": 76,
+        "startTick": 8640,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1c",
+        "pitch": 72,
+        "startTick": 9120,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1d",
+        "pitch": 76,
+        "startTick": 9600,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1e",
+        "pitch": 74,
+        "startTick": 11040,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1f",
+        "pitch": 74,
+        "startTick": 11520,
+        "durationTicks": 1440,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1g",
+        "pitch": 71,
+        "startTick": 12960,
+        "durationTicks": 480,
+        "velocity": 100
+       },
+       {
+        "id": "n_mxs0xc2c_1h",
+        "pitch": 67,
+        "startTick": 13440,
+        "durationTicks": 1920,
+        "velocity": 100
+       }
+      ],
+      "key": {
+       "root": 9,
+       "scale": "minor"
+      }
+     }
+    },
+    "clips": [
+     {
+      "id": "clip_mxs0xc2e_2l",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 0,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2m",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 3840,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2n",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 7680,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2o",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 11520,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2p",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 15360,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2q",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 19200,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2r",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 23040,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2s",
+      "trackId": "trk_mxs0xc2e_29",
+      "patternId": "pat_mxs0xc2e_2d",
+      "startTick": 26880,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2t",
+      "trackId": "trk_mxs0xc2e_2a",
+      "patternId": "pat_mxs0xc2e_2e",
+      "startTick": 0,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2u",
+      "trackId": "trk_mxs0xc2e_2a",
+      "patternId": "pat_mxs0xc2e_2e",
+      "startTick": 15360,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2v",
+      "trackId": "trk_mxs0xc2e_2b",
+      "patternId": "pat_mxs0xc2e_2f",
+      "startTick": 0,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2w",
+      "trackId": "trk_mxs0xc2e_2b",
+      "patternId": "pat_mxs0xc2e_2f",
+      "startTick": 15360,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     },
+     {
+      "id": "clip_mxs0xc2e_2x",
+      "trackId": "trk_mxs0xc2e_2c",
+      "patternId": "pat_mxs0xc2e_2k",
+      "startTick": 15360,
+      "lengthTicks": 15360,
+      "offsetTicks": 0
+     }
+    ],
+    "loopRegion": {
+     "startTick": 0,
+     "endTick": 30720,
+     "enabled": false
+    },
+    "key": {
+     "root": 9,
+     "scale": "minor"
+    },
+    "keyChanges": [],
+    "sections": [
+     {
+      "id": "s_battle",
+      "tick": 0,
+      "name": "Fight",
+      "end": {
+       "kind": "loop"
+      }
+     }
+    ],
+    "paramMappings": [
+     {
+      "id": "m2",
+      "parameterId": "danger",
+      "target": {
+       "kind": "tempo"
+      },
+      "curve": [
+       {
+        "x": 0,
+        "y": 0.5
+       },
+       {
+        "x": 1,
+        "y": 0.6
+       }
+      ]
+     }
+    ],
+    "id": "battle"
+   },
+   {
+    "version": 1,
+    "ppq": 960,
+    "name": "Victory",
+    "tempoMap": [
+     {
+      "tick": 0,
+      "bpm": 110
+     }
+    ],
+    "meterMap": [
+     {
+      "bar": 0,
+      "num": 4,
+      "den": 4
+     }
+    ],
+    "master": {
+     "volume": 0.8
+    },
+    "tracks": [
+     {
+      "id": "trk_mxs0xc2e_33",
+      "name": "Brass",
+      "color": "#a979e6",
+      "program": 61,
+      "isDrum": false,
+      "volume": 0.9,
+      "pan": 0,
+      "mute": false,
+      "solo": false,
+      "reverb": 0.3,
+      "chorus": 0
+     }
+    ],
+    "patterns": {
+     "p": {
+      "id": "p",
+      "name": "Fanfare",
+      "lengthTicks": 3840,
+      "notes": [
+       {
+        "id": "a",
+        "pitch": 60,
+        "startTick": 0,
+        "durationTicks": 288,
+        "velocity": 110
+       },
+       {
+        "id": "b",
+        "pitch": 64,
+        "startTick": 320,
+        "durationTicks": 288,
+        "velocity": 110
+       },
+       {
+        "id": "c",
+        "pitch": 67,
+        "startTick": 640,
+        "durationTicks": 288,
+        "velocity": 110
+       },
+       {
+        "id": "d60",
+        "pitch": 60,
+        "startTick": 960,
+        "durationTicks": 2400,
+        "velocity": 110
+       },
+       {
+        "id": "d64",
+        "pitch": 64,
+        "startTick": 960,
+        "durationTicks": 2400,
+        "velocity": 110
+       },
+       {
+        "id": "d67",
+        "pitch": 67,
+        "startTick": 960,
+        "durationTicks": 2400,
+        "velocity": 110
+       },
+       {
+        "id": "d72",
+        "pitch": 72,
+        "startTick": 960,
+        "durationTicks": 2400,
+        "velocity": 110
+       }
+      ]
+     }
+    },
+    "clips": [
+     {
+      "id": "c",
+      "trackId": "trk_mxs0xc2e_33",
+      "patternId": "p",
+      "startTick": 0,
+      "lengthTicks": 3840,
+      "offsetTicks": 0
+     }
+    ],
+    "loopRegion": {
+     "startTick": 0,
+     "endTick": 3840,
+     "enabled": false
+    },
+    "key": {
+     "root": 9,
+     "scale": "minor"
+    },
+    "keyChanges": [],
+    "sections": [],
+    "hitTick": 960,
+    "id": "victory"
+   }
+  ],
+  "activeSong": "explore",
+  "parameters": [
+   {
+    "id": "danger",
+    "name": "Danger",
+    "default": 0.3
+   }
+  ],
+  "signals": [
+   {
+    "id": "1",
+    "name": "explore",
+    "actions": [
+     {
+      "kind": "playSong",
+      "songId": "explore",
+      "when": "bar",
+      "fade": 1
+     },
+     {
+      "kind": "setParameter",
+      "parameterId": "danger",
+      "value": 0.3,
+      "seconds": 2
+     }
+    ]
+   },
+   {
+    "id": "2",
+    "name": "combat_start",
+    "actions": [
+     {
+      "kind": "playSong",
+      "songId": "battle",
+      "when": "bar",
+      "fade": 0.5
+     },
+     {
+      "kind": "setParameter",
+      "parameterId": "danger",
+      "value": 1,
+      "seconds": 4
+     }
+    ]
+   },
+   {
+    "id": "3",
+    "name": "victory",
+    "actions": [
+     {
+      "kind": "stinger",
+      "songId": "victory",
+      "when": "bar",
+      "duckTo": 0.4
+     }
+    ]
+   },
+   {
+    "id": "4",
+    "name": "quiet",
+    "actions": [
+     {
+      "kind": "stop",
+      "fade": 3
+     }
+    ]
+   }
+  ]
+ }
+}

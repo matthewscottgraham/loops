@@ -1,0 +1,9 @@
+{
+    "name": "CrustyLoops.Tests",
+    "rootNamespace": "CrustyLoops.Tests",
+    "references": ["CrustyLoops", "UnityEngine.TestRunner"],
+    "overrideReferences": true,
+    "precompiledReferences": ["nunit.framework.dll"],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}

@@ -31,6 +31,10 @@ From 1.0.2, the Mac app is signed with a Developer ID and notarized by Apple, so
 - **Mac (1.0.1 and earlier):** open Loops, choose **Done** when macOS says it can't check it, then in **System Settings → Privacy & Security** choose **Open Anyway** beside *"Loops" was blocked*.
 - **Windows:** SmartScreen may say it protected your PC; choose **More info → Run anyway**.
 
+### Unity
+
+The Unity package plays banks from File → Export Bank for Games… on macOS, Windows, iOS and Android (Unity 6 or later). Download `unity-package` from the latest run of the [Unity package workflow](https://github.com/matthewscottgraham/loops/actions/workflows/unity-package.yml), then in Unity choose Window → Package Manager → + → Install package from tarball…. Add a **Loops Player** to a GameObject, give it a bank, and call `Signal`, `SetParameter` and `PlaySong` from your scripts. To work on the package, build this Mac's library with `scripts/unity-natives.sh macos-host` and add `integrations/unity/package.json` from disk; Unity removes the `.meta` files of libraries that aren't built, so don't commit those deletions.
+
 ## Build and run
 
 Needs Rust (stable), Node 22+, Xcode command-line tools and [Git LFS](https://git-lfs.com) (for the SoundFont and icons).
@@ -90,7 +94,7 @@ cargo test --workspace                           # engine and app tests
 cargo test --workspace -- --include-ignored      # also plays through the audio device
 ```
 
-CI runs the type-check, the UI tests, clippy (no warnings allowed), the engine tests and a check that the third-party licences are current, on every push to main and on pull requests.
+CI runs the type-check, the UI tests, clippy (no warnings allowed), the engine tests and a check that the third-party licences are current, on every push to main and on pull requests. When the engine, the runtime or the Unity package change, the Unity package workflow builds the runtime for each platform, tests it on macOS, Windows and the iOS Simulator, and packs the package.
 
 ## Screenshots
 
@@ -106,6 +110,7 @@ The images above come from `npm run screenshots` (needs Google Chrome). It build
 | `src/files/` | The `.loops` format, MIDI and TuxGuitar reading and writing, export |
 | `crates/loops-engine/` | The audio engine (MIT): real-time sequencer, synth (rustysynth), master bus, offline rendering for WAV export. Owns no thread or device; the host's audio callback pulls frames |
 | `crates/loops-runtime/` | Plays exported banks in games (MIT): a C library ([header](crates/loops-runtime/include/loops.h)) and `loops-render`, which plays a bank to a WAV file |
+| `integrations/unity/` | The Unity package (MIT): `LoopsPlayer`, the `.loopsbank` importer, an inspector and a sample |
 | `src-tauri/src/engine.rs` | The app's audio output: opens the device with cpal and drives the engine |
 | `src-tauri/src/` | File I/O and dialogs, settings, menus |
 

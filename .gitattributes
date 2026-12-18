@@ -15,3 +15,8 @@ docs/screenshots/*.png -filter -diff -merge binary
 
 # Written by scripts/third-party-licenses.mjs; CI checks it byte for byte.
 src-tauri/resources/THIRD-PARTY-LICENSES.txt text eol=lf linguist-generated -diff
+
+# Unity writes these with trailing spaces; it would put them back.
+integrations/unity/**/*.meta -whitespace
+integrations/unity/**/*.unity -whitespace
+*.loopsbank binary

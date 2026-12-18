@@ -1,0 +1,6 @@
+{
+    "name": "CrustyLoops.Editor",
+    "rootNamespace": "CrustyLoops.Editor",
+    "references": ["CrustyLoops"],
+    "includePlatforms": ["Editor"]
+}

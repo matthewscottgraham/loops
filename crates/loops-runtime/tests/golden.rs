@@ -44,7 +44,7 @@ fn a_song_matches_the_editors_export() {
         song.model.sections.clear();
         song.section_names.clear();
         let wav = render(RenderJob { soundfont: &soundfont, model: &song.model, pass: Pass::Song, cancel: &AtomicBool::new(false), progress: &mut |_| {} }).unwrap();
-        let export: Vec<i32> = wav[44..].chunks_exact(2).map(|b| i32::from(i16::from_le_bytes([b[0], b[1]]))).collect();
+        let export: Vec<i32> = wav[44..].as_chunks().0.iter().map(|b| i32::from(i16::from_le_bytes(*b))).collect();
 
         let mut only = content();
         only.signals.clear();

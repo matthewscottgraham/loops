@@ -1,0 +1,19 @@
+{
+  "name": "com.matthewscottgraham.loops",
+  "version": "1.2.0",
+  "displayName": "Crusty Loops",
+  "description": "Plays music made in Crusty Loops, and has it follow the game: fire signals, set parameters, and get events on every beat.",
+  "unity": "6000.0",
+  "license": "MIT",
+  "author": { "name": "Matthew Scott Graham", "url": "https://github.com/matthewscottgraham/loops" },
+  "repository": { "type": "git", "url": "https://github.com/matthewscottgraham/loops.git", "directory": "integrations/unity" },
+  "keywords": ["audio", "music", "adaptive music", "midi"],
+  "dependencies": {
+    "com.unity.modules.audio": "1.0.0",
+    "com.unity.modules.jsonserialize": "1.0.0",
+    "com.unity.modules.uielements": "1.0.0"
+  },
+  "samples": [
+    { "displayName": "Basic", "description": "Two songs and a stinger, with a button for each signal and a cube that moves to the beat.", "path": "Samples~/Basic" }
+  ]
+}

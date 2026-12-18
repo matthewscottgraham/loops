@@ -1,0 +1,8 @@
+# Built by scripts/unity-natives.sh; the .meta files stay.
+/Runtime/Plugins/**/*.dylib
+/Runtime/Plugins/**/*.a
+/Runtime/Plugins/**/*.dll
+/Runtime/Plugins/**/*.so
+# Copied in when the package is packed.
+/Third Party Notices.md
+/*.tgz
