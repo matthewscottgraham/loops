@@ -956,6 +956,36 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .step.on { background: color-mix(in srgb, var(--step-color) calc(var(--step-alpha) * 100%), var(--step-off)); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35); }
 .step.now { outline: 1px solid color-mix(in srgb, var(--overlay) 50%, transparent); }
 .step-footer { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-top: 1px solid var(--line); background: var(--panel); font-size: 12px; }
+/* The song button's card: the project's songs, then the actions for the one
+   being edited (transport/SongsCard.tsx). */
+.songs-card { width: min(360px, calc(100vw - 16px)); max-height: min(520px, calc(100vh - 16px)); }
+.songs-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; margin: 0 -8px; padding: 2px 8px; }
+.song-row { display: flex; align-items: center; gap: 2px; border-radius: 5px; }
+.song-row.on { background: var(--accent-soft); }
+.song-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-start;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+.song-pick:hover:not(:disabled) { background: var(--panel-3); }
+.song-row.on .song-pick:hover:not(:disabled) { background: transparent; }
+.song-pick.on { color: var(--accent-text); font-weight: 600; }
+.song-tick { width: 12px; flex: none; color: var(--accent-text); }
+.song-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
+.song-row button.small { width: 26px; height: 26px; padding: 0; flex: none; }
+.song-row button.ghost:disabled { opacity: 0.35; }
+.song-move-up { display: inline-flex; transform: rotate(180deg); }
+.songs-actions { flex-wrap: wrap; }
+.songs-actions button { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
 /* The step grid's Sounds card: preset kits, then every sound by group. */
 .drum-sounds-card { width: min(460px, calc(100vw - 16px)); max-height: min(520px, calc(100vh - 16px)); }
 .drum-presets { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1054,6 +1084,8 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .drum-sound-group label { min-height: 36px; }
   .drum-presets button.small { height: 36px; }
   .roll-card-row button.small { width: 36px; height: 36px; }
+  .song-row button.small { width: 36px; height: 36px; }
+  .song-pick { min-height: 36px; }
   .roll-card-row input { height: 36px; font-size: 16px; } /* iOS doesn't zoom in on focus */
   .roll-card-field select { height: 36px; }
   .key-guesses li { min-height: 40px; }
