@@ -1,6 +1,6 @@
 {
   "name": "com.matthewscottgraham.loops",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "displayName": "Crusty Loops",
   "description": "Plays music made in Crusty Loops, and has it follow the game: fire signals, set parameters, and get events on every beat.",
   "unity": "6000.0",
