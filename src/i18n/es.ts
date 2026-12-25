@@ -839,7 +839,6 @@ export const es: Readonly<Record<string, string>> = {
   "Rename…": "Renombrar…",
   "Songs": "Canciones",
   "Stop “{name}”": "Detener «{name}»",
-  "Switch songs, or add, rename or delete one": "Cambiar de canción, o añadir, renombrar o eliminar una",
   "{n} songs maximum.": "{n} canciones como máximo.",
   // components/transport/ViewSwitch.tsx
   "Close the loop and go back to the whole song": "Cerrar el loop y volver a la canción entera",
