@@ -137,6 +137,19 @@ describe("aligning velocity", () => {
     expect((await notes()).filter((n) => n.pitch !== kick).map((n) => n.velocity)).toEqual(others);
   });
 
+  it("humanizes the same notes, in one undo step", async () => {
+    const { noteEdits, HUMANIZE_VELOCITY } = await import("./roll");
+    openRoll(melodicClip().id);
+    noteEdits.alignVelocity(80);
+    noteEdits.humanizeVelocity();
+    for (const n of await notes()) {
+      expect(n.velocity).toBeGreaterThanOrEqual(80 - HUMANIZE_VELOCITY);
+      expect(n.velocity).toBeLessThanOrEqual(80 + HUMANIZE_VELOCITY);
+    }
+    useProject.getState().undo();
+    expect((await notes()).every((n) => n.velocity === 80)).toBe(true);
+  });
+
   it("clamps the value and merges a slider drag into one undo step", async () => {
     const { noteEdits } = await import("./roll");
     openRoll(melodicClip().id);

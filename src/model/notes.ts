@@ -145,6 +145,16 @@ export function setVelocities(p: Project, patternId: string, values: Record<stri
 }
 
 /**
+ * Humanize: move each note's velocity by up to `amount` either way, so notes
+ * set to one value breathe. Values stay in 1–127; `random` is for the tests.
+ */
+export function humanizeVelocities(p: Project, patternId: string, ids: Iterable<string>, amount: number, random: () => number = Math.random) {
+  for (const n of selected(pattern(p, patternId), ids)) {
+    n.velocity = clampVelocity(n.velocity + (random() * 2 - 1) * amount);
+  }
+}
+
+/**
  * Where a quantized start lands with swing: every second grid step is pushed
  * late. `swing` is the share of a pair of steps the first one takes: 0.5 is
  * straight, about 0.67 a triplet shuffle, 0.75 dotted.

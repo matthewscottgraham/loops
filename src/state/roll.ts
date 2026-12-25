@@ -9,6 +9,7 @@ import {
   copyNotesToClipboard,
   deleteNotes,
   duplicateNotes,
+  humanizeVelocities,
   moveNotes,
   pasteNotes,
   quantizeNotes,
@@ -103,6 +104,9 @@ export const VELOCITY_PRESETS = [
   { label: msg("Regular"), value: 80 },
   { label: msg("Loud"), value: 112 },
 ] as const;
+
+/** How far either way Humanize moves a velocity. */
+export const HUMANIZE_VELOCITY = 10;
 
 export const CHORD_LENGTHS = { beat: msg("1 beat"), "2beats": msg("2 beats"), bar: msg("1 bar"), "2bars": msg("2 bars"), "4bars": msg("4 bars") } as const;
 export type ChordLength = keyof typeof CHORD_LENGTHS;
@@ -535,6 +539,16 @@ export const noteEdits = {
     if (!ids.length) return;
     const values = Object.fromEntries(ids.map((id) => [id, value]));
     editPattern(t("Align velocity"), (d, pid) => setVelocities(d, pid, values), opts?.coalesce ? `velocity:${ids.join(",")}` : undefined);
+  },
+
+  /**
+   * Humanize: vary the same notes' velocities a little, so an aligned part
+   * doesn't sound mechanical. Each press varies them again, from where they are.
+   */
+  humanizeVelocity(opts?: { pitch?: number }) {
+    const ids = velocityTargets(opts?.pitch);
+    if (!ids.length) return;
+    editPattern(t("Humanize velocity"), (d, pid) => humanizeVelocities(d, pid, ids, HUMANIZE_VELOCITY));
   },
 
   setLength(lengthTicks: number) {

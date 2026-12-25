@@ -8,6 +8,7 @@ import {
   copyNotesToClipboard,
   deleteNotes,
   duplicateNotes,
+  humanizeVelocities,
   moveNotes,
   pasteNotes,
   quantizeNotes,
@@ -89,6 +90,17 @@ describe("note editing", () => {
       deleteNotes(d, "pat", ["b"]);
     });
     expect(p.patterns.pat.notes).toEqual([expect.objectContaining({ id: "a", velocity: 127 })]);
+  });
+
+  it("humanizes velocities by up to the amount either way, inside 1-127", () => {
+    // random() 0 is the full amount down, 1 the full amount up.
+    const down = edit(project(), (d) => humanizeVelocities(d, "pat", ["a", "b"], 10, () => 0));
+    expect(down.patterns.pat.notes.map((n) => n.velocity)).toEqual([90, 80]);
+    const up = edit(project(), (d) => humanizeVelocities(d, "pat", ["a"], 10, () => 1));
+    expect(up.patterns.pat.notes.map((n) => n.velocity)).toEqual([110, 90]);
+    // Nothing leaves the range, whatever the amount.
+    const far = edit(project(), (d) => humanizeVelocities(d, "pat", ["a", "b"], 400, () => 0));
+    expect(far.patterns.pat.notes.map((n) => n.velocity)).toEqual([1, 1]);
   });
 
   it("copies and pastes relative to the first note", () => {

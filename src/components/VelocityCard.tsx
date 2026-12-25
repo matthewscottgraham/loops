@@ -1,13 +1,14 @@
-// The editor's Velocity panel: align how hard notes are played. Soft,
-// Regular and Loud set everything it applies to — the selected notes, or the
-// whole loop when nothing is selected — to one velocity; the slider sets any
-// other value. A drum loop's steps have no selection, so it picks a sound
-// instead: every hit of it, or every step in the loop.
-// The value is also the one new notes and steps are drawn with.
+// The editor's Velocity panel: align how hard notes are played, and Humanize
+// to vary them again a little. Soft, Regular and Loud set everything it
+// applies to — the selected notes, or the whole loop when nothing is
+// selected — to one velocity; the slider sets any other value. A drum loop's
+// steps have no selection, so it picks a sound instead: every hit of it, or
+// every step in the loop. The value is also the one new notes and steps are
+// drawn with.
 
 import { useEffect, useMemo, useState } from "react";
 import { drumName } from "../model/drumKit";
-import { noteEdits, selectedNotes, useRoll, VELOCITY_PRESETS, type RollTarget } from "../state/roll";
+import { HUMANIZE_VELOCITY, noteEdits, selectedNotes, useRoll, VELOCITY_PRESETS, type RollTarget } from "../state/roll";
 import { coarsePointer } from "../compact";
 import { t, tn } from "../i18n";
 
@@ -60,6 +61,12 @@ export function VelocityCard({ target }: { target: RollTarget }) {
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="card-actions">
+        <button disabled={!count} title={t("Vary them by up to {n} either way; press again for more", { n: HUMANIZE_VELOCITY })} onClick={() => noteEdits.humanizeVelocity({ pitch })}>
+          {t("Humanize")}
+        </button>
       </div>
 
       <div className="card-grid">
