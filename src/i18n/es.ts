@@ -404,6 +404,7 @@ export const es: Readonly<Record<string, string>> = {
   // components/ToolShelf.tsx
   "Add chords and arpeggios": "Añadir acordes y arpegios",
   "Align how hard notes play": "Igualar la fuerza de las notas",
+  "Align how hard the steps hit": "Igualar la fuerza de los pasos",
   "Chord": "Acorde",
   "Grid": "Cuadrícula",
   "Tools": "Herramientas",
@@ -498,10 +499,16 @@ export const es: Readonly<Record<string, string>> = {
   // components/VelocityCard.tsx
   "{n} note selected": "{n} nota seleccionada",
   "{n} notes selected": "{n} notas seleccionadas",
+  "All sounds": "Todos los sonidos",
   "Draw some notes first.": "Dibuja antes algunas notas.",
   "Drag in the velocity lane to shape notes one by one.": "Arrastra en el carril de velocidad para ajustarlas una a una.",
+  "Long press a step for accent or soft.": "Mantén pulsado un paso para acentuarlo o suavizarlo.",
+  "Right-click a step for accent or soft.": "Haz clic derecho en un paso para acentuarlo o suavizarlo.",
+  "Set some steps first.": "Pon antes algunos pasos.",
   "Set to": "Fijar en",
+  "Sound": "Sonido",
   "Velocity {n}": "Velocidad {n}",
+  "Which hits this applies to": "A qué golpes se aplica",
   "Whole loop": "Todo el loop",
   // components/ZoomControls.tsx
   "Zoom": "Zoom",

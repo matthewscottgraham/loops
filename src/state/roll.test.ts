@@ -124,12 +124,25 @@ describe("aligning velocity", () => {
     expect(useRoll.getState().velocity).toBe(112);
   });
 
+  it("aligns one drum sound's hits, leaving the rest of the kit alone", async () => {
+    const { noteEdits } = await import("./roll");
+    const p = useProject.getState().project;
+    const drums = p.tracks.find((t) => t.isDrum)!;
+    const clip = p.clips.find((c) => c.trackId === drums.id && p.patterns[c.patternId].notes.length > 1)!;
+    openRoll(clip.id);
+    const [kick] = [...new Set((await notes()).map((n) => n.pitch))].sort((a, b) => a - b);
+    const others = (await notes()).filter((n) => n.pitch !== kick).map((n) => n.velocity);
+    noteEdits.alignVelocity(112, { pitch: kick });
+    for (const n of await notes()) if (n.pitch === kick) expect(n.velocity).toBe(112);
+    expect((await notes()).filter((n) => n.pitch !== kick).map((n) => n.velocity)).toEqual(others);
+  });
+
   it("clamps the value and merges a slider drag into one undo step", async () => {
     const { noteEdits } = await import("./roll");
     openRoll(melodicClip().id);
     const before = (await notes()).map((n) => n.velocity);
-    noteEdits.alignVelocity(200, true);
-    noteEdits.alignVelocity(300, true);
+    noteEdits.alignVelocity(200, { coalesce: true });
+    noteEdits.alignVelocity(300, { coalesce: true });
     expect((await notes()).every((n) => n.velocity === 127)).toBe(true);
     useProject.getState().undo();
     expect((await notes()).map((n) => n.velocity)).toEqual(before);

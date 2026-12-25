@@ -149,15 +149,18 @@ function switchClip(clipId: string) {
   if (useTransport.getState().auditionClipId) stopAudition();
   // A loop that's only chords opens in the Chords view; one that's only notes, in Notes.
   const p = useProject.getState().project;
-  const pat = p.patterns[p.clips.find((c) => c.id === clipId)?.patternId ?? ""];
+  const clip = p.clips.find((c) => c.id === clipId);
+  const pat = p.patterns[clip?.patternId ?? ""];
   const chordView = !pat ? get().chordView : pat.chords?.length && !pat.notes.length ? "chords" : pat.notes.length && !pat.chords?.length ? "notes" : get().chordView;
+  // Drum loops are edited in the step grid: they have Velocity, but no Chord tool.
+  const isDrum = !!p.tracks.find((t) => t.id === clip?.trackId)?.isDrum;
   set((s) => ({
     clipId,
     selectedNoteIds: [],
     selectedChordIds: [],
     insertTick: 0,
     chordView,
-    card: chordView === "chords" ? "chord" : s.chordView === "chords" && s.card === "chord" ? null : s.card,
+    card: isDrum ? (s.card === "chord" ? null : s.card) : chordView === "chords" ? "chord" : s.chordView === "chords" && s.card === "chord" ? null : s.card,
   }));
 }
 
@@ -337,6 +340,12 @@ function targetNotes(): string[] {
 }
 
 
+/** The notes Align velocity acts on: one drum sound's hits, else `targetNotes()`. */
+function velocityTargets(pitch?: number): string[] {
+  if (pitch === undefined) return targetNotes();
+  return (rollTarget()?.pattern.notes ?? []).filter((n) => n.pitch === pitch).map((n) => n.id);
+}
+
 /** What a chord part is, apart from where it sits. */
 export type ChordPartFields = Omit<ChordPart, "id" | "startTick" | "lengthTicks">;
 
@@ -514,17 +523,18 @@ export const noteEdits = {
   },
 
   /**
-   * Align velocity: play the selected notes (or every note in the loop, when
-   * none are selected) as hard as each other. Dragging the slider merges into
-   * one undo step; new notes follow the value set.
+   * Align velocity: play one drum sound's hits (`pitch`), or the selected
+   * notes (or every note in the loop, when none are selected), as hard as
+   * each other. Dragging the slider merges into one undo step; new notes and
+   * steps follow the value set.
    */
-  alignVelocity(velocity: number, coalesce = false) {
-    const ids = targetNotes();
+  alignVelocity(velocity: number, opts?: { coalesce?: boolean; pitch?: number }) {
     const value = clampVelocity(velocity);
     set({ velocity: value });
+    const ids = velocityTargets(opts?.pitch);
     if (!ids.length) return;
     const values = Object.fromEntries(ids.map((id) => [id, value]));
-    editPattern(t("Align velocity"), (d, pid) => setVelocities(d, pid, values), coalesce ? `velocity:${ids.join(",")}` : undefined);
+    editPattern(t("Align velocity"), (d, pid) => setVelocities(d, pid, values), opts?.coalesce ? `velocity:${ids.join(",")}` : undefined);
   },
 
   setLength(lengthTicks: number) {

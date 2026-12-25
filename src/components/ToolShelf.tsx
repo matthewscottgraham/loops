@@ -1,9 +1,9 @@
-// The piano roll's tool shelf (right edge) and the cards it opens: Chord, and
+// The editor's tool shelf (right edge) and the cards it opens: Chord, and
 // Velocity for aligning how hard notes play. There are no tool modes
 // (useRollGestures.ts): a shelf button opens its card docked beside the shelf
 // (the grid narrows) until closed. The Chords view keeps the Chord card open
-// (narrower, no close button) and needs no shelf; drum tracks have neither.
-// Notes always snap to the Grid setting.
+// (narrower, no close button) and needs no shelf; a drum loop's step grid has
+// Velocity but no Chord tool. Notes always snap to the Grid setting.
 
 import type { ReactNode } from "react";
 import { gridLabel, ROLL_GRIDS, type RollGrid } from "../model/notes";
@@ -16,13 +16,15 @@ import { t } from "../i18n";
 export function ToolShelf({ isDrum }: { isDrum: boolean }) {
   const card = useRoll((s) => s.card);
   const chordsView = useRoll((s) => s.chordView === "chords");
-  if (isDrum || chordsView) return null;
+  if (chordsView) return null;
   return (
     <div className="tool-shelf" role="toolbar" aria-label={t("Tools")} aria-orientation="vertical">
-      <ShelfButton label={t("Chord")} hint={t("Add chords and arpeggios")} active={card === "chord"} onClick={() => toggleCard("chord")}>
-        <ChordIcon size={15} />
-      </ShelfButton>
-      <ShelfButton label={t("Velocity")} hint={t("Align how hard notes play")} active={card === "velocity"} onClick={() => toggleCard("velocity")}>
+      {!isDrum && (
+        <ShelfButton label={t("Chord")} hint={t("Add chords and arpeggios")} active={card === "chord"} onClick={() => toggleCard("chord")}>
+          <ChordIcon size={15} />
+        </ShelfButton>
+      )}
+      <ShelfButton label={t("Velocity")} hint={isDrum ? t("Align how hard the steps hit") : t("Align how hard notes play")} active={card === "velocity"} onClick={() => toggleCard("velocity")}>
         <VelocityIcon size={15} />
       </ShelfButton>
     </div>
@@ -37,11 +39,11 @@ export function ShelfButton({ label, hint, active, onClick, children }: { label:
   );
 }
 
-/** A tool's card, docked between the shelf and the keyboard (drum tracks have no tools). */
+/** A tool's card, docked between the shelf and the keyboard (a drum loop has Velocity only). */
 export function ToolCard({ target }: { target: RollTarget }) {
   const card = useRoll((s) => s.card);
   const chordsView = useRoll((s) => s.chordView === "chords");
-  if (!card || target.track.isDrum) return null;
+  if (!card || (target.track.isDrum && card !== "velocity")) return null;
   const narrow = chordsView && card === "chord";
   const title = cardTitle(card);
   return (
