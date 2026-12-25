@@ -8,7 +8,7 @@ import { useCompact } from "../../compact";
 import { useView } from "../../state/view";
 import { useSongs } from "../../state/songs";
 import { SongsCard } from "./SongsCard";
-import { t, tn } from "../../i18n";
+import { t } from "../../i18n";
 
 export function SongSwitcher() {
   const entries = useSongs((s) => s.entries);
@@ -27,7 +27,8 @@ export function SongSwitcher() {
         className={`song-switcher ${open ? "open" : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={tn("Song: {name}. {n} song in the project", "Song: {name}. {n} songs in the project", entries.length, { name: active.name })}
+        // The title would otherwise be read in its place.
+        aria-label={active.name}
         title={t("Switch songs, or add, rename or delete one")}
         onClick={() => setOpen((o) => !o)}
       >

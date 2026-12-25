@@ -838,8 +838,6 @@ export const es: Readonly<Record<string, string>> = {
   "Preview “{name}”": "Escuchar «{name}»",
   "Rename…": "Renombrar…",
   "Songs": "Canciones",
-  "Song: {name}. {n} song in the project": "Canción: {name}. {n} canción en el proyecto",
-  "Song: {name}. {n} songs in the project": "Canción: {name}. {n} canciones en el proyecto",
   "Stop “{name}”": "Detener «{name}»",
   "Switch songs, or add, rename or delete one": "Cambiar de canción, o añadir, renombrar o eliminar una",
   "{n} songs maximum.": "{n} canciones como máximo.",
