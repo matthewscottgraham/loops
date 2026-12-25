@@ -897,6 +897,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .card-controls select.grow { flex: 1; min-width: 0; }
 .card-controls input[type="range"] { flex: 1; min-width: 0; }
 .card-value { min-width: 54px; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
+.card-note { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .card-section { display: flex; flex-direction: column; gap: 6px; }
 .card-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .card-footer { position: sticky; bottom: 0; display: flex; align-items: center; gap: 6px; margin: 0 -12px -12px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--popover); }

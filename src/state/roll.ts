@@ -13,6 +13,8 @@ import {
   pasteNotes,
   quantizeNotes,
   rollGridTicks,
+  setVelocities,
+  clampVelocity,
   type NoteClipboard,
   type RollGrid,
 } from "../model/notes";
@@ -92,6 +94,16 @@ export interface ChordSettings {
   range: number;
 }
 
+/**
+ * The Velocity tool's steps, soft to loud: each sets every note it applies to
+ * to one velocity, so they all play as hard as each other.
+ */
+export const VELOCITY_PRESETS = [
+  { label: msg("Soft"), value: 48 },
+  { label: msg("Regular"), value: 80 },
+  { label: msg("Loud"), value: 112 },
+] as const;
+
 export const CHORD_LENGTHS = { beat: msg("1 beat"), "2beats": msg("2 beats"), bar: msg("1 bar"), "2bars": msg("2 bars"), "4bars": msg("4 bars") } as const;
 export type ChordLength = keyof typeof CHORD_LENGTHS;
 
@@ -115,13 +127,13 @@ export const useRoll = create<RollState>()(() => ({
   selectedChordIds: [],
 }));
 
-export type RollCard = "chord";
+export type RollCard = "chord" | "velocity";
 /** Opens a tool card, or closes it if it's already open. */
 /** The Chords view keeps the Chord tool open: it's how chords are added there. */
-const cardLocked = () => chordViewActive();
-export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card && !cardLocked() ? null : card }));
+const cardLocked = (card: RollCard | null) => card === "chord" && chordViewActive();
+export const toggleCard = (card: RollCard) => set((s) => ({ card: s.card === card && !cardLocked(card) ? null : card }));
 export const closeCard = () => {
-  if (!cardLocked()) set({ card: null });
+  if (!cardLocked(get().card)) set({ card: null });
 };
 export const setChord = (c: Partial<ChordSettings>) => set((s) => ({ chord: { ...s.chord, ...c } }));
 export const toggleOtherTracks = () => set((s) => ({ showOtherTracks: !s.showOtherTracks }));
@@ -499,6 +511,20 @@ export const noteEdits = {
     const created = freshIds(ids.length);
     editPattern(t("Copy notes"), (d, pid) => void copyNotes(d, pid, ids, dTick, dPitch, created));
     selectNotes(created);
+  },
+
+  /**
+   * Align velocity: play the selected notes (or every note in the loop, when
+   * none are selected) as hard as each other. Dragging the slider merges into
+   * one undo step; new notes follow the value set.
+   */
+  alignVelocity(velocity: number, coalesce = false) {
+    const ids = targetNotes();
+    const value = clampVelocity(velocity);
+    set({ velocity: value });
+    if (!ids.length) return;
+    const values = Object.fromEntries(ids.map((id) => [id, value]));
+    editPattern(t("Align velocity"), (d, pid) => setVelocities(d, pid, values), coalesce ? `velocity:${ids.join(",")}` : undefined);
   },
 
   setLength(lengthTicks: number) {

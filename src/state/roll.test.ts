@@ -97,3 +97,41 @@ describe("editing a loop in the key where its clip plays", () => {
     expect(sounding(first.id)).toEqual(firstBefore);
   });
 });
+
+describe("aligning velocity", () => {
+  /** A melodic clip whose loop has notes to align. */
+  const melodicClip = () => {
+    const p = useProject.getState().project;
+    const drums = new Set(p.tracks.filter((t) => t.isDrum).map((t) => t.id));
+    return p.clips.find((c) => !drums.has(c.trackId) && p.patterns[c.patternId].notes.length > 1)!;
+  };
+  const notes = async () => {
+    const { rollTarget } = await import("./roll");
+    return rollTarget()!.pattern.notes;
+  };
+
+  it("sets every note in the loop when nothing is selected, and only the selection otherwise", async () => {
+    const { noteEdits, selectNotes } = await import("./roll");
+    openRoll(melodicClip().id);
+    noteEdits.alignVelocity(48);
+    expect((await notes()).map((n) => n.velocity)).toEqual((await notes()).map(() => 48));
+
+    const [first] = await notes();
+    selectNotes([first.id]);
+    noteEdits.alignVelocity(112);
+    for (const n of await notes()) expect(n.velocity).toBe(n.id === first.id ? 112 : 48);
+    // New notes follow the value set.
+    expect(useRoll.getState().velocity).toBe(112);
+  });
+
+  it("clamps the value and merges a slider drag into one undo step", async () => {
+    const { noteEdits } = await import("./roll");
+    openRoll(melodicClip().id);
+    const before = (await notes()).map((n) => n.velocity);
+    noteEdits.alignVelocity(200, true);
+    noteEdits.alignVelocity(300, true);
+    expect((await notes()).every((n) => n.velocity === 127)).toBe(true);
+    useProject.getState().undo();
+    expect((await notes()).map((n) => n.velocity)).toEqual(before);
+  });
+});

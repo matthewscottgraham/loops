@@ -88,6 +88,11 @@ export const ChordIcon = (p: P) => (
     <path d="M3 4h6M5 8h6M3 12h6" strokeWidth={2.2} />
   </Icon>
 );
+export const VelocityIcon = (p: P) => (
+  <Icon {...p}>
+    <path d="M3 13V9.5M6.3 13V7M9.6 13V5M12.9 13v-2.5" strokeWidth={2} />
+  </Icon>
+);
 export const LinkIcon = (p: P) => (
   <Icon {...p}>
     <path d="M6.5 9.5l3-3" />

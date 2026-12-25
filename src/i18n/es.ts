@@ -403,6 +403,7 @@ export const es: Readonly<Record<string, string>> = {
   "Zoom to fit the song": "Ajustar el zoom a la canción",
   // components/ToolShelf.tsx
   "Add chords and arpeggios": "Añadir acordes y arpegios",
+  "Align how hard notes play": "Igualar la fuerza de las notas",
   "Chord": "Acorde",
   "Grid": "Cuadrícula",
   "Tools": "Herramientas",
@@ -494,6 +495,14 @@ export const es: Readonly<Record<string, string>> = {
   "What's new": "Novedades",
   "You have {version}. Installing restarts Crusty Loops; you'll be asked about unsaved changes first.": "Tienes la {version}. Instalar reinicia Crusty Loops; antes se te preguntará por los cambios sin guardar.",
   "{version} is the latest version.": "La {version} es la última versión.",
+  // components/VelocityCard.tsx
+  "{n} note selected": "{n} nota seleccionada",
+  "{n} notes selected": "{n} notas seleccionadas",
+  "Draw some notes first.": "Dibuja antes algunas notas.",
+  "Drag in the velocity lane to shape notes one by one.": "Arrastra en el carril de velocidad para ajustarlas una a una.",
+  "Set to": "Fijar en",
+  "Velocity {n}": "Velocidad {n}",
+  "Whole loop": "Todo el loop",
   // components/ZoomControls.tsx
   "Zoom": "Zoom",
   "Zoom in": "Acercar",
@@ -1006,6 +1015,7 @@ export const es: Readonly<Record<string, string>> = {
   // state/projectImport.ts
   "Import from {from}": "Importar de {from}",
   // state/roll.ts
+  "Align velocity": "Igualar la velocidad",
   "Change chord": "Cambiar acorde",
   "Change loop length": "Cambiar duración del loop",
   "Chords to notes": "Acordes a notas",
@@ -1020,6 +1030,7 @@ export const es: Readonly<Record<string, string>> = {
   "Duplicate chord": "Duplicar acorde",
   "Duplicate chords": "Duplicar acordes",
   "Duplicate notes": "Duplicar notas",
+  "Loud": "Fuerte",
   "Make unique": "Hacer único",
   "Nudge": "Desplazar",
   "Paste chord": "Pegar acorde",
@@ -1027,7 +1038,9 @@ export const es: Readonly<Record<string, string>> = {
   "Paste notes": "Pegar notas",
   "Quantize": "Cuantizar",
   "Quantize starts and lengths": "Cuantizar inicios y duraciones",
+  "Regular": "Normal",
   "Set key to {key}": "Poner la tonalidad en {key}",
+  "Soft": "Suave",
   "Transpose": "Transportar",
   "Transpose in key": "Transportar en la tonalidad",
   // state/signals.ts
