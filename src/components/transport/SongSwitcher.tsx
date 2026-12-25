@@ -15,7 +15,6 @@ export function SongSwitcher() {
   const activeId = useSongs((s) => s.activeId);
   const [open, setOpen] = useState(false);
   const active = entries.find((e) => e.id === activeId) ?? entries[0];
-  const index = entries.indexOf(active);
 
   // The phone's loop page has no room for it, and a switch would close the loop anyway.
   const loopPage = useView((s) => s.page) === "loop";
@@ -33,7 +32,6 @@ export function SongSwitcher() {
         onClick={() => setOpen((o) => !o)}
       >
         <span className="song-name">{active.name}</span>
-        {entries.length > 1 && <span className="song-count">{`${index + 1}/${entries.length}`}</span>}
       </button>
       {open && <SongsCard onClose={() => setOpen(false)} />}
     </>

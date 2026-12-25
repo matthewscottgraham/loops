@@ -1024,7 +1024,6 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
   .position .secs, .loop-label, .master-label, .transport .meter, .audio-status.ready, .transport .app-buttons { display: none; }
   .position { padding: 3px 8px; }
   .song-switcher { max-width: 120px; padding: 4px 8px; }
-  .song-switcher .song-count { display: none; }
   .position .bars { font-size: 15px; min-width: 0; }
   .metronome-toggle { width: 34px; }
   .metronome-menu-button { width: 24px; }
@@ -1105,7 +1104,6 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 /* Song switcher (transport/SongSwitcher.tsx) */
 .song-switcher { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; max-width: 220px; min-width: 0; flex-shrink: 1; }
 .song-switcher .song-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.song-switcher .song-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
 .song-switcher.open { background: var(--panel-3); }
 
 /* ── Command bar (iPhone/iPad; CommandBar.tsx) ── */
