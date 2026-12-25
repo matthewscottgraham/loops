@@ -1106,7 +1106,6 @@ button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(
 .song-switcher { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; max-width: 220px; min-width: 0; flex-shrink: 1; }
 .song-switcher .song-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .song-switcher .song-count { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; flex: none; }
-.song-switcher .song-chevron { color: var(--muted); font-size: 11px; flex: none; }
 .song-switcher.open { background: var(--panel-3); }
 
 /* ── Command bar (iPhone/iPad; CommandBar.tsx) ── */

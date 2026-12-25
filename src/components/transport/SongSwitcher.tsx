@@ -34,9 +34,6 @@ export function SongSwitcher() {
       >
         <span className="song-name">{active.name}</span>
         {entries.length > 1 && <span className="song-count">{`${index + 1}/${entries.length}`}</span>}
-        <span className="song-chevron" aria-hidden="true">
-          ▾
-        </span>
       </button>
       {open && <SongsCard onClose={() => setOpen(false)} />}
     </>
