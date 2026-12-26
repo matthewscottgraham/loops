@@ -14,6 +14,7 @@ import { addParameter, renameParameter, setParameterValue } from "./state/parame
 import { useSongs } from "./state/songs";
 import { togglePlayPanel } from "./state/view";
 import { addMapping, setMappingEnds } from "./model/parameters";
+import { useStartScreen } from "./state/startScreen";
 import { t } from "./i18n";
 
 const BAR = PPQ * 4;
@@ -73,7 +74,22 @@ function playMode() {
   togglePlayPanel();
 }
 
+/**
+ * The start screen with a recent list. The browser has no File → Open Recent,
+ * so the scene stands one in; the rest of the screen is the app's own.
+ */
+function startScreen() {
+  const recent = [
+    { name: "Tide Pool", folder: "~/Music/Crusty Loops" },
+    { name: "Boss Fight", folder: "~/Games/Deep Run/audio" },
+    { name: "Menu Theme", folder: "~/Games/Deep Run/audio" },
+    { name: "Sketches", folder: "~/Desktop" },
+  ];
+  useStartScreen.setState({ open: true, recent: recent.map((r) => ({ ...r, path: `${r.folder}/${r.name}.loops`, missing: false })) });
+}
+
 const SCENES: Record<string, () => void> = {
+  start: startScreen,
   arrange: () => {
     automation();
     useTransport.setState({ cursorTick: 3 * BAR, displayTick: 3 * BAR });

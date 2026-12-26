@@ -50,6 +50,7 @@ shot() {
   capture "$1" dark "$2" "$3"
 }
 # Desktop
+shot start    820 560
 shot arrange 1440 860
 shot editor  1440 860
 shot drums   1440 860
