@@ -8,13 +8,13 @@ Sketch songs from MIDI loops on macOS, Windows, iPhone and iPad, and make music 
 
 ## What it does
 
-- **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Drag loops in from the Loops panel, change a loop's length by dragging a clip's right edge, and split, transpose or mute single clips. Extract loop turns part of the song into a new loop. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo (with tap tempo), time signature and key can change during the song.
-- **Write loops:** a piano roll that snaps to the grid, shades notes outside the song's key and moves notes by steps of its scale, with a collapsible velocity lane and the other tracks drawn faintly behind. A Chords view builds a loop from chord blocks played as block chords or arpeggios. Drum loops open in a step grid.
+- **Arrange:** clips on tracks are linked copies of loops: edit one and every copy follows, or make it unique. Drag loops in from the Loops panel, change a loop's length by dragging a clip's right edge, and split, transpose or mute single clips. Extract loop turns part of the song into a new loop. Sections (Intro, Verse…) can be looped, duplicated or deleted with their bars. Tempo (with tap tempo), time signature and key can change during the song. The track header column collapses to a 64px strip or expands to a width you drag (⌘\).
+- **Write loops:** a piano roll that snaps to the grid, shades notes outside the song's key and moves notes by steps of its scale, with a collapsible velocity lane and the other tracks drawn faintly behind. A Chords view builds a loop from chord blocks played as block chords or arpeggios. Drum loops open in a step grid. The tool shelf's Velocity card sets the selected notes — or the whole loop, or one drum sound — to Soft, Regular, Loud or any value on its slider, and Humanize varies them again so an aligned part doesn't sound mechanical.
 - **Mix:** volume, pan, mute, solo, and reverb and chorus sends per track, plus automation lanes for volume, pan, reverb, chorus and vibrato: box-select, move, copy and paste points, and bend segments into curves. Automation moves, copies and pastes with the clips above it (toggle beside Snap). The master has low-pass, high-pass and echo lanes for the whole mix; the echo is timed in note values, so it follows the tempo. Up to three buses per song group tracks under a volume and those same effects of their own. Up to 15 instrument tracks (one MIDI channel each) and any number of drum tracks. Play with the metronome on, with a count-in.
-- **Songs:** a project holds several songs, each with its own undo history. Switch, add, duplicate or reorder them from the song button in the top bar, and preview one there without leaving the song you're in. Copy tracks and loops between songs, and update a copy when its source changes.
+- **Songs:** a project holds several songs, each with its own undo history. The song button in the top bar opens a card listing them, where each row previews or moves itself and the song you're in has its own actions below. Copy tracks and loops between songs, and update a copy when its source changes.
 - **Interactive music:** a section can loop or go to another when it ends. Parameters (Intensity, Danger…) are 0–1 controls that move track volumes and sends, a bus's or the master's volume, filters and echo, or the tempo. Signals start songs, jump to sections at the next beat, bar or section end (cut or crossfade), set parameters, fade out, or play stingers that land on their hit point. Play mode fires them as a game would.
 - **For games:** File → Export Bank for Games… writes every song with its parameters, signals and the sounds it uses as one `.loopsbank`. The runtime (`crates/loops-runtime`, MIT) plays it from C, and the Unity package wraps it (see [Unity](#unity)).
-- **English and Spanish:** pick a language in Settings, or follow the system.
+- **English and Spanish:** pick a language in Settings, or follow the system. In Spanish, notes, scales and keys are named in solfège (La menor, Rem7, Do4).
 - **Light and dark:** two themes from the [Lost Century](https://lospec.com/palette-list/lost-century) palette. Appearance follows the system, or pick Light or Dark in Settings (⌘, on the Mac, the button at the end of the top bar, or the File menu on iPhone and iPad).
 - **Files:** projects save as `.loops` files; on the Mac, new ones are packages with a file per song, made for git (File → Export as Single File… makes one to send). There is Open Recent and autosave, and crash recovery keeps a copy of changes not saved yet. Imports MIDI (controller changes become automation lanes) and brings tracks and loops over from other Loops songs (File → Import from Project…). Exports MIDI and WAV for the song, the loop region or one loop. Exports play at the app's level, through the same master limiter.
 
@@ -28,12 +28,9 @@ Help → Getting Started (or the help button in the top bar) walks through the b
 
 ## Install
 
-Download the Mac `.dmg` (Apple silicon, macOS 12 or later) or the Windows installer (64-bit) from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). From 1.0.1 on, Crusty Loops updates itself (earlier versions were called Loops).
+Download the Mac `.dmg` (Apple silicon, macOS 12 or later) or the Windows installer (64-bit) from the [latest release](https://github.com/matthewscottgraham/loops/releases/latest). Crusty Loops updates itself from then on.
 
-From 1.0.2, the Mac app is signed with a Developer ID and notarized by Apple, so it opens like any other app. Earlier versions and the Windows installer aren't signed, so the system asks once:
-
-- **Mac (1.0.1 and earlier):** open Loops, choose **Done** when macOS says it can't check it, then in **System Settings → Privacy & Security** choose **Open Anyway** beside *"Loops" was blocked*.
-- **Windows:** SmartScreen may say it protected your PC; choose **More info → Run anyway**.
+The Mac app is signed with a Developer ID and notarized by Apple, so it opens like any other app. The Windows installer isn't signed, so SmartScreen may say it protected your PC: choose **More info → Run anyway**.
 
 ### Unity
 
