@@ -1,8 +1,10 @@
-// The update notice, bottom left: offers a new version (with its notes),
-// shows the download and install, and answers Check for Updates… with
-// "up to date" or what went wrong. Nothing shows while there's nothing to say.
+// The update notice, in the middle of the screen: offers a new version
+// (with its notes open, since they are what the offer is about), shows the
+// download and install, and answers Check for Updates… with "up to date" or
+// what went wrong. It doesn't block the app. Nothing shows while there's
+// nothing to say.
 
-import { Fragment, useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { fileCommands } from "../state/document";
 import { parseNotes, type Inline } from "../updateNotes";
 import { checkForUpdates, dismissUpdate, installUpdate, useUpdates } from "../state/updates";
@@ -10,6 +12,8 @@ import { t } from "../i18n";
 
 export function UpdateNotice() {
   const status = useUpdates((s) => s.status);
+  // Open to begin with; kept here so a re-render doesn't reopen what was closed.
+  const [notesOpen, setNotesOpen] = useState(true);
   if (status.kind === "idle") return null;
 
   const install = () => void installUpdate(fileCommands.settleBeforeUpdate);
@@ -37,7 +41,7 @@ export function UpdateNotice() {
             {t("You have {version}. Installing restarts Crusty Loops; you'll be asked about unsaved changes first.", { version: status.info.currentVersion })}
           </p>
           {status.info.notes && (
-            <details className="update-notes">
+            <details className="update-notes" open={notesOpen} onToggle={(e) => setNotesOpen(e.currentTarget.open)}>
               <summary>{t("What's new")}</summary>
               <ReleaseNotes source={status.info.notes} />
             </details>
