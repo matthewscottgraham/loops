@@ -1,6 +1,6 @@
 [package]
 name = "loops-engine"
-version = "2.0.3"
+version = "2.1.0"
 description = "Loops audio engine: sequencer, SoundFont synth and master bus, driven by the host's audio callback"
 license = "MIT"
 edition = "2024"
