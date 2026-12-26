@@ -718,6 +718,8 @@ pub fn run() {
             files::set_document,
             files::exit_app,
             files::open_recent,
+            files::list_recent,
+            files::forget_recent,
             files::clear_recent,
             files::write_recovery,
             files::clear_recovery,

@@ -39,6 +39,8 @@ export const browserFileIO: FileIO = {
   },
   readIfChanged: async () => null,
   openRecent: async () => null,
+  listRecent: async () => [],
+  forgetRecent: async () => {},
   clearRecent: async () => {},
 
   askUnsaved: async (q) => (window.confirm(`${q.title}\n\n${q.message}`) ? "discard" : "cancel"),

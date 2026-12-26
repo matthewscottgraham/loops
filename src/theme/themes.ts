@@ -64,7 +64,9 @@ export function buildTokens(spec: ThemeSpec, mode: ThemeMode, palette: string[])
 
   const popover = dark ? mix(panel, text, 0.035) : raised;
   const panel3 = mix(raised, text, 0.08);
-  const surfaces = [bg, panel, raised, popover];
+  // A panel's header is tinted away from its body, so it's plain where each panel starts.
+  const panelHead = mix(panel, text, 0.1);
+  const surfaces = [bg, panel, raised, popover, panelHead];
   const textC = ensureContrast(text, surfaces, [extreme], 7);
   const muted = ensureContrast(spec.muted, surfaces, [textC, extreme]);
   const rollRow = dark ? panel : bg;
@@ -76,6 +78,7 @@ export function buildTokens(spec: ThemeSpec, mode: ThemeMode, palette: string[])
     "color-scheme": mode,
     bg,
     panel,
+    "panel-head": panelHead,
     "panel-2": raised,
     "panel-3": panel3,
     line: mix(panel, textC, 0.14),
@@ -144,9 +147,11 @@ export function contrastReport(tokens: Record<string, string>): { pair: string; 
   const pairs: [string, string, string][] = [
     ["text", "bg", "text/bg"],
     ["text", "panel", "text/panel"],
+    ["text", "panel-head", "text/panel head"],
     ["text", "popover", "text/popover"],
     ["muted", "bg", "muted/bg"],
     ["muted", "panel", "muted/panel"],
+    ["muted", "panel-head", "muted/panel head"],
     ["muted", "panel-2", "muted/raised"],
     ["muted", "popover", "muted/popover"],
     ["accent-ink", "accent", "accent-ink/accent"],

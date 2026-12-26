@@ -4,7 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { pack, unpack } from "./frame";
-import { ChangedOutsideError, type FileIO, type OpenedFile, type Recovered, type SavedFile, type UnsavedChoice } from "./types";
+import { ChangedOutsideError, type FileIO, type OpenedFile, type RecentProject, type Recovered, type SavedFile, type UnsavedChoice } from "./types";
 
 const opened = async (cmd: string, args?: Record<string, unknown>) =>
   unpack<Omit<OpenedFile, "bytes">>(await invoke<ArrayBuffer>(cmd, args));
@@ -26,6 +26,8 @@ export const tauriFileIO: FileIO = {
     settled(await invoke<SaveResult | null>("save_package", pack({ path, suggestedName, replaces }, new TextEncoder().encode(JSON.stringify(files))))),
   readIfChanged: (path, known) => opened("read_if_changed", { path, known }),
   openRecent: (index) => opened("open_recent", { index }),
+  listRecent: () => invoke<RecentProject[]>("list_recent"),
+  forgetRecent: (index) => invoke<void>("forget_recent", { index }),
   clearRecent: () => invoke<void>("clear_recent"),
 
   askUnsaved: (q) => invoke<UnsavedChoice>("ask_unsaved", { ...q }),

@@ -168,6 +168,57 @@ pub fn clear_recent(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// One entry of the recent-projects list, for the start screen.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecentProject {
+    path: String,
+    /// The project's name: its file name without the extension.
+    name: String,
+    /// The folder it is in, with the home folder shown as `~`.
+    folder: String,
+    /// It isn't where it was: opening it would fail, so the row says so.
+    missing: bool,
+}
+
+/// Shorten a folder under the home folder to `~/…`.
+fn tilde(app: &AppHandle, dir: &std::path::Path) -> String {
+    let home = app.path().home_dir().ok();
+    match home.and_then(|h| dir.strip_prefix(h).ok().map(|rest| rest.to_path_buf())) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+        Some(rest) => format!("~/{}", rest.display()),
+        None => dir.display().to_string(),
+    }
+}
+
+/// The recent projects, newest first, in the same order as File → Open Recent
+/// (so a row's index opens it with `open_recent`).
+#[tauri::command]
+pub fn list_recent(app: AppHandle) -> Vec<RecentProject> {
+    settings::load(&app)
+        .recent
+        .iter()
+        .map(|path| RecentProject {
+            name: path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            folder: path.parent().map(|d| tilde(&app, d)).unwrap_or_default(),
+            missing: !path.exists(),
+            path: path.display().to_string(),
+        })
+        .collect()
+}
+
+/// Take the `index`th project off File → Open Recent. The file itself is left alone.
+#[tauri::command]
+pub fn forget_recent(app: AppHandle, index: usize) -> Result<(), String> {
+    settings::update(&app, |s| {
+        if index < s.recent.len() {
+            s.recent.remove(index);
+        }
+    })?;
+    crate::refresh_menu(&app);
+    Ok(())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenedFile {

@@ -53,6 +53,17 @@ export interface Recovered {
   bytes: Uint8Array;
 }
 
+/** A project in File → Open Recent, for the start screen. */
+export interface RecentProject {
+  path: string;
+  /** The file's name without its extension. */
+  name: string;
+  /** The folder it's in, with the home folder as `~`. */
+  folder: string;
+  /** It isn't where it was, so opening it would fail. */
+  missing: boolean;
+}
+
 export interface FileIO {
   /**
    * Whether a save writes a real file that later saves overwrite (the app).
@@ -78,6 +89,10 @@ export interface FileIO {
   readIfChanged(path: string, known: string): Promise<OpenedFile | null>;
   /** Open the `index`th entry of File → Open Recent (always null in the browser). */
   openRecent(index: number): Promise<OpenedFile | null>;
+  /** File → Open Recent, newest first, by the same indices as openRecent (empty in the browser). */
+  listRecent(): Promise<RecentProject[]>;
+  /** Take the `index`th entry off the list; the file itself is left alone. */
+  forgetRecent(index: number): Promise<void>;
   clearRecent(): Promise<void>;
 
   /** "Save changes?" before something that would lose them; `question` says what (see unsavedQuestion). */

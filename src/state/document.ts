@@ -28,6 +28,7 @@ import { selectClips, useView } from "./view";
 import { beginProjectImport } from "./projectImport";
 import { currentDocument, currentSongs, loadDocument, useSongs } from "./songs";
 import { resetParameterValues } from "./parameters";
+import { dismissStartScreen, showStartScreen } from "./startScreen";
 
 interface DocumentState {
   /** File the project was opened from or saved to (null: never saved). */
@@ -120,6 +121,8 @@ const NOWHERE: SavedAt = { path: null, version: null, songFiles: null };
 
 /** Replace every song, named `name` (clears undo history and selections, stops playback). */
 async function replaceDocument(doc: LoopsDocument, name: string, at: SavedAt = NOWHERE) {
+  // Whatever brought a project in (new, open, recent, import, recovery), the start screen's work is done.
+  dismissStartScreen();
   await stopAudition();
   if (useTransport.getState().playing) await stop();
   closeRoll();
@@ -620,5 +623,8 @@ export function initDocument() {
   exclusive(async () => {
     await offerRecovery();
     await loadPending();
+    // Neither brought a project in: start from the new/open screen rather than an empty Untitled.
+    // (Screenshot scenes set themselves up in the demo song, so they skip it.)
+    if (import.meta.env.MODE !== "screenshots" && useDocument.getState().path === null && !isDirty()) await showStartScreen();
   });
 }

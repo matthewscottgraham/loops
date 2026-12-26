@@ -3,6 +3,7 @@
 :root {
   --bg: #17181a;          /* lanes, wells */
   --panel: #202124;       /* bars, headers */
+  --panel-head: #2a2b2e;  /* a panel's header, tinted off its body */
   --panel-2: #292a2e;     /* buttons, raised */
   --panel-3: #323338;     /* hover */
   --line: #34353a;
@@ -285,7 +286,7 @@ button.small { padding: 1px 8px; height: 20px; font-size: 11px; }
 
 /* Loops panel */
 .loops-panel { width: 230px; flex-shrink: 0; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
-.loops-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--line); font-weight: 600; }
+.loops-head { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; background: var(--panel-head); border-bottom: 1px solid var(--line); font-weight: 600; }
 .loops-head .count { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
 .loops-head button { margin-left: auto; width: 24px; height: 22px; }
 .loops-list { flex: 1; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
@@ -716,7 +717,7 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
 .roll-resize { position: absolute; top: 0; left: 0; right: 0; height: 5px; cursor: ns-resize; z-index: 5; }
 .roll-resize:hover { background: var(--accent-soft); }
 
-.roll-toolbar { display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; border-bottom: 1px solid var(--line); font-size: 12px; }
+.roll-toolbar { display: flex; align-items: flex-start; gap: 8px; padding: 5px 8px; background: var(--panel-head); border-bottom: 1px solid var(--line); font-size: 12px; }
 .roll-toolbar-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
 .roll-toolbar-end { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .roll-toolbar label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); white-space: nowrap; }
@@ -885,11 +886,11 @@ input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
   border-left: 1px solid var(--line);
   font-size: 12px;
 }
-.tool-card header { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 5px 12px; }
+.tool-card header { display: flex; align-items: center; justify-content: space-between; padding: 7px 8px 5px 12px; background: var(--panel-head); border-bottom: 1px solid var(--line-soft); }
 .tool-card h3 { margin: 0; font-size: 12px; font-weight: 600; }
 .tool-card button { height: 24px; padding: 0 9px; }
 .tool-card button.small { width: 24px; padding: 0; }
-.card-body, .chord-card { display: flex; flex-direction: column; gap: 10px; padding: 2px 12px 12px; }
+.card-body, .chord-card { display: flex; flex-direction: column; gap: 10px; padding: 8px 12px 12px; }
 .card-grid { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 7px 8px; }
 .card-label { color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .card-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
@@ -1321,4 +1322,57 @@ button.danger-text { color: var(--danger-text); align-self: flex-start; }
 @media (pointer: coarse) {
   .import-row { min-height: 44px; }
   .import-target select { height: 40px; }
+}
+
+/* ── Start screen (StartScreen.tsx) ──
+   At launch, over the empty workspace: a new project, an open dialog and the
+   projects opened lately. Loading any project puts it away. */
+.start-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px calc(24px + var(--safe-right, 0px)) calc(24px + var(--safe-bottom, 0px)) calc(24px + var(--safe-left, 0px));
+  background: var(--bg);
+}
+.start {
+  width: min(460px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.start-title { text-align: center; }
+.start-title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: 0.01em; }
+.start-version { margin: 2px 0 0; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.start-actions { display: flex; justify-content: center; gap: 8px; }
+.start-actions button { min-width: 140px; height: 34px; font-size: 13px; }
+.start-recent h2 { margin: 0 0 6px; padding: 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.start-recent ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.start-recent li { display: flex; align-items: stretch; gap: 2px; }
+.recent-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 7px 10px;
+  background: var(--panel);
+  border-color: transparent;
+  text-align: left;
+}
+.recent-open:hover:not(:disabled) { background: var(--panel-3); }
+.recent-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.recent-open small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.start-recent li.missing .recent-name { font-weight: 500; color: var(--muted); }
+.recent-forget { flex: none; width: 28px; color: var(--muted); }
+.recent-forget:hover:not(:disabled) { color: var(--text); }
+@media (pointer: coarse) {
+  .start-actions button { height: 44px; }
+  .recent-open { min-height: 48px; }
+  .recent-forget { width: 44px; }
 }

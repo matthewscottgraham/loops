@@ -2,6 +2,7 @@ import { Acknowledgements } from "./components/Acknowledgements";
 import { Shortcuts } from "./components/Shortcuts";
 import { HelpCard } from "./components/HelpCard";
 import { SettingsCard } from "./components/SettingsCard";
+import { StartScreen } from "./components/StartScreen";
 import { AudioExportDialog } from "./components/AudioExportDialog";
 import { ImportProjectDialog } from "./components/ImportProjectDialog";
 import { SelectionBar } from "./components/CommandBar";
@@ -33,6 +34,7 @@ export default function App() {
       {settingsOpen && <SettingsCard />}
       {helpOpen && <HelpCard />}
       {acknowledgementsOpen && <Acknowledgements />}
+      <StartScreen />
       <AudioExportDialog />
       <ImportProjectDialog />
       <UpdateNotice />

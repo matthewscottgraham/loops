@@ -9,7 +9,7 @@ import type { FileIO, FileKind } from "./types";
 import { t } from "../../i18n";
 
 export { ChangedOutsideError } from "./types";
-export type { FileIO, FileKind, OpenedFile, Recovered, UnsavedChoice, UnsavedQuestion } from "./types";
+export type { FileIO, FileKind, OpenedFile, Recovered, RecentProject, UnsavedChoice, UnsavedQuestion } from "./types";
 
 /**
  * iPhone and iPad (in the app or Safari), plus phone/tablet browsers: there is
